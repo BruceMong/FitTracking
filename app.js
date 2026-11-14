@@ -89,6 +89,11 @@ const montre = false;   // carte « Valider depuis la montre » retirée le 2026
 const pont = window.Capacitor?.Plugins?.Montre || null;
 let pontPresente, pontDg = lire("carnet:montre-dg", 0), pontV = lire("carnet:montre-v", 0), pontFait = null;
 let pontReposVu = null, pontPlanVu = null;   // derniers repos (hors v) et plan (clePlan) envoyés
+// L'exercice choisi à la montre pour venir ensuite (machine prise), même pendant un repos : { nom, n }, n = ses séries
+// faites (échauffement compris) au moment du choix. Il cède dès qu'une série de cet exercice est notée.
+// Lu au premier usage (jour n'est pas encore défini ici).
+let suivantChoisi;
+const cleSuivant = () => `carnet:suivant:${jour}`;
 // Fin de repos native (programmerFin) : pontVisibleA, heure du dernier retour de la page à l'écran, celle du
 // chargement d'abord (page rechargée après la notification touchée : la fin d'avant a déjà été notifiée) ;
 // pontFinOk, la dernière réponse de programmerFin (false : service arrêté, rien ne sera notifié) ; pontNotifs,
@@ -694,6 +699,11 @@ function dessinerPage() {
     h += `</div>`;
   }
   h += `<button class="lien" id="ajouter">+ Ajouter un exercice</button>`;
+  if (s.fin) h += `<div class="carte fin-seance"><b>Séance terminée</b> <span class="sous">à ${new Date(s.fin).toTimeString().slice(0, 5)}</span>
+    <div class="actions"><button data-reprendre>Reprendre</button></div></div>`;
+  else if (finAConfirmer) h += `<div class="carte fin-seance"><b>Fin de séance ?</b><div class="sous">Les séries pas faites ne seront pas notées.</div>
+    <div class="actions"><button data-fin-non>Annuler</button><button data-fin-oui>Terminer</button></div></div>`;
+  else h += `<button class="fin-seance-bouton" data-fin-seance>Fin de séance</button>`;
   h += bilan(s, duree);
   // La note générale : bilan de la séance, que Claude relit (seances.md, ligne « > »).
   h += `<div class="carte"><b>Note de séance</b> <span class="sous">ce que Claude relira pour tes bilans</span>
@@ -1612,6 +1622,14 @@ document.addEventListener("click", (ev) => {
     if (!e) { e = { nom, series: [] }; s.exos.push(e); }
     if (e.hp) delete e.hp; else e.hp = true;
     sauver();
+  } else if (t.hasAttribute("data-fin-seance")) {
+    finAConfirmer = true;
+  } else if (t.hasAttribute("data-fin-non")) {
+    finAConfirmer = false;
+  } else if (t.hasAttribute("data-fin-oui")) {
+    finAConfirmer = false; terminerSeance();
+  } else if (t.hasAttribute("data-reprendre")) {
+    reprendreSeance();
   } else if (t.hasAttribute("data-hp-seance")) {
     if (s.hp) delete s.hp; else s.hp = true;
     sauver();
@@ -2105,11 +2123,15 @@ function exosPlan(plan) {
 }
 function envoyerPlanPont(force = false) {
   if (!pont || !pontPresente) return;
-  const plan = planMontre(), k = clePlan(plan);
+  const plan = planMontre(), s = seancePont(), fin = !!doc?.fin, k = clePlan(plan) + JSON.stringify([s, fin]);
   if (!force && k === pontPlanVu) return;
   pontPlanVu = k;
-  envoyerPont(messagePlan(plan, exosPlan(plan), { v: versionPont(), dg: pontDg }), "plan");
+  envoyerPont(messagePlan(plan, exosPlan(plan), { v: versionPont(), dg: pontDg, s, fin }), "plan");
   pontFait = null;
+}
+// La séance entière pour la liste de la montre : chaque exercice du jour, séries faites et prévues.
+function seancePont() {
+  return exosAffiches(seanceDuJour()).map((nom) => { const { L } = lignesDe(nom); return [nom, L.filter((l) => l.fait).length, L.length]; });
 }
 // L'état complet : le plan d'abord (la montre y cale ses étapes), puis le repos.
 function envoyerEtatPont() { envoyerPlanPont(true); envoyerReposPont(true); }
@@ -2159,6 +2181,10 @@ function appliquerGeste(brut) {
     }
     case "reserve": fait = noterReserve(m.nom, m.k, m.e, { signaler: false }); break;
     case "plus1": fait = uneSerieDePlus(m.nom); break;
+    case "choisir":
+      if (doc?.fin || minu?.mode === "superset" || !connu(m.nom) || !resteSeries(m.nom)) break;
+      choisirSuivant(m.nom); fait = true; break;
+    case "fin": fait = terminerSeance(); break;
     case "exo": {
       // Seulement si le carnet propose le même exercice que la montre, et hors enchaînement de superset (pas de
       // flèches de la vue Exercice). Un repos qui court encore ici : la montre, qui n'en a plus, est recalée (état
@@ -2738,11 +2764,34 @@ function retourHistorique() {
 addEventListener("popstate", retourHistorique);
 
 const resteSeries = (nom) => lignesDe(nom).L.some((l) => !l.fait);
+const seriesNotees = (nom) => { const e = doc?.exos?.find((x) => x.nom === nom); return (e?.series?.length || 0) + (e?.ech?.length || 0); };
+// Le choix de la montre tant qu'il tient (aucune série de l'exercice notée depuis), sinon null.
+function choixSuivant() {
+  if (suivantChoisi === undefined) suivantChoisi = lire(cleSuivant(), null);
+  return suivantChoisi && seriesNotees(suivantChoisi.nom) === suivantChoisi.n ? suivantChoisi.nom : null;
+}
+function choisirSuivant(nom) { suivantChoisi = { nom, n: seriesNotees(nom) }; ecrire(cleSuivant(), suivantChoisi); }
+// « Fin de séance » (Liste, ou la montre) : on s'arrête là pour aujourd'hui. Le repos s'arrête, la séance est marquée
+// terminée (heure gardée, sauvée) : plus rien n'est proposé, ni au téléphone ni à la montre (plan vide, fin: 1). Les
+// séries prévues non faites ne sont pas notées ; rien d'autre ne change. « Reprendre » annule.
+function terminerSeance() {
+  const s = seanceDuJour();
+  if (s.fin) return false;
+  s.fin = Date.now(); suivantChoisi = null; ecrire(cleSuivant(), null);
+  if (minu) arreterRepos();
+  sauver();
+  return true;
+}
+function reprendreSeance() { delete seanceDuJour().fin; finAConfirmer = false; sauver(); }
+let finAConfirmer = false;   // « Fin de séance » touché une fois : la Liste demande confirmation
 // L'exercice à faire ensuite : le partenaire d'un superset après le repos de la paire, sinon celui en
 // cours tant qu'il lui reste des séries, sinon le suivant de la séance. null : tout est fait.
 function exoGrand() {
+  if (doc?.fin) return null;                       // séance terminée : plus rien à proposer
   if (minu?.mode === "superset") return minu.nom;
   const liste = exosAffiches(seanceDuJour()), base = minu?.nom || ouvert;
+  const choix = choixSuivant();
+  if (choix && liste.includes(choix) && resteSeries(choix)) return choix;
   const part = base && ssActif(base) ? partenaireSuperset(base) : null;
   if (minu?.mode === "repos" && part && liste.includes(part) && resteSeries(part)) return part;
   if (base && liste.includes(base) && resteSeries(base)) return base;
