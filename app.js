@@ -594,6 +594,19 @@ function seanceDuJour() {
   return doc;
 }
 
+// Le filtre de la Liste : « Masquer les terminés » cache les exercices dont toutes les séries prévues sont faites
+// (la carte grisée « fait »). Retenu d'une ouverture à l'autre. La montre et la vue Exercice ne changent pas.
+let masquerFinis = lire("carnet:masquer-finis", false);
+function exosTermines(d) {
+  return exosAffiches(d).filter((nom) => (d.exos.find((x) => x.nom === nom)?.series?.length || 0) >= lignesDe(nom).n);
+}
+function exosDeLaListe(d) {
+  if (!masquerFinis) return exosAffiches(d);
+  const finis = exosTermines(d);
+  return exosAffiches(d).filter((nom) => !finis.includes(nom));
+}
+function basculerFinis() { masquerFinis = !masquerFinis; ecrire("carnet:masquer-finis", masquerFinis); }
+
 function exosAffiches(d) {
   // Un exercice remplacé (machine prise) cède sa place au remplaçant, tant qu'il n'a pas de série.
   const rempl = d.remplace || {};
@@ -671,7 +684,10 @@ function dessinerPage() {
   if (ctx?.jambes_depuis != null && s.type !== "legs" && ctx.jambes_depuis > 5)
     h += `<div class="sous alerte">Jambes : dernière séance il y a ${ctx.jambes_depuis} jours.</div>`;
 
-  for (const nom of exosAffiches(s)) {
+  const termines = exosTermines(s).length;
+  if (termines) h += `<button class="filtre-finis${masquerFinis ? " actif" : ""}" data-masquer-finis>${masquerFinis
+    ? `Afficher les terminés (${termines})` : `Masquer les terminés (${termines})`}</button>`;
+  for (const nom of exosDeLaListe(s)) {
     const e = s.exos.find((x) => x.nom === nom);
     const faites = e?.series || [];
     const { L, der, ci, n } = lignesDe(nom);
@@ -1622,6 +1638,8 @@ document.addEventListener("click", (ev) => {
     if (!e) { e = { nom, series: [] }; s.exos.push(e); }
     if (e.hp) delete e.hp; else e.hp = true;
     sauver();
+  } else if (t.hasAttribute("data-masquer-finis")) {
+    basculerFinis();
   } else if (t.hasAttribute("data-fin-seance")) {
     finAConfirmer = true;
   } else if (t.hasAttribute("data-fin-non")) {
