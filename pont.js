@@ -3,7 +3,7 @@
 // la fabrication des messages `plan` (compact) et `repos`.
 
 export const GESTES = ["appui", "annuler", "plus15", "moins15", "pause", "reprendre", "passer", "regler",
-  "reserve", "plus1", "exo"];
+  "reserve", "plus1", "exo", "choisir", "fin"];
 
 const chaine = (s) => typeof s === "string" && s !== "";
 const entier = (n, min) => Number.isInteger(n) && n >= min;
@@ -19,6 +19,8 @@ const CHAMPS = {
   reserve: { nom: chaine, k: (k) => entier(k, 0), e: (e) => Number.isInteger(e) && e >= 0 && e <= 4 },
   plus1: { nom: chaine },
   exo: { nom: chaine, sens: (s) => s === 1 || s === -1 },
+  choisir: { nom: chaine },
+  fin: {},
 };
 
 /** Le geste lisible `{ n, ts, g, …champs de g }`, ou null s'il est illisible. */
@@ -49,8 +51,10 @@ export function messageRepos(minu, { v, dg, fait, e }) {
 
 const MODES = { charge: 0, reps: 1, duree: 2 };
 
-/** Le message `plan` compact : exercices dans `x` (ordre de première apparition), étapes dans `e`. */
-export function messagePlan(plan, exos, { v, dg }) {
+/** Le message `plan` compact : exercices dans `x` (ordre de première apparition), étapes dans `e` ; `s`, la séance
+ *  entière ([[nom, faites, prévues]], liste des exercices de la montre), et `fin: 1` (séance terminée), s'ils sont
+ *  donnés. */
+export function messagePlan(plan, exos, { v, dg, s, fin }) {
   const x = [], rang = new Map(), e = [];
   for (const et of plan.etapes) {
     if (!rang.has(et.nom)) {
@@ -61,5 +65,8 @@ export function messagePlan(plan, exos, { v, dg }) {
     }
     e.push([rang.get(et.nom), et.k, et.c, et.r, et.repos, (et.ech ? 1 : 0) | (et.u === "s" ? 2 : 0)]);
   }
-  return { type: "plan", v, dg, j: plan.jour, x, e };
+  const m = { type: "plan", v, dg, j: plan.jour, x, e };
+  if (s) m.s = s;
+  if (fin) m.fin = 1;
+  return m;
 }

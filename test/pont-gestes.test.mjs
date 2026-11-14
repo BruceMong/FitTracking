@@ -568,3 +568,61 @@ test("exo sur l'écran de fin d'exercice (mode fin) : passer puis changer d'exer
   assert.equal(b.json("minu"), null);
   assert.equal(b.json("exoGrand()"), TRI);
 });
+
+test("choisir pendant le repos : l'exercice choisi vient ensuite, oublié dès qu'une de ses séries est notée", async () => {
+  const b = await carnet();
+  await recevoir(b, geste(N, "appui", { a: appui(0) }));          // repos de DC
+  b.pont.vider();
+  await recevoir(b, geste(N + 1, "choisir", { nom: ELE }));
+  assert.equal(b.json("minu.mode"), "repos");                     // le repos continue
+  assert.equal(b.json("exoGrand()"), ELE);
+  assert.equal(deplier(dernier(b, "plan"))[0].nom, ELE);
+  assert.equal(b.stockage()["carnet:suivant:2026-11-09"].nom, ELE);
+  b.evaluer("passerRepos()");
+  assert.equal(b.json("ouvert"), ELE);
+  b.evaluer(`validerSerie(${q(ELE)})`);
+  assert.equal(b.json("choixSuivant()"), null);
+});
+
+test("choisir ignoré : exercice fini, inconnu, ou pendant un enchaînement de superset", async () => {
+  const b = await carnet();
+  const v = (n, plus) => b.json(`appliquerGeste(${q(geste(n, "choisir", plus))})`);
+  assert.equal(v(N, { nom: "Inconnu" }), "ignore");
+  b.evaluer(`for (let i = 0; i < 6; i++) validerSerie(${q(DC)})`);
+  b.evaluer("arreterRepos()");
+  assert.equal(b.json(`resteSeries(${q(DC)})`), false);
+  assert.equal(v(N + 1, { nom: DC }), "ignore");
+  b.evaluer(`minu = { nom: ${q(TRI)}, mode: "superset" }`);
+  assert.equal(v(N + 2, { nom: ELE }), "ignore");
+  assert.equal(b.json("choixSuivant()"), null);
+});
+
+test("fin de séance par la montre : repos arrêté, séance close et sauvée, plan vide avec fin ; Reprendre", async () => {
+  const b = await carnet();
+  await recevoir(b, geste(N, "appui", { a: appui(0) }));
+  b.pont.vider();
+  await recevoir(b, geste(N + 1, "fin"));
+  assert.equal(b.json("minu"), null);
+  assert.equal(typeof b.json("seanceDuJour().fin"), "number");
+  assert.equal(typeof b.stockage()["carnet:seance:2026-11-09"].doc.fin, "number");
+  assert.equal(b.json("exoGrand()"), null);
+  assert.deepEqual(b.json("planMontre().etapes"), []);
+  const p = dernier(b, "plan");
+  assert.deepEqual([p.e, p.fin], [[], 1]);
+  assert.equal(series(b).length, 1);                                // la série faite reste
+  b.pont.vider();
+  b.evaluer("reprendreSeance(); dessiner()"); await b.attendre();
+  assert.equal(b.json(`"fin" in seanceDuJour()`), false);
+  const r = dernier(b, "plan");
+  assert.equal("fin" in r, false);
+  assert.ok(r.e.length > 0);
+});
+
+test("le plan Bluetooth porte la séance entière : faites et prévues par exercice", async () => {
+  const b = await carnet();
+  await recevoir(b, geste(N, "appui", { a: appui(0) }));
+  const s = dernier(b, "plan").s;
+  assert.deepEqual(s.map((x) => x[0]), [DC, TRI, ELE]);
+  assert.deepEqual(s[0].slice(1), [1, b.json(`lignesDe(${q(DC)}).L.length`)]);
+  assert.equal(s[1][1], 0);
+});

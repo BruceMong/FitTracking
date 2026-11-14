@@ -108,3 +108,20 @@ test("messageRepos : un restant épuisé en pause (−15 s) part à 0, jamais n�
   assert.equal(messageRepos(minu, { v: 1, dg: 0, fait: null }).r.p, 0);
   assert.equal(messageRepos({ ...minu, restant: -0.0004 }, { v: 1, dg: 0, fait: null }).r.p, 0);
 });
+
+test("lireGeste : choisir (un nom) et fin", () => {
+  assert.deepEqual(lireGeste(g("choisir", { nom: DC })), { n: 1794330342, ts: TS, g: "choisir", nom: DC });
+  assert.deepEqual(lireGeste(g("fin", { x: 1 })), { n: 1794330342, ts: TS, g: "fin" });
+  assert.equal(lireGeste(g("choisir")), null);
+  assert.equal(lireGeste(g("choisir", { nom: "" })), null);
+});
+
+test("messagePlan : la séance entière (s) et la fin, seulement s'ils sont donnés", () => {
+  const vide = { jour: "2026-11-09", v: null, etapes: [] };
+  const m = messagePlan(vide, {}, { v: 2, dg: 1, s: [[DC, 1, 4]], fin: true });
+  assert.deepEqual([m.s, m.fin, m.e], [[[DC, 1, 4]], 1, []]);
+  const sans = messagePlan(vide, {}, { v: 2, dg: 1 });
+  assert.equal("s" in sans, false);
+  assert.equal("fin" in sans, false);
+  assert.equal("fin" in messagePlan(vide, {}, { v: 2, dg: 1, fin: false }), false);
+});
