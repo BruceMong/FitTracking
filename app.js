@@ -700,10 +700,10 @@ function dessinerPage() {
   }
   h += `<button class="lien" id="ajouter">+ Ajouter un exercice</button>`;
   if (s.fin) h += `<div class="carte fin-seance"><b>Séance terminée</b> <span class="sous">à ${new Date(s.fin).toTimeString().slice(0, 5)}</span>
-    <button class="lien" data-reprendre>Reprendre</button></div>`;
+    <div class="actions"><button data-reprendre>Reprendre</button></div></div>`;
   else if (finAConfirmer) h += `<div class="carte fin-seance"><b>Fin de séance ?</b><div class="sous">Les séries pas faites ne seront pas notées.</div>
-    <button data-fin-oui>Terminer</button> <button class="lien" data-fin-non>Annuler</button></div>`;
-  else h += `<button class="lien" data-fin-seance>Fin de séance</button>`;
+    <div class="actions"><button data-fin-non>Annuler</button><button data-fin-oui>Terminer</button></div></div>`;
+  else h += `<button class="fin-seance-bouton" data-fin-seance>Fin de séance</button>`;
   h += bilan(s, duree);
   // La note générale : bilan de la séance, que Claude relit (seances.md, ligne « > »).
   h += `<div class="carte"><b>Note de séance</b> <span class="sous">ce que Claude relira pour tes bilans</span>

@@ -251,6 +251,13 @@
   .liens { display: flex; gap: 6px; flex-wrap: wrap; }
   .liens { justify-content: space-between; } .liens .lien { white-space: nowrap; font-size: 15px; }
   .lien.petit { display: block; text-align: left; font-size: 13px; color: var(--doux); }
+  /* Fin de séance (Liste) : un bouton à part, la confirmation et la séance terminée dans une carte */
+  .fin-seance-bouton { display: block; width: 100%; margin: 6px 0 12px; height: 46px; border: 1px solid var(--ligne); border-radius: 12px;
+    background: var(--carte); color: var(--texte); font-size: 16px; font-weight: 600; }
+  .fin-seance .actions { display: flex; gap: 10px; margin-top: 10px; }
+  .fin-seance .actions button { flex: 1; height: 44px; border: 0; border-radius: 10px; font-size: 16px; font-weight: 700; }
+  .fin-seance [data-fin-oui] { background: var(--rouge); color: #fff; }
+  .fin-seance [data-fin-non], .fin-seance [data-reprendre] { background: var(--carte2); color: var(--texte); }
   .motifs { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 4px; }
   .motifs button { border: 0; border-radius: 999px; background: var(--carte2); color: var(--texte); padding: 7px 12px; font-size: 14px; }
   .motifs button.choisi { background: var(--bleu); font-weight: 600; }
