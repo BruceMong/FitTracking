@@ -1311,7 +1311,24 @@ function carteRepas() {
       ${C.kcal ? `<b style="bottom:${Math.round(56 * C.kcal / max) + 16}px"></b>` : ""}</div>
       <div class="sous">7 jours : ${Math.round(notes.reduce((a, x) => a + x[1], 0) / notes.length)} kcal et ${Math.round(notes.reduce((a, x) => a + x[2], 0) / notes.length)} g de protéines en moyenne, sur les jours notés. Un jour avec un repas oublié tire la moyenne vers le bas.</div>`;
   }
-  return h + `</div>`;
+  return h + depenseMontre(sem) + `</div>`;
+}
+// La dépense estimée par la montre (ctx.jours[].kcal : repos + activité), sur les jours complets : aujourd'hui n'y
+// est pas, la montre ne donne le total qu'en fin de journée. Face aux repas notés, le bilan du jour (mangé − dépensé).
+// Une montre au poignet se trompe de 10 à 20 % sur la dépense, et les repas sur photo de 25 % : un ordre de grandeur.
+function depenseMontre(sem) {
+  const J = (ctx?.jours || []).filter((x) => x.kcal && x.j < jour).slice(-7);
+  if (!J.length) return "";
+  const moy = Math.round(J.reduce((a, x) => a + x.kcal, 0) / J.length), d = J[J.length - 1];
+  const mange = Object.fromEntries((sem || []).filter((x) => x[3]).map((x) => [x[0], x[1]]));
+  const bilan = mange[d.j] != null ? mange[d.j] - d.kcal : null;
+  const C = ctx?.repas?.cibles?.kcal;
+  return `<div class="lignes" style="margin-top:10px">
+      <div><span>Dépensé le ${jj(d.j)} <small class="sous">montre${d.kcal_actif ? `, dont ${d.kcal_actif} en bougeant` : ""}</small></span><b>${d.kcal} kcal</b></div>
+      <div><span>Dépense moyenne <small class="sous">${J.length} derniers jours</small></span><b>${moy} kcal</b></div>
+      ${bilan != null ? `<div><span>Bilan du ${jj(d.j)} <small class="sous">mangé − dépensé</small></span><b>${bilan > 0 ? "+" : "−"}${Math.abs(bilan)} kcal</b></div>` : ""}
+      ${C ? `<div><span>Ta cible <small class="sous">face à la dépense moyenne</small></span><b>${C - moy > 0 ? "+" : "−"}${Math.abs(C - moy)} kcal</b></div>` : ""}
+    </div><div class="sous">Ordre de grandeur : la montre se trompe de 10 à 20 % sur la dépense, les photos de 25 % sur les repas.</div>`;
 }
 
 // ───────────────────────────────────────── le rapport sport

@@ -81,3 +81,16 @@ test("progrès : les résultats de la balance (dernière pesée, écarts, courbe
   const sans = await chargerCarnet({ stockage: { "carnet:ctx": ctxSante } });
   assert.doesNotMatch(sans.json("progres()"), /<b>Balance<\/b>/);
 });
+
+test("repas : la dépense de la montre (dernier jour complet, moyenne, écart de la cible, bilan si le jour est noté)", async () => {
+  const ctx = { ...ctxSante, jours: [{ j: "2026-11-07", kcal: 2600, kcal_actif: 300 }, { j: "2026-11-08", kcal: 3000, kcal_actif: 700 }, { j: JOUR, kcal: 900 }],
+    repas: { cibles: { kcal: 2600, proteines: 145 }, jour: [], semaine: [["2026-11-08", 2500, 140, 3]] } };
+  const b = await chargerCarnet({ stockage: { "carnet:ctx": ctx } });
+  const h = b.json("carteRepas()");
+  assert.match(h, /Dépensé le 08\/11 <small class="sous">montre, dont 700 en bougeant<\/small><\/span><b>3000 kcal/);
+  assert.match(h, /Dépense moyenne <small class="sous">2 derniers jours<\/small><\/span><b>2800 kcal/);   // sans aujourd'hui
+  assert.match(h, /Bilan du 08\/11[^]*?<b>−500 kcal/);
+  assert.match(h, /Ta cible[^]*?<b>−200 kcal/);
+  const sans = await chargerCarnet({ stockage: { "carnet:ctx": ctxSante } });
+  assert.doesNotMatch(sans.json("carteRepas()"), /Dépense moyenne/);
+});
