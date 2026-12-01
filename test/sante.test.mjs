@@ -69,3 +69,15 @@ test("santé : sans balance, ni ligne de composition ni courbes", async () => {
   b.evaluer(`basculerReplie("courbes")`);
   assert.doesNotMatch(b.json("sante()"), /Masse grasse|balance du/);
 });
+
+test("progrès : les résultats de la balance (dernière pesée, écarts, courbes) ; rien sans balance", async () => {
+  const ctx = { ...ctxSante, pesees: [["2026-12-01", 84.25]],
+    composition: [["2026-10-27", 27, 35, "07:40", 54, 5.2, 26.5], ["2026-12-01", 26.3, 35.4, "07:22", 53.8, 5.2, 26.3]] };
+  const b = await chargerCarnet({ stockage: { "carnet:ctx": ctx } });
+  const h = b.json("progres()");
+  assert.match(h, /<b>Balance<\/b> <span class="sous">84,25 kg/);
+  for (const t of ["<span>graisse</span><b>26,3 %", "<span>muscle</span><b>35,4 kg", "<h4>Masse grasse</h4>", "<h4>Muscle squelettique</h4>", "<h4>Poids</h4>"])
+    assert.match(h, new RegExp(t));
+  const sans = await chargerCarnet({ stockage: { "carnet:ctx": ctxSante } });
+  assert.doesNotMatch(sans.json("progres()"), /<b>Balance<\/b>/);
+});

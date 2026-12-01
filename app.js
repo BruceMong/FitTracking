@@ -966,6 +966,7 @@ function progres() {
     sem.push([de.toISOString().slice(0, 10), n]);
   }
   h += `<div class="carte graphe"><h4>Séries par semaine</h4>${barresSemaines(sem)}</div>`;
+  h += carteBalance();
   h += carteCorps(lundi.toISOString().slice(0, 10));
   h += carteEquilibre();
 
@@ -1190,6 +1191,35 @@ function ligneComposition() {
   }).join("");
   return `<div class="sous">balance du ${jj(c[0])}${heure ? ` à ${heure}` : ""}${tard ? ' · <span class="alerte">à refaire le matin à jeun</span>' : ""}${avant ? ` · écarts avec la pesée du ${jj(avant[0])}` : ""}</div>
     <div class="lignes">${lignes}</div>`;
+}
+
+// Les courbes de la balance (Index S2), sur un an : onglets Santé (Courbes) et Progrès.
+function courbesBalance() {
+  const comp = ctx?.composition || [];
+  if (!comp.length) return "";
+  let h = "";
+  h += courbe("Masse grasse", comp.map((c) => [c[0], c[1]]), { relier: 60, jours: 365, ajuster: true, fmt: (v) => virgule(v),
+    couleur: "#ff9f0a", legende: "%, balance : la pente compte, pas le chiffre" });
+  const serie = (i) => comp.filter((c) => c[i] != null).map((c) => [c[0], c[i]]);
+  if (serie(2).length) h += courbe("Muscle squelettique", serie(2), { relier: 60, jours: 365, ajuster: true,
+    fmt: (v) => virgule(v), couleur: "var(--vert)", legende: "kg, balance" });
+  if (serie(4).length) h += courbe("Eau", serie(4), { relier: 60, jours: 365, ajuster: true, fmt: (v) => virgule(v),
+    couleur: "#64d2ff", legende: "% du poids, balance : bouge avec les repas, le sport, la créatine" });
+  if (serie(5).length) h += courbe("Masse osseuse", serie(5), { relier: 60, jours: 365, ajuster: true, fmt: (v) => virgule(v),
+    couleur: "var(--violet)", legende: "kg, balance" });
+  if (serie(6).length) h += courbe("IMC", serie(6), { relier: 60, jours: 365, ajuster: true, fmt: (v) => virgule(v),
+    legende: "suit le poids ; ne distingue pas le muscle du gras" });
+  return h;
+}
+// Progrès : les résultats de la balance, dernière pesée (poids et composition, écarts) puis les courbes.
+function carteBalance() {
+  const comp = ctx?.composition || [];
+  if (!comp.length) return "";
+  const pes = pesees(), c = comp[comp.length - 1], p = pes.find((x) => x[0] === c[0]) || pes.at(-1);
+  return `<div class="carte"><b>Balance</b> <span class="sous">${p ? `${virgule(p[1], 2)} kg` : ""}</span>${ligneComposition()}
+      <div class="sous">Mesure par impédance : la tendance de pesées faites le matin à jeun compte, pas le chiffre du jour.</div></div>`
+    + courbe("Poids", pes, { relier: 60, jours: 365, ajuster: true, fmt: (v) => virgule(v), legende: "kg" })
+    + courbesBalance();
 }
 
 function cartePoids(s) {
@@ -1453,20 +1483,7 @@ function sante() {
     const pes = pesees();
     h += courbe("Poids", pes, { relier: 60, jours: 365, ajuster: true, fmt: (v) => virgule(v), legende: "kg" });
     h += poidsSemaines(pes);
-    const comp = ctx?.composition || [];
-    if (comp.length) {
-      h += courbe("Masse grasse", comp.map((c) => [c[0], c[1]]), { relier: 60, jours: 365, ajuster: true, fmt: (v) => virgule(v),
-        couleur: "#ff9f0a", legende: "%, balance : la pente compte, pas le chiffre" });
-      const serie = (i) => comp.filter((c) => c[i] != null).map((c) => [c[0], c[i]]);
-      if (serie(2).length) h += courbe("Muscle squelettique", serie(2), { relier: 60, jours: 365, ajuster: true,
-        fmt: (v) => virgule(v), couleur: "var(--vert)", legende: "kg, balance" });
-      if (serie(4).length) h += courbe("Eau", serie(4), { relier: 60, jours: 365, ajuster: true, fmt: (v) => virgule(v),
-        couleur: "#64d2ff", legende: "% du poids, balance : bouge avec les repas, le sport, la créatine" });
-      if (serie(5).length) h += courbe("Masse osseuse", serie(5), { relier: 60, jours: 365, ajuster: true, fmt: (v) => virgule(v),
-        couleur: "var(--violet)", legende: "kg, balance" });
-      if (serie(6).length) h += courbe("IMC", serie(6), { relier: 60, jours: 365, ajuster: true, fmt: (v) => virgule(v),
-        legende: "suit le poids ; ne distingue pas le muscle du gras" });
-    }
+    h += courbesBalance();
     // Le choix de la période après le poids et la balance (toujours sur un an, pesées trop rares pour 30 jours) : il
     // n'agit que sur les courbes de la montre, placées dessous.
     h += `<div class="periode">${[30, 90].map((p) => `<button data-periode="${p}" class="${p === periode ? "choisi" : ""}">${p} jours</button>`).join("")}</div>`;
