@@ -3,7 +3,7 @@
 // la fabrication des messages `plan` (compact) et `repos`.
 
 export const GESTES = ["appui", "annuler", "plus15", "moins15", "pause", "reprendre", "passer", "regler",
-  "reserve", "plus1", "exo", "choisir", "fin"];
+  "reserve", "plus1", "exo", "choisir", "fin", "echauf", "superset"];
 
 const chaine = (s) => typeof s === "string" && s !== "";
 const entier = (n, min) => Number.isInteger(n) && n >= min;
@@ -21,6 +21,8 @@ const CHAMPS = {
   exo: { nom: chaine, sens: (s) => s === 1 || s === -1 },
   choisir: { nom: chaine },
   fin: {},
+  echauf: { nom: chaine },                                   // un échauffement de plus, à faire avant la série suivante
+  superset: { nom: chaine, on: (b) => typeof b === "boolean" },   // activer (on) ou couper la paire de nom, pour la journée
 };
 
 /** Le geste lisible `{ n, ts, g, …champs de g }`, ou null s'il est illisible. */
@@ -52,9 +54,10 @@ export function messageRepos(minu, { v, dg, fait, e }) {
 const MODES = { charge: 0, reps: 1, duree: 2 };
 
 /** Le message `plan` compact : exercices dans `x` (ordre de première apparition), étapes dans `e` ; `s`, la séance
- *  entière ([[nom, faites, prévues]], liste des exercices de la montre), et `fin: 1` (séance terminée), s'ils sont
- *  donnés. */
-export function messagePlan(plan, exos, { v, dg, s, fin }) {
+ *  entière ([[nom, faites, prévues]], liste des exercices de la montre), `p`, les paires de superset du jour
+ *  ([[nom, active 0|1, partenaire]], menu de la montre ; à part de `s`, dont une montre d'avant le 2026-12-01 refuse
+ *  toute ligne qui n'a pas trois éléments), et `fin: 1` (séance terminée), s'ils sont donnés. */
+export function messagePlan(plan, exos, { v, dg, s, p, fin }) {
   const x = [], rang = new Map(), e = [];
   for (const et of plan.etapes) {
     if (!rang.has(et.nom)) {
@@ -67,6 +70,7 @@ export function messagePlan(plan, exos, { v, dg, s, fin }) {
   }
   const m = { type: "plan", v, dg, j: plan.jour, x, e };
   if (s) m.s = s;
+  if (p?.length) m.p = p;
   if (fin) m.fin = 1;
   return m;
 }

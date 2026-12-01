@@ -53,14 +53,16 @@ test("santé : le poids se note depuis l'onglet", async () => {
   assert.equal(b.stockage()["carnet:replie"].aujourdhui, true);
 });
 test("santé : la composition de la balance dans la carte Poids et les courbes", async () => {
-  const ctx = { ...ctxSante, pesees: [["2026-12-01", 84.25]], composition: [["2026-11-20", 27, 35, "07:40"], ["2026-12-01", 26.3, 35.4, "13:22"]] };
+  const ctx = { ...ctxSante, pesees: [["2026-12-01", 84.25]],
+    composition: [["2026-10-27", 27, 35, "07:40", 54, 5.2, 26.5], ["2026-12-01", 26.3, 35.4, "13:22", 53.8, 5.2, 26.3]] };
   const b = await chargerCarnet({ stockage: { "carnet:ctx": ctx } });
   const h = b.json("sante()");
-  assert.match(h, /graisse 26,3 % · muscle 35,4 kg/);
-  assert.match(h, /pesée à 13:22, à refaire le matin à jeun/);
+  for (const t of ["<span>graisse</span><b>26,3 % <small class=\"sous\">−0,7", "<span>muscle</span><b>35,4 kg <small class=\"sous\">\\+0,4",
+    "<span>eau</span><b>53,8 %", "<span>os</span><b>5,2 kg", "<span>IMC</span><b>26,3"]) assert.match(h, new RegExp(t));
+  assert.match(h, /à 13:22 · <span class="alerte">à refaire le matin à jeun/);
   b.evaluer(`basculerReplie("courbes")`);
   const c = b.json("sante()");
-  for (const t of ["Masse grasse", "Muscle squelettique"]) assert.match(c, new RegExp(`<h4>${t}</h4>`));
+  for (const t of ["Masse grasse", "Muscle squelettique", "Eau", "Masse osseuse", "IMC"]) assert.match(c, new RegExp(`<h4>${t}</h4>`));
 });
 test("santé : sans balance, ni ligne de composition ni courbes", async () => {
   const b = await chargerCarnet({ stockage: { "carnet:ctx": ctxSante } });

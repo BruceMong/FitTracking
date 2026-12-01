@@ -624,5 +624,36 @@ test("le plan Bluetooth porte la séance entière : faites et prévues par exerc
   const s = dernier(b, "plan").s;
   assert.deepEqual(s.map((x) => x[0]), [DC, TRI, ELE]);
   assert.deepEqual(s[0].slice(1), [1, b.json(`lignesDe(${q(DC)}).L.length`)]);
+  assert.ok(s.every((x) => x.length === 3));      // une montre d'avant le 2026-12-01 refuse toute autre longueur
   assert.equal(s[1][1], 0);
+  assert.deepEqual(dernier(b, "plan").p, [[TRI, 1, ELE], [ELE, 1, TRI]]);   // paire active (avecCtx), pas DC
+});
+
+test("echauf : un échauffement de plus, en tête du plan de la montre ; ignoré sur un exercice fini ou inconnu", async () => {
+  const b = await carnet();
+  b.pont.vider();
+  await recevoir(b, geste(N, "echauf", { nom: DC }));
+  assert.equal(b.json(`saisie[${q(DC)}].ech`), 1);
+  const e = deplier(dernier(b, "plan"))[0];
+  assert.deepEqual([e.nom, e.ech], [DC, true]);
+  const v = (n, plus) => b.json(`appliquerGeste(${q(geste(n, "echauf", plus))})`);
+  assert.equal(v(N + 1, { nom: "Inconnu" }), "ignore");
+  b.evaluer(`for (let i = 0; i < 8; i++) validerSerie(${q(DC)}); arreterRepos()`);
+  assert.equal(b.json(`resteSeries(${q(DC)})`), false);
+  assert.equal(v(N + 2, { nom: DC }), "ignore");
+});
+
+test("superset : la montre coupe puis réactive la paire, le plan renvoyé le dit ; sans effet sans partenaire ou déjà fait", async () => {
+  const b = await carnet();
+  b.pont.vider();
+  await recevoir(b, geste(N, "superset", { nom: TRI, on: false }));
+  assert.equal(b.json(`ssActif(${q(TRI)})`), false);
+  assert.deepEqual(dernier(b, "plan").p[0], [TRI, 0, ELE]);
+  const v = (n, plus) => b.json(`appliquerGeste(${q(geste(n, "superset", plus))})`);
+  assert.equal(v(N + 1, { nom: TRI, on: false }), "ignore");     // déjà coupée
+  assert.equal(v(N + 2, { nom: DC, on: true }), "ignore");       // pas de partenaire
+  b.pont.vider();
+  await recevoir(b, geste(N + 3, "superset", { nom: ELE, on: true }));
+  assert.equal(b.json(`ssActif(${q(TRI)})`), true);
+  assert.deepEqual(dernier(b, "plan").p[0], [TRI, 1, ELE]);
 });

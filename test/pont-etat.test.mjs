@@ -148,16 +148,17 @@ test("« Sans superset » : le plan repart, bit superset à 0 et chaque exercice
   assert.deepEqual(deplier(m), b.json("planMontre().etapes"));
 });
 
-test("« OK » pendant le repos d'un superset : le plan repart, sa première étape a changé", async () => {
+test("« Passer » de la ligne compacte pendant le repos d'un superset : comme « Go », la paire garde son ordre", async () => {
+  // Avant le 2026-12-01, la ligne compacte arrêtait le repos sans ouvrir l'exercice proposé : la paire repartait
+  // par l'autre exercice, et le plan de la montre changeait de première étape.
   const b = await chargerCarnet({ stockage: avecCtx(), pont: {} });
   b.evaluer(`validerSerie(${q(TRI)}); validerSerie(${q(ELE)}); dessiner()`);
   const avant = b.pont.envoyes.filter((x) => x.cle === "plan").at(-1).message;
-  b.pont.vider();
+  assert.equal(deplier(avant)[0].nom, TRI);
   b.evaluer(clicMin("stop"));
-  const plans = b.pont.envoyes.filter((x) => x.cle === "plan");
-  assert.equal(plans.length, 1);
-  assert.notEqual(deplier(plans[0].message)[0].id, deplier(avant)[0].id);
-  assert.equal(deplier(plans[0].message)[0].id, b.json("planMontre().etapes[0].id"));
+  assert.equal(b.json("minu"), null);
+  assert.equal(b.json("exoGrand()"), TRI);
+  assert.equal(b.json("planMontre().etapes[0].id"), deplier(avant)[0].id);
 });
 
 test("plan compact rebâti à l'identique : « + une série », et superset aux nombres de séries différents", async () => {

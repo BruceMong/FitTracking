@@ -109,6 +109,14 @@ test("messageRepos : un restant épuisé en pause (−15 s) part à 0, jamais n�
   assert.equal(messageRepos({ ...minu, restant: -0.0004 }, { v: 1, dg: 0, fait: null }).r.p, 0);
 });
 
+test("lireGeste : echauf (un nom) et superset (un nom, on booléen)", () => {
+  assert.deepEqual(lireGeste(g("echauf", { nom: DC })), { n: 1794330342, ts: TS, g: "echauf", nom: DC });
+  assert.equal(lireGeste(g("echauf")), null);
+  assert.deepEqual(lireGeste(g("superset", { nom: DC, on: true })), { n: 1794330342, ts: TS, g: "superset", nom: DC, on: true });
+  assert.equal(lireGeste(g("superset", { nom: DC })), null);
+  assert.equal(lireGeste(g("superset", { nom: DC, on: 1 })), null);
+});
+
 test("lireGeste : choisir (un nom) et fin", () => {
   assert.deepEqual(lireGeste(g("choisir", { nom: DC })), { n: 1794330342, ts: TS, g: "choisir", nom: DC });
   assert.deepEqual(lireGeste(g("fin", { x: 1 })), { n: 1794330342, ts: TS, g: "fin" });
