@@ -52,3 +52,18 @@ test("santé : le poids se note depuis l'onglet", async () => {
   b.clic({ replie: "aujourdhui" });
   assert.equal(b.stockage()["carnet:replie"].aujourdhui, true);
 });
+test("santé : la composition de la balance dans la carte Poids et les courbes", async () => {
+  const ctx = { ...ctxSante, pesees: [["2026-12-01", 84.25]], composition: [["2026-11-20", 27, 35, "07:40"], ["2026-12-01", 26.3, 35.4, "13:22"]] };
+  const b = await chargerCarnet({ stockage: { "carnet:ctx": ctx } });
+  const h = b.json("sante()");
+  assert.match(h, /graisse 26,3 % · muscle 35,4 kg/);
+  assert.match(h, /pesée à 13:22, à refaire le matin à jeun/);
+  b.evaluer(`basculerReplie("courbes")`);
+  const c = b.json("sante()");
+  for (const t of ["Masse grasse", "Muscle squelettique"]) assert.match(c, new RegExp(`<h4>${t}</h4>`));
+});
+test("santé : sans balance, ni ligne de composition ni courbes", async () => {
+  const b = await chargerCarnet({ stockage: { "carnet:ctx": ctxSante } });
+  b.evaluer(`basculerReplie("courbes")`);
+  assert.doesNotMatch(b.json("sante()"), /Masse grasse|balance du/);
+});

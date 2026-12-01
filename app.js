@@ -1148,11 +1148,22 @@ function section(id, titre, corps, replieDefaut = REPLIE_PAR_DEFAUT[id] === true
     + (ferme ? "" : typeof corps === "function" ? corps() : corps);
 }
 
+// La composition de la balance Index S2 (impédancemétrie) : un ordre de grandeur, dont seule la
+// tendance entre pesées faites dans les mêmes conditions (matin, à jeun) veut dire quelque chose.
+function ligneComposition() {
+  const c = ctx?.composition?.length ? ctx.composition[ctx.composition.length - 1] : null;
+  if (!c) return "";
+  const [j, graisse, muscle, heure] = c;
+  const tard = heure && heure >= "11:00";
+  return `<div class="sous">balance du ${jj(j)} : graisse ${virgule(graisse)} %${muscle != null ? ` · muscle ${virgule(muscle)} kg` : ""}
+    ${tard ? ` · <span class="alerte">pesée à ${heure}, à refaire le matin à jeun</span>` : ""}</div>`;
+}
+
 function cartePoids(s) {
   const pes = ctx?.pesees?.length ? ctx.pesees[ctx.pesees.length - 1] : null;
   const vieille = !pes || (new Date(jour) - new Date(pes[0])) / 864e5 > 7;
   return `<div class="carte"><b>Poids</b> <span class="sous">${pes ? `dernier : ${String(pes[1]).replace(".", ",")} kg le ${jj(pes[0])}` : "aucune pesée"}
-      ${vieille && !s.poids ? ' · <span class="alerte">pesée de la semaine</span>' : ""}</span>
+      ${vieille && !s.poids ? ' · <span class="alerte">pesée de la semaine</span>' : ""}</span>${ligneComposition()}
     <div class="ligne2"><input id="poids" inputmode="decimal" placeholder="kg, le matin à jeun" value="${s.poids ? String(s.poids).replace(".", ",") : ""}">
       <button data-poids-ok>OK</button></div></div>`;
 }
@@ -1410,6 +1421,13 @@ function sante() {
     const pes = pesees();
     h += courbe("Poids", pes, { relier: 60, jours: 365, ajuster: true, fmt: (v) => virgule(v), legende: "kg" });
     h += poidsSemaines(pes);
+    const comp = ctx?.composition || [];
+    if (comp.length) {
+      h += courbe("Masse grasse", comp.map((c) => [c[0], c[1]]), { relier: 60, jours: 365, ajuster: true, fmt: (v) => virgule(v),
+        couleur: "#ff9f0a", legende: "%, balance : la pente compte, pas le chiffre" });
+      h += courbe("Muscle squelettique", comp.filter((c) => c[2] != null).map((c) => [c[0], c[2]]), { relier: 60, jours: 365, ajuster: true,
+        fmt: (v) => virgule(v), couleur: "var(--vert)", legende: "kg, balance" });
+    }
     h += courbe("Sommeil", pt("sommeil"), { ...o, refs: [C.sommeil], fmt: hm, couleur: "#5e5ce6", legende: "pointillés : ta cible" });
     h += courbe("VFC (nuit)", pt("vfc"), { ...o, bande: v?.vfc_bas ? [v.vfc_bas, v.vfc_haut] : null, couleur: "var(--vert)", legende: "ms, bande verte : ton habituel" });
     h += courbe("FC au repos", pt("fc"), { ...o, couleur: "var(--rouge)", legende: "bpm" });
