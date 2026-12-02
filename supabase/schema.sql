@@ -160,13 +160,28 @@ create table if not exists public.montre_plan (
   maj timestamptz default now()
 );
 
--- Un appui de la montre = une série validée ; `serie` (l'id de l'appui) rend le renvoi sans effet.
+-- Un appui de la montre = une série validée ; `serie` est l'id de l'appui (« jour|exercice|rang »).
 create table if not exists public.montre_appuis (
   id bigint generated always as identity primary key,
-  serie text not null unique,
+  serie text not null,
   appui jsonb not null check (length(appui::text) <= 2000),
   recu timestamptz not null default now()
 );
+
+-- Le ts d'un appui (secondes), 0 s'il manque ou n'est pas un nombre. Immuable : il sert à l'index d'unicité.
+create or replace function private.ts_appui(p_appui jsonb)
+ returns numeric
+ language sql
+ immutable
+ parallel safe
+as $function$
+  select case when pg_catalog.jsonb_typeof(p_appui -> 'ts') = 'number' then (p_appui ->> 'ts')::numeric else 0 end
+$function$;
+
+-- Un seul appui par (id, heure) : `serie` est l'id de l'appui, le ts est dans le jsonb (migration 2026-12-02 ;
+-- avant, serie seule était unique, et une série refaite au poignet, même id et autre heure, était avalée).
+create unique index if not exists montre_appuis_serie_ts_key
+  on public.montre_appuis (serie, (private.ts_appui(appui)));
 
 -- Tables fermées : RLS sans aucune politique, on n'y passe que par les fonctions.
 alter table public.montre_plan enable row level security;
@@ -210,7 +225,8 @@ begin
   return (select p.plan from public.montre_plan p where p.id = 1);
 end $function$;
 
--- La montre envoie un appui (clé de la montre) ; un renvoi du même id rend le même id sans rien insérer.
+-- La montre envoie un appui (clé de la montre) ; un renvoi du même appui (même id, même ts) rend le même id sans
+-- rien insérer ; le même id à une autre heure (série refaite) est un autre appui.
 CREATE OR REPLACE FUNCTION public.carnet_montre_appui(p_cle text, p_appui jsonb)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -231,10 +247,11 @@ begin
     raise exception 'appui trop long' using errcode = '22023';
   end if;
   insert into public.montre_appuis (serie, appui) values (s, p_appui)
-  on conflict (serie) do nothing
+  on conflict (serie, (private.ts_appui(appui))) do nothing
   returning id into i;
   if i is null then
-    select a.id into i from public.montre_appuis a where a.serie = s;
+    select a.id into i from public.montre_appuis a
+    where a.serie = s and private.ts_appui(a.appui) = private.ts_appui(p_appui);
   end if;
   return jsonb_build_object('ok', true, 'id', i);
 end $function$;

@@ -849,3 +849,32 @@ test("Z. dernière série de la séance (écran de fin) : réserve et correction
   assert.equal(deplier(dernier(c, "plan")).length, 0);
   assert.equal(dernier(c, "plan").fin, 1);
 });
+
+// ── AA. La base garde deux appuis du même id (série retirée puis refaite au poignet hors liaison)
+
+test("AA. deux lignes de la base au même id, heures différentes : la première notée, retirée au téléphone, la seconde notée à son tour ; relues, ni l'une ni l'autre ne revient", async () => {
+  const etat = { appuis: [] }, depuis = (c) => etat.appuis.filter((x) => x.id > (c?.p_depuis ?? 0));
+  const a = appuiA(0, 0), refaite = appuiA(0, 90, { c: 45 });
+  // hors APK (route de la base seule), puis dans l'APK
+  for (const pont of [null, {}]) {
+    etat.appuis = [{ id: 1, appui: a }];
+    const b = await chargerCarnet({ stockage: avecCtxSansSs({ "carnet:cle": "cle-essai" }), reponses: { carnet_montre_appuis: depuis }, pont });
+    await b.attendre(); await b.attendre();
+    assert.deepEqual(series(b).map((s) => s.mt), [a.ts]);
+    b.evaluer(`retirerSerie(${q(DC)}, 0)`);
+    etat.appuis.push({ id: 2, appui: refaite });
+    await b.evaluer("integrerAppuis()"); await b.attendre();
+    assert.deepEqual(series(b).map((s) => [s.m, s.mt, s.c]), [[ID0, refaite.ts, 45]]);
+    assert.equal(b.stockage()["carnet:montre-appui"], 2);
+    // le curseur perdu (téléphone réinstallé) : les deux lignes relues, rien de plus
+    b.evaluer(`ecrire("carnet:montre-appui", 0)`);
+    await b.evaluer("integrerAppuis()"); await b.attendre();
+    assert.equal(series(b).length, 1, pont ? "APK" : "hors APK");
+  }
+  // les deux lignes rendues d'un coup, sans retrait entre les deux : une série, la seconde est « déjà notée »
+  etat.appuis = [{ id: 1, appui: a }, { id: 2, appui: refaite }];
+  const c = await chargerCarnet({ stockage: avecCtxSansSs({ "carnet:cle": "cle-essai" }), reponses: { carnet_montre_appuis: depuis } });
+  await c.attendre(); await c.attendre();
+  assert.deepEqual(series(c).map((s) => s.mt), [a.ts]);
+  assert.equal(c.stockage()["carnet:montre-appui"], 2);
+});

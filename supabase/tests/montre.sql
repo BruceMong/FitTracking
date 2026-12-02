@@ -108,6 +108,47 @@ do $$ declare l jsonb; premier bigint; begin
   assert jsonb_array_length(public.carnet_montre_appuis('cle-carnet-essai', 0)) = 2, 'appui de plus de 7 jours renvoyé';
 end $$;
 
+-- serie_refaite_meme_id_autre_heure (migration 2026-12-02) : une série retirée puis refaite au poignet hors liaison
+-- porte le même id et une autre heure : c'est un autre appui, il a sa ligne et son id (plus grand : le curseur du
+-- carnet le relève) ; le renvoi de chacun rend le sien. Sans ts (ou ts illisible) : 0, un seul appui par id.
+do $$
+declare a jsonb := '{"id": "2026-11-09|Refaite|1", "nom": "Refaite", "jour": "2026-11-09", "k": 1, "c": 40, "r": 8, "ts": 1794330342}';
+        b jsonb := a || '{"ts": 1794330642, "r": 7}';
+        r1 jsonb; r2 jsonb; l jsonb; n bigint := (select count(*) from public.montre_appuis);
+begin
+  r1 := public.carnet_montre_appui('cle-montre-essai', a);
+  r2 := public.carnet_montre_appui('cle-montre-essai', b);
+  assert r2 ->> 'ok' = 'true' and (r2 ->> 'id')::bigint > (r1 ->> 'id')::bigint, 'la série refaite doit avoir sa ligne, d''id plus grand';
+  assert public.carnet_montre_appui('cle-montre-essai', a) = r1, 'renvoi du premier appui : son id';
+  assert public.carnet_montre_appui('cle-montre-essai', b || '{"r": 99}') = r2, 'renvoi du second appui : son id';
+  assert (select count(*) from public.montre_appuis) = n + 2, 'deux lignes pour le même id, pas plus';
+  l := public.carnet_montre_appuis('cle-carnet-essai', (r1 ->> 'id')::bigint - 1);
+  assert jsonb_array_length(l) = 2 and l -> 0 -> 'appui' ->> 'ts' = '1794330342' and l -> 1 -> 'appui' ->> 'r' = '7',
+    'les deux appuis du même id sont relevés, dans l''ordre';
+  assert jsonb_array_length(public.carnet_montre_appuis('cle-carnet-essai', (r1 ->> 'id')::bigint)) = 1, 'le curseur passe le premier, pas le second';
+  -- sans ts, ts nul ou illisible : la même ligne (ts = 0) ; un ts à virgule est une heure comme une autre
+  r1 := public.carnet_montre_appui('cle-montre-essai', '{"id": "2026-11-09|Sans heure|0"}');
+  assert public.carnet_montre_appui('cle-montre-essai', '{"id": "2026-11-09|Sans heure|0", "ts": null}') = r1, 'ts nul = sans ts';
+  assert public.carnet_montre_appui('cle-montre-essai', '{"id": "2026-11-09|Sans heure|0", "ts": "hier"}') = r1, 'ts illisible = sans ts';
+  assert public.carnet_montre_appui('cle-montre-essai', '{"id": "2026-11-09|Sans heure|0", "ts": 0}') = r1, 'ts 0 = sans ts';
+  assert public.carnet_montre_appui('cle-montre-essai', '{"id": "2026-11-09|Sans heure|0", "ts": 1794330342.5}') <> r1, 'ts à virgule : un autre appui';
+  assert (select count(*) from public.montre_appuis) = n + 4, 'quatre lignes en tout';
+end $$;
+
+-- unicite_sur_serie_et_ts : plus de contrainte d'unicité sur serie seule, un index unique (serie, ts de l'appui)
+do $$ begin
+  assert not exists (select 1 from pg_constraint c where c.conrelid = 'public.montre_appuis'::regclass and c.contype = 'u'),
+    'il reste une contrainte unique sur montre_appuis';
+  assert (select count(*) from pg_index i where i.indrelid = 'public.montre_appuis'::regclass and i.indisunique and not i.indisprimary) = 1
+     and exists (select 1 from pg_indexes where schemaname = 'public' and indexname = 'montre_appuis_serie_ts_key'),
+    'index unique (serie, ts) attendu, et lui seul';
+  begin
+    insert into public.montre_appuis (serie, appui) values ('2026-11-09|Refaite|1', '{"id": "2026-11-09|Refaite|1", "ts": 1794330342}');
+    raise exception 'doublon (serie, ts) inséré';
+  exception when unique_violation then null;
+  end;
+end $$;
+
 -- appuis_ordre_des_id_et_non_physique : lignes insérées dans le désordre (id forcés), l'ordre suit l'id
 do $$ declare l jsonb; begin
   delete from public.montre_appuis;

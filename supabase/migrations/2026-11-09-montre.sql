@@ -1,7 +1,8 @@
 -- Migration « montre » : tables montre_plan et montre_appuis, clé de la montre et sa vérification,
 -- et les quatre fonctions RPC carnet_montre_*.
 -- Écrite le 2026-11-09. Appliquée en production le : 2026-11-09 (accord de Bruce).
--- Rejouable : create ... if not exists, create or replace.
+-- Rejouable : create ... if not exists, create or replace. Depuis le 2026-12-02, à faire suivre de
+-- 2026-12-02-montre-appuis-ts.sql : celle-ci recrée carnet_montre_appui dans sa forme d'origine.
 
 create schema if not exists private;
 
