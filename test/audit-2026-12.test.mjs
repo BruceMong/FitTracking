@@ -171,3 +171,79 @@ test("un geste redessine toujours la page ; seul un réaffichage de fond attend 
   assert.equal(b.json("ecrits"), 1);
   assert.equal(b.json("pageEnAttente"), false);
 });
+
+// Séance jouée de bout en bout le 2026-12-02 : ce qui était illogique à l'usage.
+const vueExo = { "carnet:vue": { vue: "exercice", jour: JOUR } };
+test("règle : la consigne tenue après une hausse (11, 11, 11 à 1 en réserve) ne fait pas redescendre", async () => {
+  const ctx = { ...ctxPush, progres: { [TRI]: [["2026-11-01", 24.5, 0, [[24, 12], [24.5, 11]]]] } };
+  const b = await chargerCarnet({ stockage: { "carnet:cle": "cle-essai", "carnet:ctx": ctx } });
+  const ci = b.json(`cible({ jour: "2026-11-08", series: [[24.5, 11], [24.5, 11], [24.5, 11]], rir: [1, 1, 1] }, ${q(TRI)})`);
+  assert.deepEqual([ci.sens, ci.c, ci.rs], ["garde", 24.5, [12, 11, 11]]);
+  // loin du schéma (12 à l'échec, puis 9 et 6) : on baisse toujours, et le motif le dit
+  const bas = b.json(`cible({ jour: "2026-11-08", series: [[24.5, 12], [24.5, 9], [24.5, 6]], rir: [0, 0, 0] }, ${q(TRI)})`);
+  assert.equal(bas.sens, "baisse");
+  assert.match(bas.texte, /12 faites à 0 en réserve puis 6 : 3×12 hors de portée → trop lourd/);
+});
+
+test("bilan : à charge égale, les séries à cette charge, plafonnées au schéma ; un record n'est jamais « moins »", async () => {
+  const b = await chargerCarnet({ stockage: avecCle() });
+  assert.equal(b.json("tendance([[22,6],[22,6],[22,6],[22,6]], [[22,6],[22,8],[22,6],[22,5]], 4, 6)"), 1);
+  assert.equal(b.json("tendance([[5,12],[5,12],[5,12]], [[5,12],[5,12],[2.5,12]], 3, 12)"), 1);
+  assert.equal(b.json("tendance([[20,9],[20,8],[20,8]], [[20,8],[20,8],[20,8],[20,8]], 3, 12)"), 1);
+  assert.equal(b.json("tendance([[22,6],[22,5]], [[22,6],[22,6]], 4, 6)"), -1);
+});
+
+test("un exercice sauté revient dès que celui en cours est fini", async () => {
+  const b = await chargerCarnet({ stockage: avecCle(vueExo) });
+  b.evaluer(`dessiner(); changerExo(1, ${q(DC)})`);
+  assert.equal(b.json("exoGrand()"), TRI);
+  b.evaluer(`for (let i = 0; i < 3; i++) { validerSerie(${q(TRI)}); passerRepos(); }`);
+  assert.equal(b.json("exoGrand()"), DC);
+});
+
+test("l'échauffement de la dernière séance est prévu d'office, et se retire", async () => {
+  const hier = { doc: { jour: "2026-11-05", type: "push", note: "", exos: [{ nom: DC, ech: [{ c: 20, r: 10 }], series: [{ c: 42.5, r: 6 }] }] }, sale: false };
+  const b = await chargerCarnet({ stockage: avecCle({ ...vueExo, "carnet:seance:2026-11-05": hier }) });
+  assert.deepEqual(b.json(`lignesDe(${q(DC)}).W.map((w) => [w.c, w.r, w.fait])`), [[20, 10, false]]);
+  assert.equal(b.json(`aFaire(${q(DC)}).ech`), true);
+  b.evaluer(`feuilleOuverte = { quoi: "serie", nom: ${q(DC)}, k: 0, ech: true }; clicFeuille({ hasAttribute: (a) => a === "data-f-retirer-prevue", dataset: {} }, ${q(DC)})`);
+  assert.equal(b.json(`lignesDe(${q(DC)}).W.length`), 0);
+  // un exercice qui n'en avait pas n'en reçoit pas
+  assert.equal(b.json(`lignesDe(${q(TRI)}).W.length`), 0);
+});
+
+test("superset : la réserve de la première série de la paire est redemandée au repos, chaque question nomme son exercice", async () => {
+  const b = await chargerCarnet({ stockage: avecCtxSansSs({ "carnet:cle": "cle-essai", ...vueExo, "carnet:ss-on:2026-11-09": ["Triceps poulie basse + Élévations latérales"] }) });
+  b.evaluer(`dessiner(); ouvert = ${q(TRI)}; validerSerie(${q(TRI)})`);
+  assert.equal(b.json("minu.mode"), "superset");
+  assert.match(b.json(`corpsGrand("serie")`), /Triceps poulie basse : combien tu aurais pu/);   // titre : Élévations
+  b.evaluer(`validerSerie("Élévations latérales")`);
+  assert.equal(b.json("minu.effortAvant.nom"), TRI);
+  const h = b.json(`corpsGrand("repos")`);
+  assert.match(h, /data-effort-avant="2"/);
+  assert.match(h, /Triceps poulie basse : combien/);
+  b.evaluer(`clicMinuteur({ target: { closest: (s) => (s === "[data-effort-avant]" ? { dataset: { effortAvant: "2" } } : null) } })`);
+  assert.equal(b.json(`doc.exos.find((e) => e.nom === ${q(TRI)}).series[0].e`), 2);
+  assert.doesNotMatch(b.json(`corpsGrand("repos")`), /data-effort-avant/);
+});
+
+test("repos fini : la série se valide d'ici, sans passer par « Go »", async () => {
+  const b = await chargerCarnet({ stockage: avecCle(vueExo) });
+  b.evaluer(`dessiner(); validerSerie(${q(DC)}); minu.fin = Date.now() - 1000`);
+  const h = b.json(`corpsGrand("fini")`);
+  assert.match(h, /data-g="faite">Série 2 faite/);
+  assert.match(h, /data-g="go"/);
+  assert.match(h, /data-pm="c"/);
+  b.evaluer(`clicGrand({ target: { closest: (s) => (s === "[data-g]" ? { dataset: { g: "faite" } } : null) } })`);
+  assert.equal(b.json(`doc.exos[0].series.length`), 2);
+  assert.equal(b.json("minu.mode"), "repos");
+});
+
+test("posture sans schéma : le dosage de la fiche fait le schéma (2 × 15), et le bilan ne parle pas de lest", async () => {
+  const ROT = "Rotation externe coudes au corps";
+  const ctx = { ...ctxPush, programme: { push: [ROT] }, exercices: [{ nom: ROT, seance: "posture", groupe: "épaules arrière", schema: null }] };
+  const b = await chargerCarnet({ stockage: { "carnet:cle": "cle-essai", "carnet:ctx": ctx, ...vueExo } });
+  assert.deepEqual(b.json(`lignesDe(${q(ROT)}).L.map((l) => l.r)`), [15, 15]);
+  b.evaluer(`validerSerie(${q(ROT)}); passerRepos(); validerSerie(${q(ROT)})`);
+  assert.doesNotMatch(b.json(`bilan(seanceDuJour(), "")`), /lest|prochaine fois/);
+});

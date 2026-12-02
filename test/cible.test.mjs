@@ -30,11 +30,11 @@ test("cible : mêmes résultats que herdr-sante", async () => {
   assert.deepEqual(await cibleDe("Développé couché guidé", 4, 6, [[20, 6], [20, 6], [20, 6], [20, 7]], [4, 4, 4, 4]),
     ["monte", 22.5, [6, 6, 6, 6], "4×6 tenu → un cran : 22,5 kg, vise 4×6"]);
   assert.deepEqual(await cibleDe("Curl biceps", 3, 12, [[12, 4], [12, 4], [12, 3]], [0, 0, 0]),
-    ["baisse", 9.5, [11, 11, 11], "4 faites à 0 en réserve pour 12 visées → trop lourd : 9,5 kg, vise 3×11"]);
+    ["baisse", 9.5, [11, 11, 11], "4 faites à 0 en réserve puis 3 : 3×12 hors de portée → trop lourd : 9,5 kg, vise 3×11"]);
   assert.deepEqual(await cibleDe("Écarté machine", 3, 12, [[53, 10], [53, 9], [53, 9]], [null, 2, 1]),
-    ["baisse", 50.5, [12, 12, 12], "9 faites à 2 en réserve pour 12 visées → trop lourd : 50,5 kg, vise 3×12"]);
+    ["garde", 53, [10, 10, 9], "reste à 53 : vise 10, 10, 9"]);   // 9 tient le bas de la fourchette (75 % de 12) : pas de baisse
   assert.deepEqual(await cibleDe("Écarté machine", 3, 12, [[53, 10], [53, 9], [53, 9]], [null, 2, 1], [[51, 9], [51, 9], [51, 9]]),
-    ["baisse", 51, [11, 11, 11], "9 faites à 2 en réserve pour 12 visées → trop lourd : 51 kg, vise 3×11"]);
+    ["garde", 53, [10, 10, 9], "reste à 53 : vise 10, 10, 9"]);
   assert.deepEqual(await cibleDe("Développé incliné haltères", 4, 6, Array(4).fill([28, 6]), [3, 3, 3, 3]),
     ["garde", 28, [6, 6, 6, 6], "reste à 28, les haltères les plus lourds : ajoute des répétitions, ou passe à la variante guidée"]);
   assert.deepEqual(await cibleDe("Presse", 4, 8, [[100, 8], [100, 8], [100, 7], [100, 8]], [3, 2, 2, 1]),

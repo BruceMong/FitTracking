@@ -6,7 +6,7 @@ import { chargerCarnet } from "./banc.mjs";
 import { DC, avecCtx } from "./fixtures.mjs";
 
 const q = JSON.stringify;
-const avecCle = () => avecCtx({ "carnet:cle": "cle-de-test" });
+const avecCle = () => avecCtx({ "carnet:vue": { vue: "exercice", jour: "2026-11-09" }, "carnet:cle": "cle-de-test" });
 
 test("retour : sur la Liste, rien d'ouvert, le carnet ne le prend pas (l'appli passe en arrière-plan)", async () => {
   const b = await chargerCarnet({ stockage: avecCle() });

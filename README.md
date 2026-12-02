@@ -153,6 +153,18 @@ service worker) pour noter ses séries au téléphone, à la salle, même sans r
   « Clé du carnet » (`collerCle`, 16 caractères au moins, le serveur juge). La route v1 (`carnet_montre_publier` au
   format verbeux, `carnet_montre_appuis`) reste : c'est elle qui sert hors APK et quand le pont est absent.
 - Tests : `TZ=Europe/Paris node --test test/*.test.mjs`
+- **Séance jouée de bout en bout le 2026-12-02** (ce qui était illogique à l'usage, tests en fin de `test/audit-2026-12.test.mjs`) :
+  - *Règle* : une charge ne baisse plus quand toutes les séries tiennent le bas de la fourchette (75 % du schéma, `reprise`) :
+    suivre « vise 3×11-12 » à la lettre faisait redescendre puis remonter sans fin. Même règle dans `herdr-sante`. Le motif
+    d'une baisse dit la série qui décroche (« 12 faites à 0 en réserve puis 6 : 3×12 hors de portée »).
+  - *Bilan* : à charge égale, seules comptent les séries à cette charge, les S meilleures, plafonnées au schéma ; un record
+    n'est jamais « moins que » ; pas de cible pour un exercice sans charge.
+  - *Parcours* : sans série notée, l'appli s'ouvre sur la Liste ; l'échauffement de la dernière séance est prévu d'office
+    (`saisieNeuve`) ; un exercice sauté revient dès que celui en cours est fini (`exoGrand` : le premier du programme auquel il
+    reste des séries) ; repos fini, « Série N faite » se touche tout de suite (« Go » reste à côté) ; « Terminer » amène au bilan.
+  - *Réserve* : la question nomme l'exercice quand ce n'est pas celui du titre ; en superset, la réserve de la première série
+    de la paire est redemandée au repos (`effortAvant`).
+  - *Posture* : un exercice sans schéma prend le dosage de sa fiche (« 2 × 15 », `schemaFiche`).
 - **Audit du 2026-12-02 (v59)**, régressions dans `test/audit-2026-12.test.mjs` :
   - *Cache d'abord* : le service worker sert l'appli depuis son cache (ouverture immédiate quand la salle capte mal) ; une
     nouvelle version arrive par `sw.js`, installée en entier (`cache: "reload"`) puis rechargée. **Chaque publication change

@@ -123,6 +123,10 @@ const jour = aujourdhui();
 // vue Exercice. exoChoisi : l'exercice touché dans la Liste, montré même s'il est fini (pour le corriger).
 let vue = lire("carnet:vue")?.jour === jour && lire("carnet:vue").vue === "liste" ? "liste" : "exercice", exoChoisi = null;
 let doc = lire(`carnet:seance:${jour}`)?.doc || null;
+// Rien de noté aujourd'hui, pas de repos en cours, aucune vue choisie : la Liste d'abord (conseil du jour,
+// récupération, type de séance), on y touche l'exercice par lequel commencer. Dès qu'une série est notée, la vue
+// Exercice s'ouvre d'elle-même.
+if (lire("carnet:vue")?.jour !== jour && !lire("carnet:minuteur") && !doc?.exos?.some((e) => e.series?.length || e.ech?.length)) vue = "liste";
 let ouvert = null;                            // exercice dont la saisie est dépliée
 let saisie = lire(`carnet:saisie:${jour}`, {});  // nom → {edits: {ligne: {c, r}}, extra} : lignes prévues réglées à la main
 let typeTouche = null;                        // { t, quand } : dernier toucher sur un type de séance (le second confirme)
@@ -175,8 +179,16 @@ function memo(nom) {
 
 // Le schéma de séries×répétitions visé pour un exercice : le sien (colonne Schéma d'exercices.md,
 // poussé par carnet-sync : composés 4×6, isolation 3×12), sinon le défaut global du programme (4×8).
+// Un exercice de posture ou de mobilité sans schéma prend le dosage de sa fiche (« 2 × 15 », « 3 × 30 s ») : le
+// défaut du programme (4×8) lui faisait proposer 4 séries de 10 pour un geste dosé 2 × 15.
+function schemaFiche(nom) {
+  const x = ctx?.exercices?.find((y) => y.nom === nom);
+  if (x?.schema || (x?.seance !== "posture" && x?.groupe !== "mobilité")) return null;
+  const m = (FICHES[nom]?.dosage || "").match(/^(\d+)\s*×\s*(\d+)/);
+  return m ? { series: Number(m[1]), reps: Number(m[2]) } : null;
+}
 function schemaDe(nom) {
-  return ctx?.exercices?.find((x) => x.nom === nom)?.schema || ctx?.schema || { series: 4, reps: 8 };
+  return ctx?.exercices?.find((x) => x.nom === nom)?.schema || schemaFiche(nom) || ctx?.schema || { series: 4, reps: 8 };
 }
 // Superset : le partenaire d'un exercice (programme.md « *(superset avec X)* », poussé par le PC).
 // On enchaîne une série de chacun, puis un seul repos (120 s). Clé stable d'une paire = les deux noms triés.
@@ -321,7 +333,13 @@ function cible(der, nom) {
     pourquoi = tenu ? `${S}×${R} tenu` : `${Math.max(...aHaut)} faites avec ${RESERVE_MAX}+ en réserve`;
   } else if (k >= 1) pourquoi = "de la marge en réserve";
   else if (k <= -1 && meilleure[1] == null) k = 0;   // meilleure série sans réserve notée : 0 n'est qu'un minimum, on garde
-  else if (k <= -1) pourquoi = `${meilleure[0]} faites à ${meilleure[1]} en réserve pour ${R} visées`;
+  // Toutes les séries à cette charge tiennent le bas de la fourchette (ce que la hausse d'avant demandait, « vise
+  // 3×11-12 ») : on ne baisse pas, la série la plus faible gagne une répétition. Sans cela, suivre la consigne à la
+  // lettre (11, 11, 11 à 1 en réserve après un cran) faisait redescendre, puis remonter, sans fin. Même règle au PC.
+  else if (k <= -1 && Math.min(...aHaut) >= reprise(R)) k = 0;
+  else if (k <= -1) { const bas = Math.min(...aHaut);
+    pourquoi = bas >= meilleure[0] ? `${meilleure[0]} faites à ${meilleure[1]} en réserve pour ${R} visées`
+      : `${meilleure[0]} faites à ${meilleure[1]} en réserve puis ${bas} : ${S}×${R} hors de portée`; }
   if (k >= 1) {
     k = Math.min(k, PRUDENCE.has(nom) ? 1 : 2);
     let c = haut + k * pas;
@@ -383,11 +401,26 @@ function mesureDe(nom) {
 // Une série en texte, selon la mesure : « 22×8 », « 10 rép. », « 45 s ».
 const serieTxt = (nom, c, r) => ({ reps: `${r} rép.`, duree: `${r} s` })[mesureDe(nom)] || `${kg(c)}×${r}`;
 
+// La saisie d'un exercice à sa première lecture du jour. Rien encore de fait : les échauffements de la dernière
+// séance (mêmes charges, mêmes répétitions) sont prévus d'office, comme si « + échauffement » avait été touché ;
+// chacun se retire par sa pastille (« Retirer cet échauffement prévu »).
+function saisieNeuve(nom, commence) {
+  const st = { edits: {}, extra: 0, ech: 0, echEdits: {} };
+  if (commence || mesureDe(nom) !== "charge") return st;
+  for (const s of toutesSeances()) {
+    if (s.jour >= jour) continue;
+    const e = s.exos?.find((x) => x.nom === nom && x.series?.length);
+    if (!e) continue;
+    (e.ech || []).slice(0, 2).forEach((x, k) => { st.echEdits[k] = { c: x.c, r: x.r }; st.ech++; });
+    break;
+  }
+  return st;
+}
 function lignesDe(nom) {
   const e = seanceDuJour().exos.find((x) => x.nom === nom);
   const faites = e?.series || [];
   const der = derniereFois(nom);
-  const st = (saisie[nom] ||= { edits: {}, extra: 0, ech: 0, echEdits: {} });
+  const st = (saisie[nom] ||= saisieNeuve(nom, faites.length || e?.ech?.length));
   st.echEdits ||= {}; st.ech ||= 0;
   const mode = mesureDe(nom);
   const sc = schemaDe(nom);
@@ -403,8 +436,9 @@ function lignesDe(nom) {
   // d'une série ratée : rater 6 au lieu de 8 ne doit pas faire proposer 6 aux séries suivantes, et la
   // prochaine séance repart de la cible, sans re-réglage. Régler une ligne fait suivre sa charge, pas
   // ses répétitions, qui restent celles de la cible de chaque rang.
-  let prec = mode === "duree" ? { c: 0, r: der?.series?.[0]?.[1] || 30 }
-    : mode === "reps" ? { c: 0, r: der?.series?.[0]?.[1] || 10 }
+  const dose = schemaFiche(nom)?.reps;
+  let prec = mode === "duree" ? { c: 0, r: der?.series?.[0]?.[1] || dose || 30 }
+    : mode === "reps" ? { c: 0, r: der?.series?.[0]?.[1] || dose || 10 }
     : { c: auto ?? (faites.length ? faites[faites.length - 1].c : (ci?.c ?? der?.series?.[0]?.[0] ?? null)),
         r: ci?.r ?? sc.reps };
   const L = faites.map((x, k) => ({ k, c: x.c, r: x.r, e: x.e, fait: true }));
@@ -787,7 +821,7 @@ function dessinerPage(fond = false) {
     h += `<div class="carte conseil"><b>Repos selon la rotation</b>Posture et étirements sur le tapis.</div>`;
   }
   // Séance terminée : dit en haut de la Liste (la carte du bas, sous tous les exercices, ne se voyait qu'en défilant).
-  if (s.fin) h += `<div class="carte fin-seance"><b>Séance terminée</b> <span class="sous">à ${new Date(s.fin).toTimeString().slice(0, 5)} · le bilan est en bas de page</span>
+  if (s.fin) h += `<div class="carte fin-seance"><b>Séance terminée</b> <span class="sous">à ${new Date(s.fin).toTimeString().slice(0, 5)} · bilan et note sous les exercices</span>
     <div class="actions"><button data-reprendre>Reprendre</button></div></div>`;
   if (s.excuse) h += `<div class="carte conseil"><b>Jour excusé : ${esc(s.excuse.tag)}</b>Ne compte pas comme un jour manqué.</div>`;
   h += `<div class="types">${TYPES.map((t) => `<div class="type"><button data-type="${t}" class="${t === s.type ? "choisi" : ""}">${t}</button>${t === p ? `<span class="type-du-jour">du jour</span>` : ""}</div>`).join("")}</div>`;
@@ -879,10 +913,14 @@ const e1rm = (c, r) => (c > 0 && r > 0 && r <= 12 ? c * (1 + r / 30) : 0);
 const MOTIFS = ["malade", "voyage", "blessure", "fatigue", "autre"];
 
 // Aujourd'hui face à la dernière fois : la charge la plus haute d'abord, puis les répétitions.
-function tendance(auj, avant) {
-  const haut = (ss) => Math.max(0, ...ss.map((x) => x[0] ?? 0)), reps = (ss) => ss.reduce((a, x) => a + x[1], 0);
+// À charge égale, ne comptent que les séries faites à cette charge, les S meilleures, chacune plafonnée au schéma :
+// 6, 6, 6, 6 vaut mieux que 6, 8, 6, 5 (le schéma est tenu, la répétition au-delà de la cible n'est pas demandée),
+// et trois séries à 5 kg mieux que deux à 5 kg et une à 2,5.
+function tendance(auj, avant, S = 99, R = 999) {
+  const haut = (ss) => Math.max(0, ...ss.map((x) => x[0] ?? 0));
+  const reps = (ss, h) => ss.filter((x) => (x[0] ?? 0) === h).map((x) => Math.min(R, x[1])).sort((a, b) => b - a).slice(0, S).reduce((a, x) => a + x, 0);
   const d = haut(auj) - haut(avant);
-  return Math.abs(d) > 1e-9 ? Math.sign(d) : Math.sign(reps(auj) - reps(avant));
+  return Math.abs(d) > 1e-9 ? Math.sign(d) : Math.sign(reps(auj, haut(auj)) - reps(avant, haut(avant)));
 }
 
 // Le bilan, sous les exercices dès la première série (comme le résumé de fin d'openGym) : pour chaque
@@ -903,15 +941,18 @@ function bilan(s, duree) {
     const tAuj = Math.max(0, ...auj.map((x) => x[0] ?? 0)), bAuj = Math.max(0, ...auj.map((x) => e1rm(x[0], x[1])));
     const rec = !hp && connu && (tAuj > top + 1e-9 || bAuj > b1 + 0.05);
     if (rec) nRec++;
-    const tdc = der ? tendance(auj, der.series) : null;
+    const sc = schemaDe(e.nom);
+    // Un record n'est jamais « moins que la dernière fois » (schéma passé de 4 à 3 séries, par exemple).
+    const tdc = der ? Math.max(rec ? 0 : -1, tendance(auj, der.series, sc.series, sc.reps)) : null;
     const fl = tdc == null ? `<span class="sous">première fois</span>` : tdc > 0 ? `<span class="vert">↑ mieux que le ${jj(der.jour)}</span>`
       : tdc < 0 ? `<span class="jaune">↓ moins que le ${jj(der.jour)}</span>` : `<span class="sous">= comme le ${jj(der.jour)}</span>`;
-    const ci = hp ? null : cible({ jour, series: auj, rir: e.series.map((x) => x.e ?? null) }, e.nom);
+    // La cible de la prochaine fois : pour un exercice à charge seulement (un étirement n'a ni cran ni lest).
+    const ci = hp || mesureDe(e.nom) !== "charge" ? null : cible({ jour, series: auj, rir: e.series.map((x) => x.e ?? null) }, e.nom);
     // Tant qu'il reste des séries prévues, ni tendance ni cible : une série sur quatre n'est pas « moins que » la
     // séance entière d'avant. Séance terminée : ce qui est fait est comparé tel quel.
     const enCoursExo = !s.fin && exosAffiches(s).includes(e.nom) && resteSeries(e.nom);
     lignes += `<div class="b-exo"><div class="j-haut"><b>${esc(e.nom)}</b>${rec ? `<span class="tag vert">record</span>` : ""}</div>
-      <div>${esc(formatSeries(auj))} · ${enCoursExo ? `<span class="sous">en cours</span>` : fl}</div>
+      <div>${esc(mesureDe(e.nom) === "charge" ? formatSeries(auj) : e.series.map((x) => serieTxt(e.nom, x.c, x.r)).join(", "))} · ${enCoursExo ? `<span class="sous">en cours</span>` : fl}</div>
       <div class="sous">${enCoursExo ? "" : hp ? "hors progression : la prochaine fois reprend la cible d'avant" : ci ? `prochaine fois : ${esc(ci.texte)}` : ""}</div></div>`;
   }
   const n = exos.reduce((a, e) => a + e.series.length, 0);
@@ -1737,6 +1778,9 @@ function validerSerie(nom) {
     toast("Choisis d'abord la charge (« pdc » pour le poids du corps)");
     return;
   }
+  // En superset, la série du premier exercice vient d'être faite « sans repos » : sa réserve n'a pas eu le temps
+  // d'être notée. Elle est gardée (effortAvant) et redemandée au repos de la paire, à côté de celle-ci.
+  const enAttente = minu?.mode === "superset" ? minu.effort : null;
   const note = noterSerie(nom);
   if (!note) return;
   exoChoisi = null;
@@ -1761,7 +1805,10 @@ function validerSerie(nom) {
   // exercice de posture n'ont pas d'« échec » à approcher.
   // `vise` : les répétitions de la cible, pour que la question dise « 4 sur 6 » quand la série est ratée.
   if (mode === "charge") { minu.effort = { nom, i: e.series.length - 1, vise: ci?.rs?.[e.series.length - 1] ?? ci?.r ?? schemaDe(nom).reps }; garder(); }
+  if (enAttente && enAttente.nom !== nom && serieDEffort(enAttente)?.e == null) { minu.effortAvant = enAttente; garder(); }
 }
+// La série visée par une question de réserve ({ nom, i }), ou null.
+const serieDEffort = (ef) => (ef ? doc?.exos?.find((x) => x.nom === ef.nom)?.series?.[ef.i] ?? null : null);
 
 // Changer le type de la séance. Quand des séries (ou des échauffements) sont déjà notées, le changement les sépare
 // de leur séance : il faut toucher deux fois le même type, à moins de 3 s d'écart. Rend true si le type a changé.
@@ -1882,7 +1929,7 @@ document.addEventListener("click", (ev) => {
   } else if (t.hasAttribute("data-fin-non")) {
     finAConfirmer = false;
   } else if (t.hasAttribute("data-fin-oui")) {
-    finAConfirmer = false; terminerSeance();
+    finAConfirmer = false; terminerSeance(); setTimeout(versBilan, 0);
   } else if (t.hasAttribute("data-reprendre")) {
     reprendreSeance();
   } else if (t.hasAttribute("data-hp-seance")) {
@@ -3162,6 +3209,12 @@ function annulerAppui(id) {
 }
 
 function clicMinuteur(ev) {
+  const efA = ev.target.closest("[data-effort-avant]");
+  if (efA && minu?.effortAvant) {
+    const fait = noterReserve(minu.effortAvant.nom, minu.effortAvant.i, Number(efA.dataset.effortAvant));
+    navigator.vibrate?.(20);
+    return dessiner();
+  }
   const ef = ev.target.closest("[data-effort]");
   if (ef && minu?.effort) {
     const fait = noterReserve(minu.effort.nom, minu.effort.i, Number(ef.dataset.effort));   // garde le minuteur
@@ -3292,6 +3345,8 @@ function terminerSeance(quand = Date.now()) {
   sauver();
   return true;
 }
+// Séance terminée : le bilan (sous les cartes des exercices) est amené à l'écran.
+function versBilan() { setTimeout(() => document.querySelector(".bilan")?.scrollIntoView?.({ block: "start" }), 50); }
 function reprendreSeance() { delete seanceDuJour().fin; finAConfirmer = false; sauver(); }
 let finAConfirmer = false;   // « Fin de séance » touché une fois : la Liste demande confirmation
 // L'exercice à faire ensuite : le partenaire d'un superset après le repos de la paire, sinon celui en
@@ -3306,8 +3361,9 @@ function exoGrand() {
   if (minu?.mode === "repos" && !minu.ech && part && liste.includes(part) && resteSeries(part)) return part;
   if (base && liste.includes(base) && resteSeries(base)) return base;
   if (part && liste.includes(part) && resteSeries(part)) return part;
-  const i = liste.indexOf(base);
-  return [...liste.slice(i + 1), ...liste.slice(0, Math.max(0, i))].find(resteSeries) || null;
+  // L'exercice en cours est fini : le premier du programme auquel il reste des séries. Un exercice sauté (machine
+  // prise, ›) revient donc tout de suite, et non après tous les autres, où il se faisait oublier.
+  return liste.find(resteSeries) || null;
 }
 function etatGrand() {
   if (!minu || minu.mode === "superset") return "serie";
@@ -3381,11 +3437,22 @@ function corpsGrand(etat) {
         <button class="g-principal" data-g="repos">${retour}</button></div>`;
   }
   const ef = minu?.effort, x = ef ? s.exos.find((e) => e.nom === ef.nom)?.series?.[ef.i] : null;
-  const zone = (avecReglage) => {
-    const qr = x ? questionReserve(x, ef) : null;
-    const reserve = x ? `<div class="g-reserve"><span>${qr.texte}</span><div class="choix">${boutonsReserve("data-effort", x.e, qr.rate)}</div></div>` : "";
-    const reglage = avecReglage && nom ? reglageGrand(nom) : "";
-    return reserve || reglage ? `<div class="g-zone ${x && x.e == null ? "question" : ""}">${reserve}${reglage}</div>` : "";
+  // La question de la réserve. `titre` : l'exercice que l'écran annonce en titre ; quand la série jugée est d'un
+  // autre (écran qui annonce déjà le suivant, enchaînement de superset), la question le nomme. Au repos d'une paire
+  // de superset, la réserve restée sans réponse de la première série est redemandée au-dessus (effortAvant).
+  const blocReserve = (e2, x2, attr, titre, nommer = false) => {
+    const qr = questionReserve(x2, e2), minus = (t) => t.charAt(0).toLowerCase() + t.slice(1);
+    const texte = nommer || e2.nom !== titre ? `${esc(e2.nom)} : ${minus(qr.texte)}` : qr.texte;
+    return `<div class="g-reserve"><span>${texte}</span><div class="choix">${boutonsReserve(attr, x2.e, qr.rate)}</div></div>`;
+  };
+  const efA = minu?.effortAvant, xA = serieDEffort(efA);
+  const zone = (avecReglage, titre = nom) => {
+    const deux = !!(xA && xA.e == null && x);   // deux questions à l'écran : chacune nomme son exercice
+    const reserve = (xA && xA.e == null ? blocReserve(efA, xA, "data-effort-avant", titre, deux) : "") + (x ? blocReserve(ef, x, "data-effort", titre, deux) : "");
+    // Deux questions à l'écran (paire de superset) : le réglage de la série suivante attend la première réponse,
+    // sinon tout ne tient pas sur un petit téléphone (le chrono passait sous les boutons).
+    const reglage = avecReglage && nom && !(xA && xA.e == null) ? reglageGrand(nom) : "";
+    return reserve || reglage ? `<div class="g-zone ${(x && x.e == null) || (xA && xA.e == null) ? "question" : ""}">${reserve}${reglage}</div>` : "";
   };
 
   if (etat === "serie") {
@@ -3415,14 +3482,14 @@ function corpsGrand(etat) {
     return `<div class="g-tete"><div class="g-titre"><b>${esc(minu.nom)}</b><span>dernier exercice de la séance</span></div>${outils}</div>
       ${pastillesGrand(minu.nom, true)}
       <div class="g-milieu"><div class="g-bravo">✓</div></div>
-      ${zone(false)}
+      ${zone(false, minu.nom)}
       <div class="g-actions"><button class="g-principal" data-g="terminer">Terminer la séance</button></div>`;
   }
   if (etat === "fin") {
     return `<div class="g-tete"><div class="g-titre"><b>${esc(minu.nom)}</b><span>exercice terminé</span></div>${outils}</div>
       ${pastillesGrand(minu.nom, true)}
       <div class="g-milieu"><div class="g-bravo">✓</div><div class="g-ensuite">Ensuite : <b>${esc(nom)}</b></div></div>
-      ${zone(false)}
+      ${zone(false, minu.nom)}
       <div class="g-actions g-trois"><button class="g-principal" data-min="repos2">Repos 2:00</button><button class="g-second" data-min="repos1">1:30</button>
         <button class="g-second" data-g="go">Sans repos</button></div>`;
   }
@@ -3437,8 +3504,16 @@ function corpsGrand(etat) {
     ${pastillesGrand(minu.nom, true)}
     <div class="g-milieu"><div class="g-chrono" id="g-chrono"></div><div class="g-ensuite">${ensuite}</div>
       ${change ? `<button class="g-lien" data-g="plus">+ une série de ${esc(minu.nom)}</button>` : ""}</div>`;
-  if (etat === "fini") return `${tete}${zone(false)}<div class="g-actions"><button class="g-go" data-g="go">Go</button></div>`;
-  return `${tete}${zone(true)}<div class="g-actions g-quatre">
+  const titre = change ? nom : minu.nom;
+  // Repos fini : la série se valide d'ici (réglage compris), sans passer par « Go » : revenu de la machine, un seul
+  // toucher. « Go » reste, pour arrêter le clignotement avant de partir faire la série.
+  if (etat === "fini") {
+    if (!nom) return `${tete}${zone(false, titre)}<div class="g-actions"><button class="g-go" data-g="go">Go</button></div>`;
+    const { k0 } = lignesDe(nom), { ech } = aFaire(nom);
+    return `${tete}${zone(true, titre)}<div class="g-actions"><button class="g-second g-go2" data-g="go">Go</button>
+      <button class="g-principal" data-g="faite">${ech ? "Échauffement fait" : `Série ${k0 + 1} faite`}</button></div>`;
+  }
+  return `${tete}${zone(true, titre)}<div class="g-actions g-quatre">
     <button class="g-second g-ajuste" data-min="-15">−15 s</button><button class="g-second" data-min="pause">${minu.restant != null ? "Reprendre" : "Pause"}</button>
     <button class="g-second g-ajuste" data-min="15">+15 s</button><button class="g-second" data-g="go">Passer</button></div>`;
 }
@@ -3487,9 +3562,11 @@ function clicGrand(ev) {
   }
   if (g === "pdc") { const nom = exoAffiche(), { l, ech } = nom ? aFaire(nom) : {}; if (l) regler(nom, l.k, ech, "c", 0); return dessiner(); }
   if (g === "go") { passerRepos(); return dessiner(); }
+  // « Série N faite » de l'écran du repos fini : comme « Go » puis « Série faite ».
+  if (g === "faite") { passerRepos(); const nom = exoGrand(); if (nom) { if (aFaire(nom).ech) cocherEchauffement(nom); else validerSerie(nom); } return dessiner(); }
   // Dernier exercice fini : « Terminer la séance » la clôt pour de bon, comme « Fin de séance » de la Liste (heure
   // gardée, montre prévenue) ; avant, le bouton fermait seulement l'écran et la Liste proposait encore la fin.
-  if (g === "terminer") { passerRepos(); terminerSeance(); allerListe(); return dessiner(); }
+  if (g === "terminer") { passerRepos(); terminerSeance(); allerListe(); dessiner(); return versBilan(); }
   // Exercice consulté pendant le repos : « Faire ensuite », comme « Exercices » à la montre.
   if (g === "ensuite") { const nom = consultation(); if (nom && resteSeries(nom)) { choisirSuivant(nom); consulte = null; } return dessiner(); }
   if (g === "plus") { uneSerieDePlus(minu?.nom); return dessiner(); }   // on reste sur l'exercice, le repos continue

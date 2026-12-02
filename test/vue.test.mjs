@@ -7,7 +7,7 @@ import { DC, TRI, ELE, JOUR, ctxPush, avecCtx, avecCtxSansSs, enCours } from "./
 
 const q = JSON.stringify;
 // La vue Exercice ne s'affiche qu'avec une clé posée (sans elle, la page d'accueil demande la clé).
-const avecCle = (plus = {}) => avecCtx({ "carnet:cle": "cle-essai", ...plus });
+const avecCle = (plus = {}) => avecCtx({ "carnet:vue": { vue: "exercice", jour: "2026-11-09" }, "carnet:cle": "cle-essai", ...plus });
 
 test("vue Exercice par défaut quand la séance a des séries à faire", async () => {
   const b = await chargerCarnet({ stockage: avecCle() });
@@ -163,11 +163,15 @@ test("fin d'exercice d'hier ignorée, rien à faire aujourd'hui : pas de vue Exe
   b.evaluer("dessiner()");
   assert.equal(b.json("grandVu"), false);
 });
-test("vue Liste choisie hier : aujourd'hui, la vue Exercice", async () => {
-  const b = await chargerCarnet({ stockage: avecCle({ "carnet:vue": { vue: "liste", jour: "2026-11-08" } }) });
+test("vue choisie hier oubliée : rien de noté, la Liste d'abord ; une série notée, la vue Exercice", async () => {
+  const b = await chargerCarnet({ stockage: avecCle({ "carnet:vue": { vue: "exercice", jour: "2026-11-08" } }) });
   b.evaluer("dessiner()");
-  assert.equal(b.json("vue"), "exercice");
-  assert.equal(b.json("grandVu"), true);
+  assert.equal(b.json("vue"), "liste");
+  assert.equal(b.json("grandVu"), false);
+  const c = await chargerCarnet({ stockage: avecCle({ "carnet:vue": { vue: "liste", jour: "2026-11-08" }, ...enCours([{ c: 42.5, r: 6, t: "16:00:00" }]) }) });
+  c.evaluer("dessiner()");
+  assert.equal(c.json("vue"), "exercice");
+  assert.equal(c.json("grandVu"), true);
 });
 test("vue Liste choisie aujourd'hui : gardée au rechargement", async () => {
   const b = await chargerCarnet({ stockage: avecCle({ "carnet:vue": { vue: "liste", jour: JOUR } }) });

@@ -57,7 +57,7 @@ test("corriger une série faite pendant le repos : pastilles à l'écran, plan c
   assert.equal(plans[0].message.v, b.json("pontV"));
 });
 test("la feuille ouverte garde son sujet et se rafraîchit", async () => {
-  const b = await chargerCarnet({ stockage: avecCtx({ "carnet:cle": "cle-essai" }) });
+  const b = await chargerCarnet({ stockage: avecCtx({ "carnet:cle": "cle-essai", "carnet:vue": { vue: "exercice", jour: "2026-11-09" } }) });
   b.evaluer(`validerSerie(${q(DC)}); ouvrirFeuille(feuilleSerie(${q(DC)}, 0, false), { quoi: "serie", nom: ${q(DC)}, k: 0, ech: false })`);
   assert.deepEqual(b.json("feuilleOuverte"), { quoi: "serie", nom: DC, k: 0, ech: false });
   b.evaluer(`regler(${q(DC)}, 0, false, "r", 5); dessiner()`);
@@ -66,7 +66,7 @@ test("la feuille ouverte garde son sujet et se rafraîchit", async () => {
   assert.equal(b.json("feuilleOuverte"), null);
 });
 test("la réserve et le retrait d'une série passent par la feuille", async () => {
-  const b = await chargerCarnet({ stockage: avecCtx({ "carnet:cle": "cle-essai" }) });
+  const b = await chargerCarnet({ stockage: avecCtx({ "carnet:cle": "cle-essai", "carnet:vue": { vue: "exercice", jour: "2026-11-09" } }) });
   b.evaluer(`validerSerie(${q(DC)}); ouvrirFeuille(feuilleSerie(${q(DC)}, 0, false), { quoi: "serie", nom: ${q(DC)}, k: 0, ech: false })`);
   b.evaluer(`clicFeuille({ dataset: { fReserve: "2" }, hasAttribute: (a) => a === "data-f-reserve", closest: () => null }, ${q(DC)})`);
   assert.equal(b.json("seanceDuJour().exos[0].series[0].e"), 2);
@@ -75,7 +75,7 @@ test("la réserve et le retrait d'une série passent par la feuille", async () =
   assert.equal(b.json("feuilleOuverte"), null);
 });
 test("toucher une pastille ou ⋯ ouvre la feuille de l'exercice affiché", async () => {
-  const b = await chargerCarnet({ stockage: avecCtx({ "carnet:cle": "cle-essai" }) });
+  const b = await chargerCarnet({ stockage: avecCtx({ "carnet:cle": "cle-essai", "carnet:vue": { vue: "exercice", jour: "2026-11-09" } }) });
   b.evaluer("dessiner()");
   b.evaluer(`clicGrand({ target: { closest: (sel) => sel === "[data-pastille]" ? { dataset: { pastille: "2" } } : null } })`);
   assert.deepEqual(b.json("feuilleOuverte"), { quoi: "serie", nom: DC, k: 2, ech: false });
@@ -127,7 +127,7 @@ test("feuille d'une série : charge et répétitions en champs à taper", async 
   assert.match(h, /data-pm="c"/);
 });
 test("vue Exercice : charge et répétitions en champs à taper", async () => {
-  const b = await chargerCarnet({ stockage: avecCtx({ "carnet:cle": "cle-essai" }) });
+  const b = await chargerCarnet({ stockage: avecCtx({ "carnet:cle": "cle-essai", "carnet:vue": { vue: "exercice", jour: "2026-11-09" } }) });
   b.evaluer("dessiner()");
   const h = b.json(`corpsGrand("serie")`);
   assert.match(champ(h, "c"), /inputmode="decimal"/);
@@ -138,7 +138,7 @@ test("vue Exercice : charge et répétitions en champs à taper", async () => {
   assert.match(h, /data-pm="c" data-d="-1"/);
 });
 test("une charge tapée puis validée règle la série prévue, le champ est quitté et la vue redessinée", async () => {
-  const b = await chargerCarnet({ stockage: avecCtx({ "carnet:cle": "cle-essai" }) });
+  const b = await chargerCarnet({ stockage: avecCtx({ "carnet:cle": "cle-essai", "carnet:vue": { vue: "exercice", jour: "2026-11-09" } }) });
   b.evaluer("dessiner()");
   const el = b.taper(DC, 0, "c", "60");
   assert.equal(el.flou, true);
@@ -153,7 +153,7 @@ test("une charge tapée puis validée règle la série prévue, le champ est qui
   assert.equal(b.json(`aFaire(${q(DC)}).l.r`), 8);
 });
 test("une valeur tapée dans la feuille corrige la série faite", async () => {
-  const b = await chargerCarnet({ stockage: avecCtx({ "carnet:cle": "cle-essai" }) });
+  const b = await chargerCarnet({ stockage: avecCtx({ "carnet:cle": "cle-essai", "carnet:vue": { vue: "exercice", jour: "2026-11-09" } }) });
   b.evaluer(`dessiner(); validerSerie(${q(DC)}); ouvrirFeuille(feuilleSerie(${q(DC)}, 0, false), { quoi: "serie", nom: ${q(DC)}, k: 0, ech: false })`);
   b.taper(DC, 0, "c", "47,5");
   b.lancerMinuteurs();
@@ -161,7 +161,7 @@ test("une valeur tapée dans la feuille corrige la série faite", async () => {
   assert.match(champ(b.json(`$("#feuille-corps").innerHTML`), "c"), /value="47,5"/);
 });
 test("un champ en cours de saisie n'est pas effacé par un redessin", async () => {
-  const b = await chargerCarnet({ stockage: avecCtx({ "carnet:cle": "cle-essai" }) });
+  const b = await chargerCarnet({ stockage: avecCtx({ "carnet:cle": "cle-essai", "carnet:vue": { vue: "exercice", jour: "2026-11-09" } }) });
   b.evaluer(`dessiner(); ouvrirFeuille(feuilleSerie(${q(DC)}, 1, false), { quoi: "serie", nom: ${q(DC)}, k: 1, ech: false })`);
   const vue = b.json(`$("#g-corps").innerHTML`), feuille = b.json(`$("#feuille-corps").innerHTML`);
   // le doigt dans un champ : un changement venu d'ailleurs (la montre, la base) ne réécrit ni la vue ni la feuille
