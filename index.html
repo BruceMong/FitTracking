@@ -63,7 +63,17 @@
   .lien { background: none; border: 0; color: var(--bleu); font-size: 16px; padding: 10px 0; }
   textarea { width: 100%; min-height: 70px; border-radius: 10px; border: 1px solid var(--ligne);
     background: var(--carte); color: var(--texte); font: inherit; padding: 10px; }
+  /* Une note longue se lit en entier : la zone grandit avec son texte (jusqu'à 45 % de l'écran). */
+  textarea { field-sizing: content; max-height: 45vh; }
   .pause { color: var(--doux); font-size: 14px; }
+  .astuce { font-size: 13px; margin: 2px 0 0; }
+  .cal span[data-cal] { cursor: pointer; }
+  .r-boutons { display: grid; grid-template-columns: 2fr 1fr; gap: 8px; }
+  /* Vue Exercice : le toast en haut, sous l'en-tête, jamais devant les − / + ni « Série faite ». */
+  body:has(#grand.ouvert) #toast { bottom: auto; top: calc(120px + env(safe-area-inset-top)); }
+  .g-infos > div.deplie { white-space: normal; overflow: visible; }
+  .g-titre #g-etat { display: inline; font-size: inherit; opacity: 1; }
+  .g-titre #g-etat.jaune { color: var(--jaune); } .g-titre #g-etat.rouge { color: var(--rouge); }
   .alerte { color: var(--jaune); }
   /* Minuteur de repos (« .repos » est déjà pris par le conseil du jour : renommé). */
   .minuteur { position: fixed; left: 12px; right: 12px; bottom: calc(68px + env(safe-area-inset-bottom));

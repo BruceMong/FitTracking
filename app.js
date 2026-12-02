@@ -23,7 +23,14 @@ const JOURS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "s
 
 const $ = (s) => document.querySelector(s);
 const lire = (k, defaut = null) => { try { return JSON.parse(localStorage.getItem(k)) ?? defaut; } catch { return defaut; } };
-const ecrire = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+// Rend false quand l'écriture n'a pas tenu (mémoire du navigateur pleine) : une séance qui ne s'écrit pas est dite
+// (memoirePleine, lue par sauver et synchroniser), jamais annoncée « enregistrée ».
+let memoirePleine = false, seancesLues = null;
+const ecrire = (k, v) => {
+  if (k.startsWith("carnet:seance")) seancesLues = null;
+  try { localStorage.setItem(k, JSON.stringify(v)); if (k.startsWith("carnet:seance:")) memoirePleine = false; return true; }
+  catch { if (k.startsWith("carnet:seance:")) memoirePleine = true; return false; }
+};
 const aujourdhui = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
 const kg = (c) => (c === 0 ? "pdc" : c == null ? "?" : String(c).replace(".", ","));
 const chargeTxt = (c) => (c === 0 ? "pdc" : `${kg(c)} kg`);   // « pdc », jamais « pdc kg »
@@ -63,9 +70,11 @@ function accueilSansCle() {
     <button data-cle-coller>Enregistrer la clé</button></div>`;
 }
 
-async function api(fonction, params = {}) {
+// Un appel qui pend (réseau de la salle) est abandonné au bout de `delai` ms : sans cela il bloquait tous les envois
+// suivants (un seul à la fois) pendant des minutes.
+async function api(fonction, params = {}, delai = 15000) {
   const r = await fetch(URL_API + fonction, {
-    method: "POST",
+    method: "POST", signal: typeof AbortSignal === "function" && AbortSignal.timeout ? AbortSignal.timeout(delai) : undefined,
     headers: { apikey: PUBLIQUE, "Content-Type": "application/json" },
     body: JSON.stringify({ p_cle: cle, ...params }),
   });
@@ -118,13 +127,18 @@ let exoGraphe = lire("carnet:exo-graphe");    // exercice tracé dans Progrès
 
 function toutesSeances() {
   // Les séances connues, la plus récente d'abord : serveur, plus celles du téléphone pas encore envoyées.
+  // Lue une fois puis gardée (seancesLues) tant que rien n'est écrit : relire et décoder tout le téléphone à chaque
+  // appel (des dizaines par affichage) ralentissait l'appli à mesure que les séances s'accumulaient.
+  if (seancesLues && seancesLues.distantes === distantes && seancesLues.n === localStorage.length) return seancesLues.liste;
   const parJour = {};
   for (const s of distantes) if (s?.jour) parJour[s.jour] = s;
   for (let i = 0; i < localStorage.length; i++) {
     const k = localStorage.key(i);
     if (k?.startsWith("carnet:seance:")) { const x = lire(k); if (x?.doc) parJour[x.doc.jour] = x.doc; }
   }
-  return Object.values(parJour).sort((a, b) => b.jour.localeCompare(a.jour));
+  const liste = Object.values(parJour).sort((a, b) => b.jour.localeCompare(a.jour));
+  seancesLues = { distantes, n: localStorage.length, liste };
+  return liste;
 }
 
 // « Hors progression » (jour de douleur, sans forme) : la séance compte pour le volume et la
@@ -179,6 +193,12 @@ let saisieVue = JSON.stringify(saisie), ssOnVu = JSON.stringify([...ssOn]), exoG
 // Les clés « du jour » (paires activées, saisie, appuis de la montre notés et annulés) : celles des jours passés partent.
 const PAR_JOUR = ["carnet:ss-on:", "carnet:ss-off:", "carnet:saisie:", "carnet:montre-notes:", "carnet:montre-annules:"];
 try { for (const k of Object.keys(localStorage)) if (PAR_JOUR.some((p) => k.startsWith(p) && k !== p + jour)) localStorage.removeItem(k); } catch {}
+// Les séances de plus de 120 jours déjà envoyées quittent le téléphone : la base les garde, le PC en tire
+// l'historique (ctx.historique, ctx.progres). Une séance « à envoyer » reste, quel que soit son âge.
+try {
+  const limite = new Date(new Date(jour) - 120 * 864e5).toISOString().slice(0, 10);
+  for (const k of Object.keys(localStorage)) if (k.startsWith("carnet:seance:") && k.slice(14) < limite && lire(k)?.sale === false) localStorage.removeItem(k);
+} catch {}
 const ssActif = (nom) => { const p = partenaireSuperset(nom); return !!p && ssOn.has(clefSuperset(nom, p)); };
 function couperSuperset(a, b, off) {
   const k = clefSuperset(a, b);
@@ -534,10 +554,21 @@ function typeReel(d) {
 function sauver() {
   doc.type = typeReel(doc);
   doc.maj = new Date().toISOString();
-  ecrire(`carnet:seance:${jour}`, { doc, sale: true });
+  const tenu = ecrire(`carnet:seance:${jour}`, { doc, sale: true });
   clearTimeout(envoi);
   envoi = setTimeout(synchroniser, 800);
-  etat("attente", "à envoyer");
+  if (tenu) etat("attente", "à envoyer"); else direMemoirePleine();
+}
+// La séance n'a pas pu être écrite sur le téléphone : elle part quand même à la base (envoyerEnMemoire), et c'est dit.
+let pleinDit = false;
+function direMemoirePleine() {
+  etat("erreur", "mémoire pleine");
+  if (!pleinDit) { pleinDit = true; toast("Mémoire du téléphone pleine : la séance n'est gardée que tant que l'appli reste ouverte. Capte du réseau pour l'envoyer."); }
+}
+// Mémoire pleine : la séance du jour, qui n'existe qu'en mémoire, est envoyée telle quelle.
+async function envoyerEnMemoire() {
+  try { await api("carnet_ecrire", { p_jour: doc.jour, p_doc: doc }); etat("attente", "envoyé, mais mémoire pleine"); return true; }
+  catch { direMemoirePleine(); return false; }
 }
 
 let enCours = false, relancer = false;
@@ -562,18 +593,21 @@ async function synchroniser() {
       if (e.code === "28000") { etat("erreur", "clé refusée"); enCours = false; return; }
     }
   }
+  if (memoirePleine && doc) { await envoyerEnMemoire(); enCours = false; if (relancer) { relancer = false; return synchroniser(); } setTimeout(synchroniser, 30000); return; }
   enCours = false;
   if (change || relancer) { relancer = false; return synchroniser(); }
-  if (lire("carnet:photos", []).length) envoyerPhotos();
+  if (nPhotos) envoyerPhotos();
   if (reste) { etat("attente", navigator.onLine ? "réessai…" : "hors ligne · gardé ici"); setTimeout(synchroniser, 30000); }
   else { etat("ok", "enregistré ✓"); publierPlan(); }   // rien en attente : le plan suit la séance
 }
 
 // La lecture du serveur en cours (ou la dernière, résolue) : integrerAppuis l'attend avant de toucher une
 // séance. luServeur : la dernière lecture a réussi (distantes est à jour).
-let chargement = Promise.resolve(), luServeur = false;
-async function charger() {
-  await (chargement = lireServeur());
+// leger (retour à l'écran) : pas de nouvelle lecture si la dernière a moins d'une minute : entre deux séries on
+// passe d'une appli à l'autre, et chaque retour retéléchargeait tout le contexte (~200 ko) sur le réseau de la salle.
+let chargement = Promise.resolve(), luServeur = false, luA = 0;
+async function charger(leger = false) {
+  if (!(leger && luServeur && Date.now() - luA < 60000)) await (chargement = lireServeur());
   reveil++;
   synchroniser(); dessiner();
   // Les appuis de l'appli montre d'abord : le plan publié (forcé) les a déjà retirés.
@@ -592,7 +626,10 @@ async function lireServeur() {
       doc = serveur;
       ecrire(`carnet:seance:${jour}`, { doc, sale: false });
     }
-    luServeur = true;
+    // Le type proposé à l'ouverture venait du cache du téléphone : tant que rien n'est noté ni choisi, il suit
+    // la rotation telle que le serveur la connaît (séance racontée au PC, premier lancement).
+    if (typeAuto && doc && !doc.exos.length && !local) { const t = prochaine(); doc.type = t === "repos" ? "autre" : t; }
+    luServeur = true; luA = Date.now();
     etat("ok", ctx?.genere ? `PC vu ${ctx.genere.slice(8, 10)}/${ctx.genere.slice(5, 7)} ${ctx.genere.slice(11, 16)}` : "");
   } catch (e) {
     luServeur = false;
@@ -602,16 +639,29 @@ async function lireServeur() {
   }
 }
 
+let etatVu = { classe: "", texte: "" };
 function etat(classe, texte) {
   const e = $("#etat");
   e.className = `etat ${classe}`;
   e.textContent = texte;
+  etatVu = { classe, texte };
+  // La vue Exercice cache l'en-tête de la page : son sous-titre le répète tant que tout n'est pas enregistré.
+  const g = document.getElementById("g-etat");
+  if (g?.dataset) { g.className = etatTon(); g.textContent = etatCourt(); }
+}
+const etatTon = () => (etatVu.classe === "erreur" ? "rouge" : "jaune");
+const etatCourt = () => (etatVu.classe === "attente" || etatVu.classe === "erreur" ? ` · ${etatVu.texte}` : "");
+// La fin du sous-titre de la vue Exercice : où en est la séance, et ce qui n'est pas encore enregistré.
+function suiviGrand(s) {
+  const { faites, prevues, duree } = avancement(s);
+  return `${faites ? ` · ${faites}/${prevues} séries${duree ? ` · ${duree}` : ""}` : ""}<span id="g-etat" class="${etatTon()}">${esc(etatCourt())}</span>`;
 }
 
 // ───────────────────────────────────────── l'écran
 
+let typeAuto = false;   // le type de la séance du jour vient de la rotation, pas d'un choix (voir lireServeur)
 function seanceDuJour() {
-  if (!doc) doc = { jour, type: prochaine(), exos: [], note: "" };
+  if (!doc) { doc = { jour, type: prochaine(), exos: [], note: "" }; typeAuto = true; }
   if (doc.type === "repos") doc.type = "autre";
   return doc;
 }
@@ -652,12 +702,38 @@ function dessiner() {
   }
   grandVu = vueExercice();
   if (grandVu) { ecranAllume(); if (!history.state?.exercice) history.pushState({ exercice: 1 }, ""); }
+  else if (verrou && !minu && (onglet !== "seance" || doc?.fin)) verrou.release?.().catch?.(() => {});   // hors séance, l'écran peut s'éteindre
   dessinerPage(); majGrand(true); majRepos(); majFeuille();
   envoyerPlanPont();
 }
 
+// Un champ de la page en cours de saisie (note, poids, précision d'un repas) : la page n'est pas réécrite sous le
+// doigt (le clavier se fermait, le texte pas encore validé était perdu) ; elle le sera en quittant le champ.
+let pageEnAttente = false, pageOnglet = null, pageTard = 0;
+// Avancement de la séance : séries faites sur séries prévues, et durée depuis la première (figée 20 min après la
+// dernière). Pour la Liste et pour le sous-titre de la vue Exercice.
+function avancement(s) {
+  const faites = s.exos.reduce((a, e) => a + (e.series?.length || 0), 0);
+  if (!faites) return { faites: 0, prevues: 0, duree: "" };
+  const prevues = Math.max(faites, exosAffiches(s).reduce((t, nom) => { const { n, L } = lignesDe(nom); return t + Math.max(n, L.length); }, 0));
+  const ts = s.exos.flatMap((e) => [...(e.series || []), ...(e.ech || [])].map((x) => x.t)).filter(Boolean).sort();
+  let duree = "";
+  if (ts.length) {
+    const enMin = (t) => { const [a, b] = t.split(":").map(Number); return a * 60 + b; };
+    const n = new Date(), maint = n.getHours() * 60 + n.getMinutes();
+    const fin = jour === aujourdhui() && maint - enMin(ts[ts.length - 1]) < 20 ? maint : enMin(ts[ts.length - 1]);
+    duree = `${Math.max(0, fin - enMin(ts[0]))} min`;
+  }
+  return { faites, prevues, duree };
+}
+
 function dessinerPage() {
   const app = $("#app");
+  const actif = document.activeElement;
+  if (cle && pageOnglet === onglet && (actif?.tagName === "INPUT" || actif?.tagName === "TEXTAREA") && app.contains(actif) === true) {
+    pageEnAttente = true; return;
+  }
+  pageEnAttente = false; pageOnglet = onglet; clearTimeout(pageTard);
   const d = new Date();
   $("#titre").textContent = `${JOURS[d.getDay()]} ${jj(jour)}`;
   if (!cle) {
@@ -682,18 +758,8 @@ function dessinerPage() {
   }
   if (s.excuse) h += `<div class="carte conseil"><b>Jour excusé : ${esc(s.excuse.tag)}</b>Ne compte pas comme un jour manqué.</div>`;
   h += `<div class="types">${TYPES.map((t) => `<div class="type"><button data-type="${t}" class="${t === s.type ? "choisi" : ""}">${t}</button>${t === p ? `<span class="type-du-jour">du jour</span>` : ""}</div>`).join("")}</div>`;
-  const faitesTot = s.exos.reduce((a, e) => a + (e.series?.length || 0), 0);
-  let duree = "";
+  const { faites: faitesTot, prevues, duree } = avancement(s);
   if (faitesTot) {
-    // Avancement de la séance : séries faites sur séries prévues, et durée depuis la première.
-    const prevues = Math.max(faitesTot, exosAffiches(s).reduce((t, nom) => { const { n, L } = lignesDe(nom); return t + Math.max(n, L.length); }, 0));
-    const ts = s.exos.flatMap((e) => [...(e.series || []), ...(e.ech || [])].map((x) => x.t)).filter(Boolean).sort();
-    if (ts.length) {
-      const enMin = (t) => { const [a, b] = t.split(":").map(Number); return a * 60 + b; };
-      const n = new Date(), maint = n.getHours() * 60 + n.getMinutes();
-      const fin = jour === aujourdhui() && maint - enMin(ts[ts.length - 1]) < 20 ? maint : enMin(ts[ts.length - 1]);
-      duree = `${Math.max(0, fin - enMin(ts[0]))} min`;
-    }
     h += `<div class="avance"><div class="j-haut"><span><b>${faitesTot}</b> / ${prevues} séries</span><span>${duree}</span></div>
       <div class="j-barre"><i style="width:${Math.min(100, Math.round(100 * faitesTot / prevues))}%;background:var(--bleu)"></i></div></div>`;
   }
@@ -740,6 +806,7 @@ function dessinerPage() {
       : `<span class="prevue" data-ligne="${l.k}" data-nom="${esc(nom)}">${serieTxt(nom, l.c, l.r)}</span>`).join("")}</div>`;
     h += `</div>`;
   }
+  if (faitesTot) h += `<p class="sous astuce">Glisser une série faite : vers la gauche pour la retirer, vers la droite pour la recopier.</p>`;
   h += `<button class="lien" id="ajouter">+ Ajouter un exercice</button>`;
   if (s.fin) h += `<div class="carte fin-seance"><b>Séance terminée</b> <span class="sous">à ${new Date(s.fin).toTimeString().slice(0, 5)}</span>
     <div class="actions"><button data-reprendre>Reprendre</button></div></div>`;
@@ -765,9 +832,13 @@ function dessinerPage() {
   app.innerHTML = h;
 }
 
-function formatSeries(series) {
+// rir (facultatif) : la réserve notée de chaque série, écrite « @2 » comme dans seances.md.
+function formatSeries(series, rir = null) {
   let prec, out = [];
-  for (const [c, r] of series) { out.push(c !== prec ? `${kg(c)}×${r}` : String(r)); prec = c; }
+  series.forEach(([c, r], i) => {
+    const e = rir?.[i];
+    out.push((c !== prec ? `${kg(c)}×${r}` : String(r)) + (e != null ? `@${e === 4 ? "4+" : e}` : "")); prec = c;
+  });
   return out.join(", ");
 }
 
@@ -804,13 +875,16 @@ function bilan(s, duree) {
     const fl = tdc == null ? `<span class="sous">première fois</span>` : tdc > 0 ? `<span class="vert">↑ mieux que le ${jj(der.jour)}</span>`
       : tdc < 0 ? `<span class="jaune">↓ moins que le ${jj(der.jour)}</span>` : `<span class="sous">= comme le ${jj(der.jour)}</span>`;
     const ci = hp ? null : cible({ jour, series: auj, rir: e.series.map((x) => x.e ?? null) }, e.nom);
+    // Tant qu'il reste des séries prévues, ni tendance ni cible : une série sur quatre n'est pas « moins que » la
+    // séance entière d'avant. Séance terminée : ce qui est fait est comparé tel quel.
+    const enCoursExo = !s.fin && exosAffiches(s).includes(e.nom) && resteSeries(e.nom);
     lignes += `<div class="b-exo"><div class="j-haut"><b>${esc(e.nom)}</b>${rec ? `<span class="tag vert">record</span>` : ""}</div>
-      <div>${esc(formatSeries(auj))} · ${fl}</div>
-      <div class="sous">${hp ? "hors progression : la prochaine fois reprend la cible d'avant" : ci ? `prochaine fois : ${esc(ci.texte)}` : ""}</div></div>`;
+      <div>${esc(formatSeries(auj))} · ${enCoursExo ? `<span class="sous">en cours</span>` : fl}</div>
+      <div class="sous">${enCoursExo ? "" : hp ? "hors progression : la prochaine fois reprend la cible d'avant" : ci ? `prochaine fois : ${esc(ci.texte)}` : ""}</div></div>`;
   }
   const n = exos.reduce((a, e) => a + e.series.length, 0);
   return `<div class="carte bilan"><div class="c-tete"><b>Bilan de la séance</b>
-    <span class="sous">${n} séries${duree ? ` · ${duree}` : ""}${nRec ? ` · ${nRec} record${nRec > 1 ? "s" : ""}` : ""}</span></div>${lignes}</div>`;
+    <span class="sous">${n} série${n > 1 ? "s" : ""}${duree ? ` · ${duree}` : ""}${nRec ? ` · ${nRec} record${nRec > 1 ? "s" : ""}` : ""}</span></div>${lignes}</div>`;
 }
 
 // ───────────────────────────────────────── l'onglet Progrès
@@ -939,12 +1013,15 @@ function progres() {
   const ex = excuses();
   const fin = new Date(jour);
   const lundi = new Date(fin - ((fin.getDay() + 6) % 7) * 864e5);
-  const debut = new Date(lundi - 25 * 7 * 864e5);
+  // Du premier jour connu à cette semaine : 12 semaines au moins (cases assez grandes pour le doigt), 26 au plus.
+  const premier = [...Object.keys(mj), ...courses, ...Object.keys(ex)].sort()[0];
+  const nSem = Math.max(12, Math.min(26, premier ? Math.ceil((lundi - new Date(premier)) / (7 * 864e5)) + 1 : 12));
+  const debut = new Date(lundi - (nSem - 1) * 7 * 864e5);
   let cases = "";
   for (let d = new Date(debut); d <= new Date(lundi.getTime() + 6 * 864e5); d = new Date(d.getTime() + 864e5)) {
     const iso = d.toISOString().slice(0, 10);
     const t = mj[iso]?.type || (courses.has(iso) ? "course" : ex[iso] ? "excuse" : "");
-    cases += `<span class="${t} ${iso === jour ? "auj" : ""}" title="${iso}${ex[iso] ? ` · ${esc(ex[iso][0])}` : ""}"></span>`;
+    cases += `<span class="${t} ${iso === jour ? "auj" : ""}" ${t ? `data-cal="${iso}"` : ""} title="${iso}${ex[iso] ? ` · ${esc(ex[iso][0])}` : ""}"></span>`;
   }
   const n30 = Object.keys(mj).filter((d) => (fin - new Date(d)) / 864e5 < 30).length;
   const legs = Object.entries(mj).filter(([, x]) => x.type === "legs").map(([d]) => d).sort();
@@ -956,7 +1033,8 @@ function progres() {
     <div class="cal" style="margin-top:10px">${cases}</div>
     <div class="legende"><span><i style="background:var(--bleu)"></i>push</span><span><i style="background:var(--violet)"></i>pull</span>
       <span><i style="background:var(--vert)"></i>legs</span><span><i style="background:var(--jaune)"></i>course</span><span><i style="background:var(--doux)"></i>autre</span>
-      <span><i class="excuse"></i>excusé</span></div></div>`;
+      <span><i class="excuse"></i>excusé</span></div>
+    <div class="sous" style="margin-top:6px">Touche un jour coloré pour revoir sa séance.</div></div>`;
 
   // Séries par semaine, 12 semaines.
   const sem = [];
@@ -1075,7 +1153,7 @@ function carteEquilibre() {
     if (tp.tirer.includes(g)) t += n; else if (tp.pousser.includes(g)) p += n;
   }
   if (!t && !p) return "";
-  const r = p ? t / p : null, ton = r == null || r >= 1 ? "vert" : r >= 0.8 ? "jaune" : "rouge";
+  const r = p ? Math.round(t / p * 10) / 10 : null, ton = r == null || r >= 1 ? "vert" : r >= 0.8 ? "jaune" : "rouge";   // arrondi comme affiché
   return `<div class="carte"><div class="c-tete"><b>Tirer / pousser</b><span class="sous">séries sur 4 semaines</span></div>
     <div class="eq"><i style="flex:${t || 0.01};background:var(--violet)"></i><i style="flex:${p || 0.01};background:var(--bleu)"></i></div>
     <div class="j-haut" style="margin-top:6px"><span>tirer <b>${t}</b></span><span class="${ton}">${r == null ? "" : `rapport ${virgule(r)}`}</span><span>pousser <b>${p}</b></span></div>
@@ -1197,19 +1275,16 @@ function ligneComposition() {
 function courbesBalance() {
   const comp = ctx?.composition || [];
   if (!comp.length) return "";
-  let h = "";
-  h += courbe("Masse grasse", comp.map((c) => [c[0], c[1]]), { relier: 60, jours: 365, ajuster: true, fmt: (v) => virgule(v),
-    couleur: "#ff9f0a", legende: "%, balance : la pente compte, pas le chiffre" });
+  // Une courbe par mesure qui a au moins trois pesées : deux points ne disent rien d'une tendance.
   const serie = (i) => comp.filter((c) => c[i] != null).map((c) => [c[0], c[i]]);
-  if (serie(2).length) h += courbe("Muscle squelettique", serie(2), { relier: 60, jours: 365, ajuster: true,
-    fmt: (v) => virgule(v), couleur: "var(--vert)", legende: "kg, balance" });
-  if (serie(4).length) h += courbe("Eau", serie(4), { relier: 60, jours: 365, ajuster: true, fmt: (v) => virgule(v),
-    couleur: "#64d2ff", legende: "% du poids, balance : bouge avec les repas, le sport, la créatine" });
-  if (serie(5).length) h += courbe("Masse osseuse", serie(5), { relier: 60, jours: 365, ajuster: true, fmt: (v) => virgule(v),
-    couleur: "var(--violet)", legende: "kg, balance" });
-  if (serie(6).length) h += courbe("IMC", serie(6), { relier: 60, jours: 365, ajuster: true, fmt: (v) => virgule(v),
-    legende: "suit le poids ; ne distingue pas le muscle du gras" });
-  return h;
+  const o = (plus) => ({ relier: 60, jours: 365, ajuster: true, fmt: (v) => virgule(v), ...plus });
+  const cs = [["Masse grasse", 1, { couleur: "#ff9f0a", legende: "%, balance : la pente compte, pas le chiffre" }],
+    ["Muscle squelettique", 2, { couleur: "var(--vert)", legende: "kg, balance" }],
+    ["Eau", 4, { couleur: "#64d2ff", legende: "% du poids, balance : bouge avec les repas, le sport, la créatine" }],
+    ["Masse osseuse", 5, { couleur: "var(--violet)", legende: "kg, balance" }],
+    ["IMC", 6, { legende: "suit le poids ; ne distingue pas le muscle du gras" }]];
+  const h = cs.filter(([, i]) => serie(i).length >= 3).map(([titre, i, plus]) => courbe(titre, serie(i), o(plus))).join("");
+  return h || `<div class="carte sous">Les courbes de la balance (graisse, muscle, eau…) apparaîtront à la troisième pesée.</div>`;
 }
 // Progrès : les résultats de la balance, dernière pesée (poids et composition, écarts) puis les courbes.
 function carteBalance() {
@@ -1222,16 +1297,24 @@ function carteBalance() {
     + courbesBalance();
 }
 
+// Le poids tapé, pas encore validé : il survit à un réaffichage. « OK » (ou Entrée) : entre 30 et 250 kg il est
+// noté ; vide, la pesée du jour est effacée ; autre chose est refusé et dit, sans rien effacer.
+let poidsTape = null;
+function noterPoids() {
+  const s = seanceDuJour(), brut = (poidsTape ?? $("#poids").value ?? "").trim(), v = parseFloat(brut.replace(",", "."));
+  if (!brut) { if (s.poids != null) { s.poids = null; sauver(); toast("Pesée du jour effacée"); } poidsTape = null; return; }
+  if (!(v > 30 && v < 250)) { toast("Poids illisible : un nombre entre 30 et 250 kg"); return; }
+  s.poids = v; poidsTape = null; sauver(); toast(`Poids noté : ${virgule(v, 2)} kg`);
+}
 function cartePoids(s) {
-  const pes = ctx?.pesees?.length ? ctx.pesees[ctx.pesees.length - 1] : null;
+  const pes = pesees().at(-1) ?? null;
   const vieille = !pes || (new Date(jour) - new Date(pes[0])) / 864e5 > 7;
   return `<div class="carte"><b>Poids</b> <span class="sous">${pes ? `dernier : ${String(pes[1]).replace(".", ",")} kg le ${jj(pes[0])}` : "aucune pesée"}
       ${vieille && !s.poids ? ' · <span class="alerte">pesée de la semaine</span>' : ""}</span>${ligneComposition()}
-    <div class="ligne2"><input id="poids" inputmode="decimal" placeholder="kg, le matin à jeun" value="${s.poids ? String(s.poids).replace(".", ",") : ""}">
+    <div class="ligne2"><input id="poids" inputmode="decimal" placeholder="kg, le matin à jeun" enterkeyhint="done" value="${esc(poidsTape ?? (s.poids ? String(s.poids).replace(".", ",") : ""))}">
       <button data-poids-ok>OK</button></div></div>`;
 }
 function cartePhotos() {
-  const nPhotos = lire("carnet:photos", []).length;
   const dp = ctx?.photo_derniere;
   const aRefaire = !dp || (new Date(jour) - new Date(dp)) / 864e5 >= 28;
   return `<div class="carte"><b>Photos de suivi</b> <span class="sous">${dp ? `dernières le ${jj(dp)}` : "aucune encore"}${aRefaire ? ' · <span class="alerte">à faire</span>' : ""}
@@ -1290,7 +1373,7 @@ function carteRepas() {
       <div><div class="j-haut"><span><b>${prot}</b> g de protéines</span><span class="sous">${C.proteines ? `cible ${C.proteines}` : ""}</span></div>${barre(prot, C.proteines, "var(--bleu)")}</div></div>`;
   for (const x of liste) {
     const attente = x.plats == null;
-    const titre = attente ? (x.echec ? "analyse impossible, photo gardée sur le PC" : "analyse au prochain passage du PC…")
+    const titre = attente ? (x.echec ? (x.texte ? "analyse impossible" : "analyse impossible, photo gardée sur le PC") : "analyse au prochain passage du PC…")
       : (x.plats.map((p) => p.nom).join(", ") || "rien de reconnu");
     h += `<button class="r-repas ${attente ? "attente" : ""}" data-repas="${esc(x.id)}"><span class="r-t">${esc(x.t || "")}</span>
       <span class="r-nom">${esc(titre)}${x.note ? `<span class="sous">« ${esc(x.note)} »</span>` : ""}</span>
@@ -1302,8 +1385,8 @@ function carteRepas() {
         <button class="lien petit" data-repas-retirer="${esc(x.id)}">Retirer ce repas</button></div>`;
     }
   }
-  h += `<input id="repas-note" value="${esc(repasNote)}" placeholder="Précision facultative : grande assiette, avec sauce, 2 œufs…" autocomplete="off">
-    <button class="gros r-photo" data-repas-photo>Photo du repas</button>`;
+  h += `<input id="repas-note" value="${esc(repasNote)}" placeholder="Précision, ou le repas lui-même : shaker whey, 2 œufs…" autocomplete="off">
+    <div class="r-boutons"><button class="gros r-photo" data-repas-photo>Photo du repas</button><button class="gros secondaire r-photo" data-repas-texte>Sans photo</button></div>`;
   const sem = R.semaine || [], notes = sem.filter((x) => x[3]);
   if (notes.length) {
     const max = Math.max(C.kcal || 0, ...sem.map((x) => x[1])) || 1;
@@ -1421,7 +1504,7 @@ function carteRapport() {
 function sante() {
   const S = ctx?.sante;
   if (!S) return `<div class="carte sous">Le PC n'a pas encore envoyé tes données de santé : il le fera à sa prochaine synchro.</div>`;
-  const J = ctx.jours || [], C = S.cibles || {};
+  const J = ctx.jours || [], C = { pas: 0, seances: 0, intensif: 0, sommeil: 0, ...(S.cibles || {}) };   // une cible absente ne fait pas tomber l'onglet
   const dernier = (cle) => { for (let i = J.length - 1; i >= 0; i--) if (J[i][cle] != null) return J[i]; return null; };
   let h = "";
 
@@ -1647,7 +1730,7 @@ function changerType(t, maintenant = Date.now()) {
       return false;
     }
   }
-  typeTouche = null;
+  typeTouche = null; typeAuto = false;
   s.type = t; ouvert = null; choisie = null; saisie = {}; sauver();
   return true;
 }
@@ -1657,6 +1740,8 @@ document.addEventListener("click", (ev) => {
   if (ev.target.closest("[data-cle-coller]")) { collerCle($("#cle-collee").value); return; }
   if (Date.now() - sansClic < 450) return;
   if (ev.target.closest("input, textarea, select")) return;   // un champ garde la main (et le clavier)
+  const cal = ev.target.closest("[data-cal]");
+  if (cal) { ouvrirJour(cal.dataset.cal); return; }
   const t = ev.target.closest("button, [data-ligne]");
   if (!t) {
     // Un toucher dans la carte, hors de ses boutons : la vue Exercice sur cet exercice.
@@ -1678,13 +1763,22 @@ document.addEventListener("click", (ev) => {
     const k = t.dataset.ressenti, n = Number(t.dataset.n);
     geste("journal", k, journalDuJour()[k] === n ? null : n);   // retoucher la même note l'efface, comme au panneau
   } else if (t.hasAttribute("data-repas-photo")) {
-    genrePhoto = `repas-${nouvelId()}`; $("#fichier-photo").click(); return;
+    // Le repas se photographie sur le moment : l'appareil photo s'ouvre directement.
+    genrePhoto = `repas-${nouvelId()}`; $("#fichier-photo").setAttribute("capture", "environment"); $("#fichier-photo").click(); return;
+  } else if (t.hasAttribute("data-repas-texte")) {
+    // Repas sans photo : sa description seule, que le PC fait estimer comme une photo (texte: true).
+    const note = repasNote.trim();
+    if (!note) { toast("Décris d'abord le repas dans le champ : « shaker whey, 2 œufs »"); return; }
+    (s.repas ||= []).push({ id: nouvelId(), t: new Date().toTimeString().slice(0, 5), note, texte: true });
+    repasNote = ""; sauver();
   } else if (t.dataset.repasRetirer) {
     const s2 = seanceDuJour(), id = t.dataset.repasRetirer;
     s2.repas ||= [];
     const r = s2.repas.find((x) => x.id === id);
     if (r) r.retire = true; else s2.repas.push({ id, retire: true });
     repasOuvert = null; sauver();
+    annulation = { fn: () => { const x = seanceDuJour().repas?.find((y) => y.id === id); if (x) x.retire = false; } };
+    toast("Repas retiré", true);
   } else if (t.dataset.repas) {
     repasOuvert = repasOuvert === t.dataset.repas ? null : t.dataset.repas;
   } else if (t.hasAttribute("data-rapport-ouvrir")) {
@@ -1703,10 +1797,11 @@ document.addEventListener("click", (ev) => {
   } else if (t.dataset.replie) {
     basculerReplie(t.dataset.replie);
   } else if (t.hasAttribute("data-poids-ok")) {
-    const v = parseFloat(($("#poids").value || "").replace(",", "."));
-    if (v > 30 && v < 250) { s.poids = v; sauver(); } else { s.poids = null; sauver(); }
+    noterPoids();
   } else if (t.dataset.photo) {
-    genrePhoto = t.dataset.photo; $("#fichier-photo").click(); return;
+    // Photo de suivi : sans « capture », le téléphone propose l'appareil photo ou la galerie (une posture de profil
+    // se prend au retardateur, puis se choisit ici).
+    genrePhoto = t.dataset.photo; $("#fichier-photo").removeAttribute("capture"); $("#fichier-photo").click(); return;
   } else if (t.dataset.exoGraphe != null) {
     return;
   } else if (t.dataset.type) {
@@ -1807,8 +1902,7 @@ $("#fichier-photo").addEventListener("change", async (ev) => {
     cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
     cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
     const donnees = cv.toDataURL("image/jpeg", 0.82);
-    const file = lire("carnet:photos", []);
-    file.push({ jour, genre: genrePhoto, donnees });
+    await photoAjouter({ jour, genre: genrePhoto, donnees });   // lève si la photo n'a pas pu être gardée
     if (genrePhoto.startsWith("repas-")) {
       // Le repas existe tout de suite au téléphone (« analyse au prochain passage du PC »), avec sa note.
       const s2 = seanceDuJour();
@@ -1816,8 +1910,6 @@ $("#fichier-photo").addEventListener("change", async (ev) => {
       repasNote = "";
       sauver();
     }
-    ecrire("carnet:photos", file);
-    if (lire("carnet:photos", []).length !== file.length) throw new Error("mémoire du navigateur pleine");
     etat("attente", "photo à envoyer");
     dessiner();
     envoyerPhotos();
@@ -1826,23 +1918,77 @@ $("#fichier-photo").addEventListener("change", async (ev) => {
   }
 });
 
+// La file des photos à envoyer. Dans IndexedDB (comme la musique) : dans le localStorage, quelques photos prises
+// hors ligne (~250 ko chacune) le remplissaient, et les séries ne s'y écrivaient plus. Sans IndexedDB : l'ancienne
+// file du localStorage. nPhotos : le nombre en attente, tenu à jour pour l'affichage.
+const PHOTOS_IDB = typeof indexedDB !== "undefined";
+let nPhotos = lire("carnet:photos", []).length, pdb = null;
+function photosReq(mode, action) {
+  const ouvrir = pdb ? Promise.resolve(pdb) : new Promise((ok, ko) => {
+    const r = indexedDB.open("carnet-photos", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("file", { keyPath: "id", autoIncrement: true });
+    r.onsuccess = () => ok((pdb = r.result)); r.onerror = () => ko(r.error);
+  });
+  return ouvrir.then((db) => new Promise((ok, ko) => {
+    const req = action(db.transaction("file", mode).objectStore("file"));
+    req.onsuccess = () => ok(req.result); req.onerror = () => ko(req.error);
+  }));
+}
+async function photoAjouter(p) {
+  if (PHOTOS_IDB) { await photosReq("readwrite", (st) => st.add(p)); nPhotos++; return; }
+  const file = [...lire("carnet:photos", []), p];
+  if (!ecrire("carnet:photos", file)) throw new Error("mémoire du navigateur pleine");
+  nPhotos = file.length;
+}
+async function photoPremiere() {
+  if (PHOTOS_IDB) return (await photosReq("readonly", (st) => st.getAll(null, 1)))[0] ?? null;
+  return lire("carnet:photos", [])[0] ?? null;
+}
+async function photoRetirer(p) {
+  if (PHOTOS_IDB) await photosReq("readwrite", (st) => st.delete(p.id));
+  else ecrire("carnet:photos", lire("carnet:photos", []).slice(1));
+  nPhotos = Math.max(0, nPhotos - 1);
+}
+// Au démarrage : les photos restées dans l'ancienne file passent dans la nouvelle, puis le compte.
+async function reprendrePhotos() {
+  if (!PHOTOS_IDB) return;
+  try {
+    const vieilles = lire("carnet:photos", []);
+    for (const p of vieilles) await photosReq("readwrite", (st) => st.add(p));
+    if (vieilles.length) localStorage.removeItem("carnet:photos");
+    nPhotos = await photosReq("readonly", (st) => st.count());
+    if (nPhotos) { dessiner(); envoyerPhotos(); }
+  } catch (e) { console.warn("file des photos illisible", e?.message); }
+}
+
+let envoiPhotos = false;
 async function envoyerPhotos() {
-  let file = lire("carnet:photos", []);
-  while (file.length) {
-    const p = file[0];
-    try {
-      await api("carnet_photo_deposer", { p_jour: p.jour, p_genre: p.genre, p_donnees: p.donnees });
-    } catch (e) {
-      etat("attente", "photo gardée ici, envoi plus tard");
-      return;
+  if (envoiPhotos || !cle) return;
+  envoiPhotos = true;
+  try {
+    for (let p; (p = await photoPremiere());) {
+      try {
+        await api("carnet_photo_deposer", { p_jour: p.jour, p_genre: p.genre, p_donnees: p.donnees }, 60000);
+      } catch (e) {
+        etat("attente", "photo gardée ici, envoi plus tard");
+        return;
+      }
+      await photoRetirer(p);
     }
-    file = lire("carnet:photos", []).slice(1);
-    ecrire("carnet:photos", file);
-  }
+  } catch (e) { console.warn("envoi des photos", e?.message); }
+  finally { envoiPhotos = false; }
   dessiner();
 }
 
+document.addEventListener("focusout", (ev) => {
+  // 300 ms : le bouton touché pour quitter le champ reçoit son clic (et redessine lui-même) avant.
+  if (pageEnAttente) { clearTimeout(pageTard); pageTard = setTimeout(() => { if (pageEnAttente) dessiner(); }, 300); }
+});
+document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Enter" && ev.target?.id === "poids") { ev.target.blur(); noterPoids(); dessiner(); }
+});
 document.addEventListener("input", (ev) => {
+  if (ev.target.id === "poids") poidsTape = ev.target.value;
   if (ev.target.id === "note") { seanceDuJour().note = ev.target.value; sauver(); }
   if (ev.target.id === "repas-note") repasNote = ev.target.value;
   if (ev.target.id === "note-jour") geste("journal", "Note", ev.target.value);
@@ -1877,6 +2023,33 @@ function ouvrirFiche(nom) {
   $("#fiche-contenu").dataset.demos = JSON.stringify(ids);
   $("#fiche").showModal();
   $("#fiche").scrollTop = 0;   // une fiche s'ouvre toujours en haut, sur les images
+}
+// Un jour du calendrier (Progrès) : sa séance, en lecture seule. Le détail vient des séances connues du téléphone
+// (90 jours côté serveur) ; plus ancien, il ne reste que le type et le nombre de séries (calendrier du PC).
+function ouvrirJour(iso) {
+  $("#fiche-contenu").innerHTML = htmlJour(iso);
+  $("#fiche-contenu").dataset.demos = "[]";
+  $("#fiche").showModal();
+  $("#fiche").scrollTop = 0;
+}
+function htmlJour(iso) {
+  const s = toutesSeances().find((x) => x.jour === iso), mj = muscuParJour()[iso], ex = excuses()[iso];
+  const course = (ctx?.courses || []).find((c) => c[0] === iso);
+  const exos = (s?.exos || []).filter((e) => e.series?.length);
+  let h = `<h2>${JOURS[new Date(iso).getDay()]} ${jj(iso)}/${iso.slice(0, 4)}</h2>`;
+  if (ex) h += `<div class="f-dosage">Jour excusé : ${esc(ex[0])}${ex[1] ? ` · ${esc(ex[1])}` : ""}</div>`;
+  if (exos.length) {
+    const n = exos.reduce((a, e) => a + e.series.length, 0);
+    h += `<div class="f-dosage">${esc(s.type)} · ${n} séries${s.hp ? " · hors progression" : ""}</div><div class="bilan">`
+      + exos.map((e) => `<div class="b-exo"><b>${esc(e.nom)}</b>${e.hp ? ` <span class="tag jaune">hors progression</span>` : ""}
+          <div>${e.ech?.length ? `<span class="sous">(é ${esc(formatSeries(e.ech.map((x) => [x.c, x.r])))})</span> ` : ""}${
+            esc(e.series.some((x) => x.u === "s") ? e.series.map((x) => `${x.r} s`).join(", ") : formatSeries(e.series.map((x) => [x.c, x.r]), e.series.map((x) => x.e ?? null)))}</div>
+          ${e.note ? `<div class="remarque">✎ ${esc(e.note)}</div>` : ""}</div>`).join("") + `</div>`;
+    if (s.note) h += `<div class="f-titre">Note de séance</div><div>${esc(s.note)}</div>`;
+  } else if (mj) h += `<div class="f-dosage">${esc(mj.type)} · ${mj.series} séries</div><div class="sous">Le détail de cette séance n'est plus sur le téléphone : il est dans seances.md, sur le PC.</div>`;
+  if (course) h += `<div class="f-titre">Course</div><div>${virgule(course[1])} km en ${Math.round(course[2])} min</div>`;
+  if (!ex && !exos.length && !mj && !course) h += `<div class="sous">Rien de noté ce jour-là.</div>`;
+  return h;
 }
 // Fiche de soin (le « i » d'une case de peau de la routine) : les étapes en détail, dans la même bulle.
 // Tant que le gel nettoyant est à acheter (une ligne « à acheter » de la routine), l'étape 1 dit eau tiède.
@@ -2019,7 +2192,9 @@ function toast(texte, annulable) {
   toastFin = setTimeout(() => { t.classList.remove("vu"); annulation = null; }, 5000);
 }
 $("#toast").addEventListener("click", (ev) => {
-  if (ev.target.id !== "annuler" || !annulation) return;
+  // Hors « Annuler », un toucher le referme : il ne reste pas 5 s devant ce qu'on veut toucher.
+  if (ev.target.id !== "annuler" || !annulation) { clearTimeout(toastFin); $("#toast").classList.remove("vu"); annulation = null; return; }
+  if (annulation.fn) { annulation.fn(); annulation = null; $("#toast").classList.remove("vu"); sauver(); dessiner(); return; }
   const s = seanceDuJour(), { nom, i, serie, ordre } = annulation;
   let e = s.exos.find((z) => z.nom === nom);
   if (!e) { e = { nom, series: [] }; s.exos.splice(Math.min(ordre, s.exos.length), 0, e); }
@@ -2661,10 +2836,12 @@ function sonnerSiMontreAbsente() {
   t = setTimeout(() => decider(true), 2000);
   try { pont.presence().then((x) => decider(x?.presenteFin !== true), () => decider(true)); } catch { decider(true); }
 }
+let acBip = null;
 function bip() {
   // Trois bips courts, si le téléphone n'est pas en silencieux (la vibration, elle, passe toujours).
   try {
-    const ac = new (window.AudioContext || window.webkitAudioContext)();
+    const ac = (acBip ||= new (window.AudioContext || window.webkitAudioContext)());   // un seul, gardé : un par bip n'était jamais fermé
+    ac.resume?.();
     [[0, 880], [0.25, 880], [0.5, 1320]].forEach(([debut, freq]) => {
       const o = ac.createOscillator(), g = ac.createGain();
       o.frequency.value = freq;
@@ -2996,7 +3173,7 @@ function infosGrand(nom, s) {
   const { der, ci } = lignesDe(nom), rec = ctx?.records?.[nom], mm = memo(nom);
   const hp = horsProg(s, s.exos.find((e) => e.nom === nom));
   return [
-    `<div>${der ? `la dernière fois : ${esc(formatSeries(der.series))} · ${jj(der.jour)}` : "pas encore d'historique"}</div>`,
+    `<div>${der ? `la dernière fois : ${esc(formatSeries(der.series, der.rir))} · ${jj(der.jour)}` : "pas encore d'historique"}</div>`,
     hp ? `<div class="g-info">→ aujourd'hui ne compte pas : la cible reste celle de la dernière fois</div>`
       : ci ? `<div class="g-info ${ci.decharge ? "decharge" : ""}">→ ${esc(ci.texte)}</div>` : "",
     rec?.charge ? `<div class="g-record">record ${kg(rec.charge)} kg</div>` : rec?.reps ? `<div class="g-record">record ${rec.reps} reps</div>` : "",
@@ -3013,7 +3190,7 @@ function corpsGrand(etat) {
     const tous = exosAffiches(s), groupe = groupeDe(nom), fini = !resteSeries(nom);
     const retour = minu.mode === "repos" ? `Retour au repos <span id="g-chrono"></span>` : "Retour";
     return `<div class="g-tete"><div class="g-titre"><b>${esc(nom)}</b>
-        <span>exercice ${tous.indexOf(nom) + 1} sur ${tous.length}${groupe ? ` · ${esc(groupe)}` : ""}${fini ? " · terminé ✓" : ""}</span></div>${outils}</div>
+        <span>exercice ${tous.indexOf(nom) + 1} sur ${tous.length}${groupe ? ` · ${esc(groupe)}` : ""}${fini ? " · terminé ✓" : ""}${suiviGrand(s)}</span></div>${outils}</div>
       <div class="g-infos">${infosGrand(nom, s)}<div class="g-info">touche une série pour la corriger</div></div>
       ${pastillesGrand(nom)}
       <div class="g-milieu"></div>
@@ -3040,12 +3217,13 @@ function corpsGrand(etat) {
     const fl = (g, c) => (autre && !ss ? `<button class="g-fleche" data-g="${g}" aria-label="${g === "prec" ? "Exercice précédent" : "Exercice suivant"}">${c}</button>` : "");
     const groupe = groupeDe(nom), infos = infosGrand(nom, s);
     return `<div class="g-tete">${fl("prec", "‹")}<div class="g-titre"><b>${esc(nom)}</b>
-        <span>${ss ? "⚡ superset, sans repos · " : ""}exercice ${tous.indexOf(nom) + 1} sur ${tous.length}${groupe ? ` · ${esc(groupe)}` : ""}${fini ? " · terminé ✓" : ""}</span></div>${fl("suiv", "›")}${outils}</div>
+        <span>${ss ? "⚡ superset, sans repos · " : ""}exercice ${tous.indexOf(nom) + 1} sur ${tous.length}${groupe ? ` · ${esc(groupe)}` : ""}${fini ? " · terminé ✓" : ""}${suiviGrand(s)}</span></div>${fl("suiv", "›")}${outils}</div>
       <div class="g-infos">${infos}</div>
       ${pastillesGrand(nom)}
       ${fini ? `<div class="g-milieu"></div>
       <div class="g-actions">${autre ? `<button class="g-second" data-g="suiv">Exercice suivant ›</button>` : ""}
-        <button class="g-principal" data-g="une-de-plus">+ une série</button></div>` : `<div class="g-milieu">${reglageGrand(nom)}</div>
+        <button class="g-principal" data-g="une-de-plus">+ une série</button></div>` : `<div class="g-milieu">${reglageGrand(nom)}${
+        aFaire(nom).mode === "charge" && aFaire(nom).l?.c === null ? `<button class="g-lien" data-g="pdc">Sans charge : au poids du corps</button>` : ""}</div>
       ${ss ? zone(false) : ""}
       <div class="g-actions">${ss ? `<button class="g-second" data-min="repos-seul">Couper le superset</button>` : ""}
         <button class="g-principal" ${ech ? "data-cocher-ech" : "data-cocher"}>${ech ? "Échauffement fait" : `Série ${k0 + 1} faite`}</button></div>`}`;
@@ -3072,7 +3250,7 @@ function corpsGrand(etat) {
     : `Ensuite : ${memeExo ? "" : `${esc(nom)} · `}<b>${esc(cibleTxt(nom))}</b>`;
   const etatRepos = etat === "fini" ? "repos terminé" : minu.restant != null ? "repos en pause" : "repos";
   const sous = change ? [`exercice suivant · ${cibleTxt(nom)}`, memo(nom)].filter(Boolean).join(" · ") : etatRepos;
-  const tete = `<div class="g-tete"><div class="g-titre"><b>${esc(change ? nom : minu.nom)}</b><span>${esc(sous)}</span></div>${outils}</div>
+  const tete = `<div class="g-tete"><div class="g-titre"><b>${esc(change ? nom : minu.nom)}</b><span>${esc(sous)}${suiviGrand(s)}</span></div>${outils}</div>
     ${pastillesGrand(minu.nom, true)}
     <div class="g-milieu"><div class="g-chrono" id="g-chrono"></div><div class="g-ensuite">${ensuite}</div>
       ${change ? `<button class="g-lien" data-g="plus">+ une série de ${esc(minu.nom)}</button>` : ""}</div>`;
@@ -3124,6 +3302,7 @@ function clicGrand(ev) {
     if (nom) ouvrirFeuille(feuilleSerie(nom, k, ech), { quoi: "serie", nom, k, ech });
     return;
   }
+  if (g === "pdc") { const nom = exoAffiche(), { l, ech } = nom ? aFaire(nom) : {}; if (l) regler(nom, l.k, ech, "c", 0); return dessiner(); }
   if (g === "go") { passerRepos(); return dessiner(); }
   // Dernier exercice fini : « Terminer la séance » la clôt pour de bon, comme « Fin de séance » de la Liste (heure
   // gardée, montre prévenue) ; avant, le bouton fermait seulement l'écran et la Liste proposait encore la fin.
@@ -3132,6 +3311,9 @@ function clicGrand(ev) {
   if (g === "ensuite") { const nom = consultation(); if (nom && resteSeries(nom)) { choisirSuivant(nom); consulte = null; } return dessiner(); }
   if (g === "plus") { uneSerieDePlus(minu?.nom); return dessiner(); }   // on reste sur l'exercice, le repos continue
   if (g === "prec" || g === "suiv") { changerExo(g === "suiv" ? 1 : -1, exoAffiche()); return dessiner(); }
+  // Une ligne d'information coupée (mémo de réglage, cible, dernière fois) : la toucher la déplie.
+  const info = g ? null : ev.target.closest(".g-infos > div");
+  if (info?.classList?.toggle) { info.classList.toggle("deplie"); return; }
   clicMinuteur(ev);
 }
 $("#grand").addEventListener("click", clicGrand);
@@ -3177,7 +3359,8 @@ function menuExo(nom) {
     ${ligne("data-remplacer", "Remplacer l'exercice")}
     ${part ? ligne(`data-superset="${esc(nom)}"`, `Superset avec ${esc(part)}`, caseA(ssActif(nom))) : ""}
     ${mode !== "charge" ? ligne(`data-mesure="${mode === "duree" ? "reps" : "duree"}"`, mode === "duree" ? "Compter en répétitions" : "Compter en secondes") : ""}
-    ${seanceDuJour().hp ? "" : ligne("data-hp", "Hors progression", caseA(!!e?.hp))}</div>`;
+    ${seanceDuJour().hp ? "" : ligne("data-hp", "Hors progression", caseA(!!e?.hp))}
+    ${seanceDuJour().fin ? "" : `<button class="f-ligne danger" data-f-fin>Fin de séance</button>`}</div>`;
 }
 
 // Mémo et note : un champ dans la feuille, « OK » enregistre et revient au menu.
@@ -3243,6 +3426,11 @@ function clicFeuille(t, nom) {
       if (e?.ech?.[f.k]) { oublierAppuiMontre(e.ech.splice(f.k, 1)[0]); lignesDe(nom).st.echEdits = {}; if (!e.ech.length) delete e.ech; sauver(); }
     } else retirerSerie(nom, f?.k);
     fermerFeuille();
+  } else if (t.hasAttribute("data-f-fin")) {
+    // Comme « Fin de séance » de la Liste, sans avoir à la faire défiler : sa confirmation, amenée à l'écran.
+    fermerFeuille(); finAConfirmer = true; quitterExercice();
+    setTimeout(() => { if (finAConfirmer) document.querySelector(".fin-seance")?.scrollIntoView?.({ block: "center" }); }, 200);
+    return true;
   } else if (t.hasAttribute("data-memo")) {
     feuilleOuverte = { quoi: "memo", nom }; majFeuille();
     setTimeout(() => $("#memo-champ")?.focus(), 0); return true;
@@ -3461,7 +3649,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) {
   // suivrait partirait sur la veille (séance, rotation, plan de la montre). On recharge sur le nouveau jour.
   if (aujourdhui() !== jour) { location.reload(); return; }
   pontVisibleA = Date.now();
-  charger(); relireMontre(); if (minu) { garder(); ecranAllume(); } else programmerFinPont();
+  charger(true); relireMontre(); if (minu) { garder(); ecranAllume(); } else programmerFinPont();
   if (pont) { pont.etat().then(lireNotifsPont).catch((e) => console.warn("état du pont non lu", e?.message));
     recevoirPont().then(envoyerEtatPont); } } });
 if (minu) garder(); else programmerFinPont();
@@ -3497,9 +3685,19 @@ caches?.keys?.().then((ks) => { const v = ks.find((k) => k.startsWith("fittracki
 // compris) ; une nouvelle version recharge d'elle-même par controllerchange. Hors ligne : le cache.
 $("#maj").addEventListener("click", async (ev) => {
   ev.currentTarget.textContent = "mise à jour…"; ev.currentTarget.disabled = true;
-  try { await (await navigator.serviceWorker?.getRegistration())?.update(); } catch {}
+  // Le service worker sert le cache d'abord : si aucune nouvelle version ne s'annonce (sw.js inchangé), le cache de
+  // l'appli est vidé pour que le rechargement reprenne chaque fichier au serveur. Hors ligne, on ne vide rien.
+  try {
+    const reg = await navigator.serviceWorker?.getRegistration();
+    await reg?.update();
+    if (navigator.onLine && reg && !reg.installing && !reg.waiting) {
+      await reg.unregister();   // le rechargement le réinstalle : tout le cache (fiches comprises) est repris au serveur
+      for (const k of await caches.keys()) if (k.startsWith("fittracking-")) await caches.delete(k);
+    }
+  } catch {}
   location.reload();
 });
 dessiner();
+reprendrePhotos();
 if (cle) charger();
 recevoirPont();   // après charger : la réception attend sa lecture du serveur

@@ -1,6 +1,6 @@
 // Hors ligne : l'appli elle-même vient du cache (la salle capte mal), les appels à la base
 // passent toujours par le réseau — les séances en attente sont gardées par app.js.
-const VERSION = "fittracking-v58";
+const VERSION = "fittracking-v59";
 const FICHIERS = ["./", "index.html", "app.js", "fiches.js", "pictos.js", "corps.js", "montre.js", "pont.js", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png"];
 // Les photos des fiches d'exercice (~1 Mo), en cache dès l'installation : la salle capte mal.
 const IMAGES = [
@@ -141,7 +141,10 @@ const IMAGES = [
 ];
 
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll([...FICHIERS, ...IMAGES])).then(() => self.skipWaiting()));
+  // cache: "reload" : chaque fichier est redemandé au serveur, sans passer par la copie HTTP du navigateur (10 min
+  // sur GitHub Pages) : la version installée est entière et à jour, jamais un mélange.
+  e.waitUntil(caches.open(VERSION).then((c) => c.addAll([...FICHIERS, ...IMAGES].map((u) => new Request(u, { cache: "reload" }))))
+    .then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (e) => {
@@ -150,17 +153,26 @@ self.addEventListener("activate", (e) => {
     .then(() => self.clients.claim()));
 });
 
-// Réseau d'abord pour l'appli (une nouvelle version arrive dès qu'on capte), cache sinon.
+// Le cache d'abord : l'appli s'ouvre tout de suite, même quand la salle capte mal (un réseau qui rame faisait
+// attendre chaque fichier, sans délai maximum, avant de retomber sur le cache). Une nouvelle version arrive par
+// sw.js lui-même : le navigateur le compare à chaque ouverture, la nouvelle version s'installe en entier
+// (install, ci-dessus) puis la page se recharge (controllerchange, app.js). Chaque publication change donc
+// VERSION. Hors du cache (fichier oublié de FICHIERS) : le réseau, et la réponse est gardée.
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET" || url.origin !== location.origin) return;
-  e.respondWith(
-    // no-cache : le navigateur revalide auprès du serveur au lieu de resservir sa copie HTTP (10 min sur
-    // GitHub Pages), sans quoi une nouvelle version mettait jusqu'à 10 minutes à arriver.
-    fetch(e.request, { cache: "no-cache" })
-      .then((r) => { const copie = r.clone(); caches.open(VERSION).then((c) => c.put(e.request, copie)); return r; })
-      .catch(() => caches.match(e.request, { ignoreSearch: true }).then((r) => r || caches.match("index.html")))
-  );
+  e.respondWith(caches.open(VERSION).then(async (c) => {
+    const garde = await c.match(e.request, { ignoreSearch: true });
+    if (garde) return garde;
+    try {
+      const r = await fetch(e.request, { cache: "no-cache" });
+      if (r.ok) c.put(e.request, r.clone());
+      return r;
+    } catch (err) {
+      if (e.request.mode === "navigate") { const page = await c.match("index.html"); if (page) return page; }
+      throw err;
+    }
+  }));
 });
 
 // Fin du repos (envoyée par la page à chaque changement du minuteur) : notifiée si le carnet n'est pas à

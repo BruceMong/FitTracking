@@ -54,7 +54,7 @@ test("santé : le poids se note depuis l'onglet", async () => {
 });
 test("santé : la composition de la balance dans la carte Poids et les courbes", async () => {
   const ctx = { ...ctxSante, pesees: [["2026-12-01", 84.25]],
-    composition: [["2026-10-27", 27, 35, "07:40", 54, 5.2, 26.5], ["2026-12-01", 26.3, 35.4, "13:22", 53.8, 5.2, 26.3]] };
+    composition: [["2026-10-27", 27, 35, "07:40", 54, 5.2, 26.5], ["2026-11-15", 26.8, 35.2, "07:30", 54, 5.2, 26.4], ["2026-12-01", 26.3, 35.4, "13:22", 53.8, 5.2, 26.3]] };
   const b = await chargerCarnet({ stockage: { "carnet:ctx": ctx } });
   const h = b.json("sante()");
   for (const t of ["<span>graisse</span><b>26,3 % <small class=\"sous\">−0,7", "<span>muscle</span><b>35,4 kg <small class=\"sous\">\\+0,4",
@@ -72,7 +72,7 @@ test("santé : sans balance, ni ligne de composition ni courbes", async () => {
 
 test("progrès : les résultats de la balance (dernière pesée, écarts, courbes) ; rien sans balance", async () => {
   const ctx = { ...ctxSante, pesees: [["2026-12-01", 84.25]],
-    composition: [["2026-10-27", 27, 35, "07:40", 54, 5.2, 26.5], ["2026-12-01", 26.3, 35.4, "07:22", 53.8, 5.2, 26.3]] };
+    composition: [["2026-10-27", 27, 35, "07:40", 54, 5.2, 26.5], ["2026-11-15", 26.8, 35.2, "07:30", 54, 5.2, 26.4], ["2026-12-01", 26.3, 35.4, "07:22", 53.8, 5.2, 26.3]] };
   const b = await chargerCarnet({ stockage: { "carnet:ctx": ctx } });
   const h = b.json("progres()");
   assert.match(h, /<b>Balance<\/b> <span class="sous">84,25 kg/);

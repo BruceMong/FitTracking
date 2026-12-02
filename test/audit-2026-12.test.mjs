@@ -1,0 +1,140 @@
+// Audit du 2026-12-02 : une régression par constat corrigé (lenteur, mémoire pleine, type figé, bilan en cours,
+// équilibre, poids, repas sans photo, jour du calendrier).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { chargerCarnet } from "./banc.mjs";
+import { JOUR, DC, TRI, ctxPush, avecCtxSansSs, enCours } from "./fixtures.mjs";
+
+const q = JSON.stringify;
+const avecCle = (plus = {}) => avecCtxSansSs({ "carnet:cle": "cle-essai", ...plus });
+const seance = (jour, sale = false) => ({ doc: { jour, type: "push", exos: [{ nom: DC, series: [{ c: 40, r: 6 }] }], note: "" }, sale });
+
+test("toutesSeances : lue une fois, relue dès qu'une séance est écrite", async () => {
+  const b = await chargerCarnet({ stockage: avecCle({ "carnet:seance:2026-11-05": seance("2026-11-05") }) });
+  assert.equal(b.json("toutesSeances() === toutesSeances()"), true);
+  b.evaluer(`ecrire("carnet:seance:2026-11-06", ${q(seance("2026-11-06"))})`);
+  assert.deepEqual(b.json("toutesSeances().map((s) => s.jour)"), ["2026-11-06", "2026-11-05"]);
+  b.evaluer(`validerSerie(${q(DC)})`);   // la séance du jour, sauvée, y entre
+  assert.equal(b.json("toutesSeances()[0].jour"), JOUR);
+});
+
+test("au démarrage, les séances de plus de 120 jours déjà envoyées quittent le téléphone, pas celles à envoyer", async () => {
+  const b = await chargerCarnet({ stockage: avecCle({ "carnet:seance:2026-06-01": seance("2026-06-01"),
+    "carnet:seance:2026-06-02": seance("2026-06-02", true), "carnet:seance:2026-11-05": seance("2026-11-05") }) });
+  const cles = Object.keys(b.stockage()).filter((k) => k.startsWith("carnet:seance:")).sort();
+  assert.deepEqual(cles, ["carnet:seance:2026-06-02", "carnet:seance:2026-11-05"]);
+});
+
+test("mémoire pleine : la séance n'est pas dite enregistrée, et part quand même à la base", async () => {
+  const b = await chargerCarnet({ stockage: avecCle() });
+  b.evaluer(`{ const vrai = localStorage.setItem.bind(localStorage);
+    localStorage.setItem = (k, v) => { if (k.startsWith("carnet:seance:")) throw new Error("QuotaExceededError"); vrai(k, v); }; }`);
+  b.evaluer(`validerSerie(${q(DC)})`);
+  assert.equal(b.json("memoirePleine"), true);
+  assert.equal(b.json("etatVu.texte"), "mémoire pleine");
+  b.appels.length = 0;
+  await b.evaluer("synchroniser()");
+  assert.ok(b.appels.some((a) => a.fonction === "carnet_ecrire" && a.corps.p_doc.exos[0].nom === DC));
+  assert.notEqual(b.json("etatVu.texte"), "enregistré ✓");
+});
+
+test("le type proposé à l'ouverture suit le serveur tant que rien n'est noté ni choisi", async () => {
+  const lire = () => ({ contexte: { ...ctxPush, derniere: { jour: "2026-11-08", type: "push" } }, seances: [] });
+  const b = await chargerCarnet({ stockage: { "carnet:cle": "cle-essai" }, reponses: { carnet_lire: lire } });
+  await b.attendre();
+  assert.equal(b.json("doc.type"), "pull");   // le cache vide proposait push
+  // un type choisi à la main n'est plus recalculé
+  const c = await chargerCarnet({ stockage: { "carnet:cle": "cle-essai" }, reponses: { carnet_lire: lire } });
+  c.evaluer(`changerType("legs")`);
+  await c.evaluer("charger()");
+  assert.equal(c.json("doc.type"), "legs");
+});
+
+test("bilan : un exercice en cours n'est ni comparé à la dernière fois ni projeté ; fini, il l'est", async () => {
+  const b = await chargerCarnet({ stockage: avecCle(enCours([{ c: 42.5, r: 6, t: "16:00:00" }])) });
+  const h = b.json(`bilan(seanceDuJour(), "")`);
+  assert.match(h, /en cours/);
+  assert.doesNotMatch(h, /moins que|prochaine fois/);
+  const f = await chargerCarnet({ stockage: avecCle(enCours([1, 2, 3, 4].map(() => ({ c: 42.5, r: 6, t: "16:00:00" })))) });
+  assert.match(f.json(`bilan(seanceDuJour(), "")`), /mieux que le 05\/11[^]*prochaine fois/);
+});
+
+test("tirer / pousser : jugé sur le rapport affiché (123 contre 126 = 1, équilibré)", async () => {
+  const exos = (nom, n) => ({ nom, series: Array.from({ length: n }, () => ({ c: 10, r: 10 })) });
+  const ctx = { ...ctxPush, tirer_pousser: { tirer: ["dorsaux"], pousser: ["pecs"] },
+    exercices: [...ctxPush.exercices, { nom: "Tirage", seance: "pull", groupe: "dorsaux" }] };
+  const b = await chargerCarnet({ stockage: { "carnet:cle": "cle-essai", "carnet:ctx": ctx,
+    "carnet:seance:2026-11-05": { doc: { jour: "2026-11-05", type: "autre", exos: [exos("Tirage", 123), exos(DC, 126)], note: "" }, sale: false } } });
+  const h = b.json("carteEquilibre()");
+  assert.match(h, /class="vert">rapport 1</);
+  assert.match(h, /Équilibré/);
+});
+
+test("poids : une valeur illisible est refusée sans effacer la pesée ; une bonne est notée", async () => {
+  const b = await chargerCarnet({ stockage: avecCle() });
+  b.evaluer(`seanceDuJour().poids = 82; poidsTape = "8,2"; noterPoids()`);
+  assert.equal(b.json("doc.poids"), 82);
+  assert.equal(b.json("poidsTape"), "8,2");   // gardé à l'écran pour être corrigé
+  b.evaluer(`poidsTape = "81,6"; noterPoids()`);
+  assert.equal(b.json("doc.poids"), 81.6);
+  assert.match(b.json("cartePoids(seanceDuJour())"), /dernier : 81,6 kg/);
+});
+
+test("repas sans photo : la description part avec la séance (texte: true), rien sans description", async () => {
+  const b = await chargerCarnet({ stockage: avecCle() });
+  b.clic({}, ["data-repas-texte"]);
+  assert.equal(b.json("doc?.repas?.length || 0"), 0);
+  b.evaluer(`repasNote = " shaker whey, 2 œufs "`);
+  b.clic({}, ["data-repas-texte"]);
+  const r = b.json("doc.repas");
+  assert.equal(r.length, 1);
+  assert.deepEqual([r[0].note, r[0].texte], ["shaker whey, 2 œufs", true]);
+  assert.match(r[0].id, /^[a-z0-9]{6}$/);
+  assert.match(b.json("carteRepas()"), /analyse au prochain passage du PC/);
+});
+
+test("repas retiré : « Annuler » le remet", async () => {
+  const b = await chargerCarnet({ stockage: avecCle() });
+  b.evaluer(`seanceDuJour().repas = [{ id: "abc123", t: "12:30", note: "" }]`);
+  b.clic({ repasRetirer: "abc123" });
+  assert.equal(b.json("doc.repas[0].retire"), true);
+  b.evaluer("annulation.fn()");
+  assert.equal(b.json("doc.repas[0].retire"), false);
+});
+
+test("un jour du calendrier : sa séance en lecture seule, réserves comprises", async () => {
+  const doc = { jour: "2026-11-05", type: "push", note: "bonne forme", exos: [{ nom: DC, series: [{ c: 42.5, r: 6, e: 2 }, { c: 42.5, r: 5, e: 0 }] }] };
+  const b = await chargerCarnet({ stockage: avecCle({ "carnet:seance:2026-11-05": { doc, sale: false } }) });
+  const h = b.json(`htmlJour("2026-11-05")`);
+  assert.match(h, /push · 2 séries/);
+  assert.match(h, /42,5×6@2, 5@0/);
+  assert.match(h, /bonne forme/);
+  assert.match(b.json("progres()"), /data-cal="2026-11-05"/);
+});
+
+test("vue Exercice : l'avancement et ce qui n'est pas enregistré sont dans le sous-titre ; la dernière fois porte ses réserves", async () => {
+  const ctx = { ...ctxPush, historique: { ...ctxPush.historique, [DC]: { ...ctxPush.historique[DC], rir: [2, 1, 0, null] } } };
+  const b = await chargerCarnet({ stockage: { "carnet:cle": "cle-essai", "carnet:ctx": ctx, ...enCours([{ c: 42.5, r: 6, t: "16:00:00" }]) } });
+  b.evaluer(`etat("attente", "à envoyer")`);
+  const h = b.json(`corpsGrand("serie")`);
+  assert.match(h, /1\/10 séries/);
+  assert.match(h, /id="g-etat" class="jaune"> · à envoyer</);
+  assert.match(h, /la dernière fois : 42,5×6@2, 6@1, 5@0, 5/);
+});
+
+test("première fois, sans charge : « au poids du corps » règle la série à pdc", async () => {
+  const ctx = { ...ctxPush, historique: {} };
+  const b = await chargerCarnet({ stockage: { "carnet:cle": "cle-essai", "carnet:ctx": ctx } });
+  assert.match(b.json(`corpsGrand("serie")`), /data-g="pdc"/);
+  b.evaluer(`clicGrand({ target: { closest: (s) => (s === "[data-g]" ? { dataset: { g: "pdc" } } : null) } })`);
+  assert.equal(b.json(`aFaire(${q(DC)}).l.c`), 0);
+  assert.doesNotMatch(b.json(`corpsGrand("serie")`), /data-g="pdc"/);
+});
+
+test("menu ⋯ : « Fin de séance » mène à la confirmation de la Liste", async () => {
+  const b = await chargerCarnet({ stockage: avecCle(enCours([{ c: 42.5, r: 6, t: "16:00:00" }])) });
+  assert.match(b.json(`menuExo(${q(DC)})`), /data-f-fin/);
+  b.evaluer(`feuilleOuverte = { quoi: "menu", nom: ${q(DC)} }; clicFeuille({ hasAttribute: (a) => a === "data-f-fin", dataset: {} }, ${q(DC)})`);
+  assert.equal(b.json("finAConfirmer"), true);
+  assert.equal(b.json("vue"), "liste");
+});
