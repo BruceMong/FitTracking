@@ -273,3 +273,33 @@ test("H. superset, première série de la paire validée à la montre (sans repo
   await recevoir(c, gesteAppui(N, tri), { ...geste(N + 1, "annuler", { id: tri.id }), ts: tri.ts * 1000 + 5000 });
   assert.deepEqual(c.json("[minu, seanceDuJour().exos]"), [null, []]);
 });
+
+// ── I. Au retour à l'écran : le lot Bluetooth avant la relève par la base
+
+test("I. dans l'APK, la relève des appuis par la base attend le lot Bluetooth : la série est notée par le geste, avec sa question de réserve", async () => {
+  const etat = { appuis: [] };
+  const b = await carnet(avecCle(), { reponses: { carnet_montre_appuis: () => etat.appuis } });
+  espionToasts(b);
+  // le pont tarde à rendre ses messages (retour à l'écran) ; la base, elle, répond tout de suite
+  b.evaluer(`{ const vrai = pont.prendreMessages.bind(pont);
+    pont.prendreMessages = () => new Promise((ok) => { globalThis.lacher = () => { pont.prendreMessages = vrai; ok(vrai()); }; }); }`);
+  const a = appuiA(0, 100);   // il y a 20 s : son repos court encore
+  b.pont.recevoir(gesteAppui(N, a)); await b.attendre();
+  etat.appuis = [{ id: 1, appui: a }];
+  const releve = b.evaluer("integrerAppuis()"); await b.attendre();
+  assert.deepEqual(series(b), []);   // la relève attend
+  b.evaluer("lacher()"); await releve; await b.attendre();
+  assert.equal(series(b).length, 1);
+  assert.deepEqual(b.json("minu.effort"), { nom: DC, i: 0, vise: 6 });
+  assert.equal(b.json("minu.debut"), a.ts * 1000);
+  assert.equal(b.stockage()["carnet:montre-appui"], 1);
+  assert.deepEqual(b.json("toasts"), []);   // ni « série notée » ni « déjà notée » : la base n'a rien appris
+  // un pont qui ne répond pas : au bout de 5 s la relève passe quand même
+  b.evaluer(`pont.prendreMessages = () => new Promise(() => {})`);
+  b.pont.recevoir(gesteAppui(N + 1, appuiA(1, 110))); await b.attendre();
+  etat.appuis = [{ id: 2, appui: appuiA(1, 110) }];
+  const seconde = b.evaluer("integrerAppuis()"); await b.attendre();
+  assert.equal(series(b).length, 1);
+  b.lancerMinuteurs(); await seconde;
+  assert.equal(series(b).length, 2);
+});

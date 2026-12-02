@@ -2481,7 +2481,8 @@ async function publierPlan(force = false) {
 // Rien n'est appliqué avant la fin de la lecture du serveur en cours (charger), y compris une lecture partie
 // pendant la relève des appuis (focus et visibilitychange arrivent presque ensemble) : une séance périmée,
 // marquée « à envoyer », écraserait celle du serveur. Un appui en « attente » (séance pas sûre, voir
-// seancePourAppui) arrête le curseur : il sera relu, et la garde m écarte ceux qui l'avaient suivi.
+// seancePourAppui) arrête le curseur : il sera relu, et la garde m écarte ceux qui l'avaient suivi. Pont présent,
+// la relève passe derrière la réception des gestes en cours (recevoirPont).
 let integration = null;
 async function apresLecture() { for (let c; c !== chargement;) await (c = chargement); }
 function integrerAppuis() {
@@ -2490,6 +2491,10 @@ function integrerAppuis() {
     try {
       const xs = await api("carnet_montre_appuis", { p_depuis: lire("carnet:montre-appui", 0) }) || [];
       if (!xs.length) return;
+      // Dans l'APK, le lot Bluetooth d'abord (au plus 5 s) : le même appui y est un geste, noté à son heure avec
+      // sa question de réserve ; passée avant lui, la relève notait la série sans question et faisait du geste un
+      // doublon.
+      if (pont) { let delai; await Promise.race([recevoirPont(), new Promise((ok) => { delai = setTimeout(ok, 5000); })]); clearTimeout(delai); }
       await apresLecture();   // une lecture partie avant ou pendant la relève : on l'attend
       const autres = new Map();   // jour → séance d'un autre jour qui a reçu une série
       let notees = 0, deja = 0, illisibles = 0, sansCharge = 0, duJour = null, arret = false;
