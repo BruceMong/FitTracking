@@ -1,19 +1,23 @@
 #!/usr/bin/env bash
 # Banc d'essai SQL jetable : rejoue le schéma (et la migration) dans un postgres:17 sans port publié.
-# Usage : lancer.sh [--schema-seul | --ancien-schema | --rejeu]
+# Usage : lancer.sh [--schema-seul | --ancien-schema | --avant-ts | --rejeu]
 #   --schema-seul    : schema.sql actuel seul (il doit se suffire)
-#   --ancien-schema  : schema d'avant la montre (commit 4adbb12) + la migration : le chemin de la production
-#   --rejeu          : schema.sql actuel + la migration rejouée par-dessus (elle ne doit rien casser)
-#   sans option      : les trois, à la suite ; imprime « tests SQL : OK » seulement si tout passe.
+#   --ancien-schema  : schema d'avant la montre (commit 4adbb12) + les migrations, dans l'ordre : le chemin de la production
+#   --avant-ts       : schema d'avant la migration 2026-12-02 (commit 853ddf9, la production du 2026-12-02), des appuis
+#                      déjà là, puis cette migration jouée deux fois : rien de perdu, rejouable
+#   --rejeu          : schema.sql actuel + les migrations rejouées par-dessus (elles ne doivent rien casser)
+#   sans option      : les quatre, à la suite ; imprime « tests SQL : OK » seulement si tout passe.
 set -euo pipefail
 ici="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 supabase="$(dirname "$ici")"
 avant_montre=4adbb12
+avant_ts=853ddf9
 migration="$supabase/migrations/2026-11-09-montre.sql"
+migration_ts="$supabase/migrations/2026-12-02-montre-appuis-ts.sql"
 
 mode="${1:-tout}"
 if [ "$mode" = tout ]; then
-  for m in --schema-seul --ancien-schema --rejeu; do
+  for m in --schema-seul --ancien-schema --avant-ts --rejeu; do
     echo "== $m"
     "${BASH_SOURCE[0]}" "$m"
   done
@@ -48,9 +52,17 @@ jouer < "$ici/roles.sql"
 case "$mode" in
   --schema-seul)   jouer < "$supabase/schema.sql" ;;
   --ancien-schema) git -C "$supabase" show "$avant_montre:supabase/schema.sql" | jouer
-                   jouer < "$migration" ;;
+                   jouer < "$migration"
+                   jouer < "$migration_ts" ;;
+  --avant-ts)      git -C "$supabase" show "$avant_ts:supabase/schema.sql" | jouer
+                   jouer < "$ici/avant-ts.sql"
+                   jouer < "$migration_ts"
+                   jouer < "$migration_ts"
+                   jouer < "$ici/apres-ts.sql" ;;
   --rejeu)         jouer < "$supabase/schema.sql"
-                   jouer < "$migration" ;;
+                   jouer < "$migration"
+                   jouer < "$migration_ts"
+                   jouer < "$migration_ts" ;;
   *) echo "option inconnue : $mode" >&2; exit 2 ;;
 esac
 jouer < "$ici/montre.sql"

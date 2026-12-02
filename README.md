@@ -148,7 +148,12 @@ service worker) pour noter ses séries au téléphone, à la salle, même sans r
   fini n'est pas lancé) ; en superset, la première série de la paire validée au poignet pose la question de la
   réserve, et le repos d'un échauffement validé à la montre ramène à la série du même exercice. Au retour à l'écran,
   la relève par la base (`carnet_montre_appuis`) passe derrière le lot Bluetooth (5 s au plus). Chaque geste peut porter `j`,
-  le jour du plan de la montre : la garde de jour juge sur lui (minuit), sur l'heure du geste sinon. Geste `rouvrir`
+  le jour du plan de la montre : la garde de jour juge sur lui (minuit), sur l'heure du geste sinon. Un appui perdu par
+  le Bluetooth puis rendu par la base se note à son rang (avant les séries que la montre a notées pour un rang plus
+  grand) ; `regler` et `reserve` retrouvent une série faite par la marque de son appui, et ceux d'un lot lu le
+  lendemain vont à la séance de leur jour. Un lot d'un autre jour part à la base en un envoi, à la fin. Mémoire
+  pleine : le lot n'est acquitté, et le curseur de la base avancé, que si la séance est écrite ou partie au serveur.
+  Geste `rouvrir`
   (sans champ) : le « Reprendre » de la Liste depuis l'écran de fin de la montre, ignoré si la séance n'est pas terminée.
   **Coller la clé** : sans lien `#cle=` à scanner, l'accueil de l'APK a un champ
   « Clé du carnet » (`collerCle`, 16 caractères au moins, le serveur juge). La route v1 (`carnet_montre_publier` au
@@ -194,7 +199,11 @@ service worker) pour noter ses séries au téléphone, à la salle, même sans r
   (`sante-rapport`), poussé dans le contexte (`ctx.rapports`, les 12 derniers, en markdown). La carte montre « En bref »
   et les indicateurs face au rapport d'avant ; « Lire le rapport » déplie le reste ; les dates ouvrent les précédents.
   Rendu markdown restreint, fait main (`md()`), tout échappé.
-- **Base** : schéma dans `supabase/schema.sql` (tables, fonctions, comment recréer le projet). Sauvegarde hebdomadaire
+- **Base** : schéma dans `supabase/schema.sql` (tables, fonctions, comment recréer le projet). Migrations dans
+  `supabase/migrations/` ; banc SQL local `supabase/tests/lancer.sh` (postgres jetable dans docker, sans port publié).
+  `2026-12-02-montre-appuis-ts.sql` (écrite et testée au banc, **pas encore appliquée en production**) : un appui de
+  la montre est unique par (id, heure) et non plus par id seul, pour qu'une série retirée puis refaite au poignet
+  hors liaison ne soit plus avalée. Sauvegarde hebdomadaire
   sur le PC par `carnet-sauvegarde` (dépôt arch-config).
 - **Photos de suivi** : redimensionnées sur le téléphone (1280 px, JPEG), déposées dans une table de
   transit ; le PC les range dans son dossier puis les efface de la base.

@@ -10,8 +10,8 @@ const lignes = (d) => (d?.exos || []).flatMap((e) => [...(e.series || []), ...(e
 // alors l'id d'une ligne qui existe encore, et il était refusé indéfiniment. Une ligne d'avant le 2026-12-02,
 // sans mt, garde l'ancienne règle (l'id suffit, où qu'elle soit) : son heure n'est pas connue, et le jour de la
 // mise à jour la copie de son appui rendue par la base, sur un rang libre, aurait été notée en double.
-// Déjà noté : le rang de l'appui est occupé. Sauf par une ligne que la montre a notée pour un rang plus grand
-// (marque « jour|nom|3 » au rang 2) : l'appui du rang 2, perdu par le Bluetooth (téléphone hors de portée) et rendu
+// Déjà noté : le rang de l'appui est occupé. Sauf par une ligne que la montre a notée, après lui, pour un rang plus
+// grand (marque « jour|nom|3 » au rang 2) : l'appui du rang 2, perdu par le Bluetooth (téléphone hors de portée) et rendu
 // plus tard par la base, manque encore. Il se note, à sa place (placeAppui) ; jugé « déjà noté », il était perdu.
 export function verdictAppui(d, a) {
   if (!a?.id || !a.nom || !a.jour || !Number.isInteger(a.k) || a.k < 0) return "invalide";
@@ -29,9 +29,12 @@ function rangMarque(s, a) {
   return /^\d+$/.test(r) ? Number(r) : null;
 }
 /** Où noter l'appui parmi les lignes de son exercice : avant la première que la montre a notée pour un rang plus
- *  grand, sinon à la fin. */
+ *  grand ET après lui (son heure, mt), sinon à la fin. L'heure compte : après des séries retirées au téléphone, la
+ *  montre refait « la 3e » alors qu'une « 4e » plus ancienne est encore là ; ce nouvel appui est le dernier, il ne
+ *  passe pas devant elle (le rang seul le plaçait au milieu, et sa réserve allait à côté). */
 export function placeAppui(d, a) {
-  const l = listeDe(d, a) || [], i = l.findIndex((s) => { const r = rangMarque(s, a); return r != null && r > a.k; });
+  const l = listeDe(d, a) || [];
+  const i = l.findIndex((s) => { const r = rangMarque(s, a); return r != null && r > a.k && s.mt != null && s.mt > a.ts; });
   return i < 0 ? l.length : i;
 }
 

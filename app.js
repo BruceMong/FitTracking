@@ -548,7 +548,12 @@ function retirerSerie(nom, i) {
   // Les questions de réserve telles qu'avant le retrait : « Annuler » les remet (sinon la question, décalée d'un
   // rang, visait la série d'avant et écrasait sa réserve).
   const efforts = minu ? { minu, effort: minu.effort && { ...minu.effort }, effortAvant: minu.effortAvant && { ...minu.effortAvant } } : null;
-  recalerEfforts(nom, i); if (minu) ecrire("carnet:minuteur", minu);
+  // La réserve demandée pendant le repos suit sa série (un rang plus haut), ou tombe avec elle, comme dans
+  // annulerAppui : sans cela la réponse, au téléphone ou au poignet, allait à la série d'après. garder() : le
+  // minuteur est réécrit et la montre prévenue.
+  const avantEf = JSON.stringify([minu?.effort, minu?.effortAvant]);
+  recalerEfforts(nom, i);
+  if (minu && JSON.stringify([minu.effort, minu.effortAvant]) !== avantEf) garder();
   annulation = { nom, i, serie, ordre, efforts, ss: e.ss };
   toast(`Série ${serieTxt(nom, serie.c, serie.r)} retirée`, true);
   choisie = null; sauver();
@@ -814,6 +819,7 @@ function exosAffiches(d) {
 // en cours de saisie soit quitté ; un geste (bouton, série glissée, montre) redessine toujours, sinon la Liste restait
 // périmée sous un champ gardé actif clavier fermé, et un second glissement visait la mauvaise série.
 function dessiner(fond = false) {
+  arreterEnchainementFini();
   // Point commun à tous les gestes : la saisie du jour est gardée, et un changement (saisie, paire de
   // superset activée, exercice proposé ensuite : « suiv », « go », une carte ouverte) republie le plan pour
   // la montre 1,5 s plus tard.
@@ -2372,12 +2378,12 @@ function annulerRetrait() {
   const s = seanceDuJour(), { nom, i, serie, ordre, efforts, ss } = annulation;
   if (efforts && efforts.minu === minu) {
     for (const cle of ["effort", "effortAvant"]) if (efforts[cle]) minu[cle] = efforts[cle]; else delete minu[cle];
-    ecrire("carnet:minuteur", minu);
+    garder();   // minuteur réécrit, montre prévenue
   } else if (minu) {
     // Un autre repos depuis le retrait (une série notée entre-temps) : ses questions visent des rangs d'après la
     // réinsertion, elles avancent d'un rang avec leur série.
     for (const cle of ["effort", "effortAvant"]) if (minu[cle]?.nom === nom && minu[cle].i >= i) minu[cle].i++;
-    ecrire("carnet:minuteur", minu);
+    garder();   // minuteur réécrit, montre prévenue
   }
   let e = s.exos.find((z) => z.nom === nom);
   if (!e) { e = { nom, series: [], ...(ss ? { ss } : {}) }; s.exos.splice(Math.min(ordre, s.exos.length), 0, e); }
@@ -2549,6 +2555,7 @@ function planMontre() {
     const etapes = [], inconnues = new Set();
     for (let nom = exoGrand(), i = 0; nom && i < 100; nom = exoGrand(), i++) {
       const { l, ech, mode, pas } = aFaire(nom);
+      if (!l) break;   // un exercice proposé sans ligne à faire : le plan s'arrête là plutôt que de lever
       if (!ech && chargeInconnue(nom, l.k)) inconnues.add(nom);
       const inc = !ech && inconnues.has(nom);
       const etape = { id: idSerie(nom), nom, quoi: quandSerie(nom) + (!ech && ssActif(nom) ? " · superset" : ""),
@@ -2708,6 +2715,9 @@ function appliquerGeste(brut) {
       // Le jour de l'appui annulé est dans son id (« jour|nom|rang ») ; à défaut, celui du geste.
       const j = /^(\d{4}-\d{2}-\d{2})\|/.exec(m.id)?.[1] ?? jourDeTs(m.ts);
       if (j !== jour) { fait = annulerAppuiAutreJour(m.id, j, m.ts); break; }
+      // L'appui annulé n'est pas (encore) ici : son geste s'est perdu, sa copie attend dans la base. L'annulation
+      // est gardée (`avant` : tout appui de cet id fait avant elle), sinon la relève notait la série annulée.
+      if (!ligneDAppui(m.id)) { ecrireOuDire(ANNULES, [...lire(ANNULES, []), { id: m.id, avant: m.ts }]); break; }
       fait = dernierAppui(m.id) && annulerAppui(m.id);
       if (fait) toast("Montre : série annulée");
       break;
@@ -2777,6 +2787,13 @@ function corrigerAutreJour(m, j) {
   autres.set(j, d);
   synchroniserApresLot();
   return true;
+}
+// Des séries d'un autre jour viennent d'être notées (lot ou relève de la veille) : la rotation a avancé. Tant que
+// rien n'est noté ni choisi aujourd'hui, le type proposé la suit (comme lireServeur) ; sans cela la séance du jour
+// et le plan de la montre restaient sur le type d'avant le lot (push deux jours de suite).
+function retyperSeanceVide() {
+  if (!typeAuto || !doc || doc.exos.length || doc.fin) return;
+  const t = prochaine(); doc.type = t === "repos" ? "autre" : t;
 }
 // La séance d'un autre jour changée par un geste de la montre part à la base : une fois, à la fin du lot (un
 // synchroniser() par appui envoyait une copie par série, chacune pouvant écraser la suivante), tout de suite hors lot.
@@ -2860,6 +2877,7 @@ async function recevoirUneFois() {
     // base (appui tardif) ; l'exercice ouvert est celui que proposerait la fin de ce repos.
     if (reposDuLot && minu === reposDuLot && minu.restant == null && minu.fin <= Date.now()) { ouvert = exoGrand(); arreterRepos(); }
     reposDuLot = null;
+    if (du.autres.size) retyperSeanceVide();
     if (agi) dessiner();   // envois encore différés : le plan est dû (du.plan), pas calculé ici
   } finally {
     pontDiffere = null;
@@ -2962,6 +2980,7 @@ function integrerAppuis() {
         if (!(await seanceGardee())) ecrire("carnet:montre-appui", curseur);
       }
       if (duJour) reposDepuisAppli(duJour);
+      if (autres.size) retyperSeanceVide();
       if (notees || deja || illisibles || sansCharge) toast(`Montre : ${notees ? `${notees} ${notees > 1 ? "séries notées" : "série notée"}` : "aucune série notée"}`
         + (deja ? ` · ${deja} déjà ${deja > 1 ? "notées" : "notée"} au téléphone` : "")
         + (illisibles ? ` · ${illisibles} ${illisibles > 1 ? "appuis illisibles" : "appui illisible"}` : "")
@@ -3527,7 +3546,9 @@ let finAConfirmer = false;   // « Fin de séance » touché une fois : la Liste
 // cours tant qu'il lui reste des séries, sinon le suivant de la séance. null : tout est fait.
 function exoGrand() {
   if (doc?.fin) return null;                       // séance terminée : plus rien à proposer
-  if (minu?.mode === "superset") return minu.nom;
+  // L'enchaînement d'un superset, tant qu'il reste une série au partenaire : sa dernière série a pu arriver d'ailleurs
+  // (appui de la montre relevé de la base après « Série faite » ici), et le suivre encore ne proposait plus rien.
+  if (minu?.mode === "superset" && resteSeries(minu.nom)) return minu.nom;
   const liste = exosAffiches(seanceDuJour()), base = minu?.nom || ouvert;
   const choix = choixSuivant();
   if (choix && liste.includes(choix) && resteSeries(choix)) return choix;
@@ -3538,6 +3559,13 @@ function exoGrand() {
   // L'exercice en cours est fini : le premier du programme auquel il reste des séries. Un exercice sauté (machine
   // prise, ›) revient donc tout de suite, et non après tous les autres, où il se faisait oublier.
   return liste.find(resteSeries) || null;
+}
+// Un enchaînement de superset vers un partenaire qui n'a plus de série n'a plus d'objet : arrêté, la suite ouverte
+// (dessiner ; sans cela l'écran restait sur « enchaîne » et, avant le 2026-12-02, planMontre levait à chaque dessin :
+// plus aucun plan ne partait vers la montre).
+function arreterEnchainementFini() {
+  if (minu?.mode !== "superset" || resteSeries(minu.nom)) return;
+  ouvert = exoGrand(); arreterRepos();
 }
 function etatGrand() {
   if (!minu || minu.mode === "superset") return "serie";
