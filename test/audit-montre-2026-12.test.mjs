@@ -395,8 +395,8 @@ test("F. un geste ignoré dans le lot (sans objet, déjà noté) : l'état compl
   b.pont.vider();
   await recevoir(b, geste(N + 3, "plus15"));
   assert.deepEqual(cles(b), ["repos"]);
-  // un geste illisible n'est pas « ignoré » : la montre n'a rien fait de lisible, rien ne repart
+  // ni un geste illisible ni un geste déjà pris (rendu de nouveau par le pont) ne font repartir l'état
   b.pont.vider();
-  await recevoir(b, { type: "geste", n: N + 9, g: "plus15" });
+  await recevoir(b, { type: "geste", n: N + 9, g: "plus15" }, geste(N + 3, "plus15"));
   assert.deepEqual(cles(b), []);
 });

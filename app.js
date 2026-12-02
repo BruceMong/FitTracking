@@ -24,7 +24,8 @@ const JOURS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "s
 const $ = (s) => document.querySelector(s);
 const lire = (k, defaut = null) => { try { return JSON.parse(localStorage.getItem(k)) ?? defaut; } catch { return defaut; } };
 const ecrire = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
-const jourDeTs = (ms) => { const d = new Date(ms); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };   // le jour (heure du téléphone) d'un instant
+// Le jour (à l'heure du téléphone) d'un instant en ms.
+const jourDeTs = (ms) => { const d = new Date(ms); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
 const aujourdhui = () => jourDeTs(Date.now());
 const kg = (c) => (c === 0 ? "pdc" : c == null ? "?" : String(c).replace(".", ","));
 const chargeTxt = (c) => (c === 0 ? "pdc" : `${kg(c)} kg`);   // « pdc », jamais « pdc kg »
@@ -185,7 +186,7 @@ let saisieVue = JSON.stringify(saisie), ssOnVu = JSON.stringify([...ssOn]), exoG
 // sien (lot de gestes lu le lendemain), et doit encore y trouver son annulation (appuiAnnule).
 const PAR_JOUR = ["carnet:ss-on:", "carnet:ss-off:", "carnet:saisie:", "carnet:montre-notes:"], ANNULES_DE = "carnet:montre-annules:";
 try {
-  const limite = jourDeTs(Date.parse(jour) - 7 * 864e5);
+  const limite = new Date(Date.parse(jour) - 7 * 864e5).toISOString().slice(0, 10);
   for (const k of Object.keys(localStorage))
     if (PAR_JOUR.some((p) => k.startsWith(p) && k !== p + jour) || (k.startsWith(ANNULES_DE) && k.slice(ANNULES_DE.length) < limite)) localStorage.removeItem(k);
 } catch {}
@@ -2085,7 +2086,7 @@ function lancerRepos(nom, quoi, cible, impose = null, depuis = null) {
   const duree = impose ?? reposDe(nom), debut = depuis ?? Date.now();
   minu = { nom, quoi, cible, duree, fin: debut + duree * 1000, restant: null, mode: "repos", impose: impose != null, debut };
   if (depuis != null) reposDuLot = minu;
-  sonne = minu.fin <= Date.now(); garder(); ecranAllume();
+  sonne = depuis != null && minu.fin <= Date.now(); garder(); ecranAllume();
   if (window.Notification?.permission === "default") Notification.requestPermission();   // une fois, au premier repos
 }
 function finExercice(nom) {
@@ -2422,11 +2423,12 @@ function appliquerGeste(brut) {
 // complet repart, même inchangé (envoyé appli fermée, il a pu se perdre ; une fois, etatPontOuverture). Un geste
 // qui lève est écarté (il compte comme pris : rejoué, il lèverait encore et bloquerait la file). dg changé : le
 // repos repart, la montre apprend que son geste est pris ; un geste ignoré fait repartir l'état complet (avant le
-// 2026-12-02 le repos seul repartait, et la montre gardait ce qu'elle avait fait seule). Pendant le lot rien ne part vers la montre
-// ni vers le pont (pontDiffere) : dix gestes recalculaient et renvoyaient le plan, et reprogrammaient la fin de
-// repos, jusqu'à dix fois ; tout part une fois à la fin. Un repos lancé par un appui du lot est créé même si son heure de
-// fin est passée (les +15 / pause qui le suivent dans le lot le prolongent) : « déjà fini, pas de repos » ne se
-// décide qu'après le lot (reposDuLot). Appelée par l'événement `messages`, au démarrage et au retour à l'écran.
+// 2026-12-02 le repos seul repartait, et la montre gardait ce qu'elle avait fait seule). Pendant le lot rien ne
+// part vers la montre ni vers le pont (pontDiffere) : dix gestes recalculaient et renvoyaient le plan, et
+// reprogrammaient la fin de repos, jusqu'à dix fois ; tout part une fois à la fin. Un repos lancé par un appui du
+// lot est créé même si son heure de fin est passée (les +15 / pause qui le suivent dans le lot le prolongent) :
+// « déjà fini, pas de repos » ne se décide qu'après le lot (reposDuLot). Appelée par l'événement `messages`, au
+// démarrage et au retour à l'écran.
 let reception = null, rerecevoir = false, reposDuLot = null, enLot = false;
 function recevoirPont() {
   if (!pont) return Promise.resolve();
@@ -2458,10 +2460,12 @@ async function recevoirUneFois() {
         try {
           if (message?.type === "bonjour") etatPontOuverture();
           else if (message?.type === "geste") {
-            // Ignoré (doublon, déjà noté, sans objet, d'un jour passé) : la montre, elle, a déjà agi de son côté
-            // (série comptée, repos lancé, réglage affiché). L'état complet la recale, une fois pour tout le lot.
+            // Ignoré (appui déjà intégré ou déjà noté, geste sans objet ou d'un jour passé) : la montre, elle, a
+            // déjà agi de son côté (série comptée, repos lancé, réglage affiché). L'état complet la recale, une
+            // fois pour tout le lot. Pas pour un « doublon » (numéro déjà pris) : ce geste-là a eu sa réponse, et
+            // une APK sans acquitter les rend tous à chaque lecture.
             const v = appliquerGeste(message);
-            if (v === "applique") agi = true; else if (v !== "invalide") du.etat = true;
+            if (v === "applique") agi = true; else if (v === "ignore") du.etat = true;
           }
         } catch (e) {
           agi = true;   // il a pu agir à moitié : on redessine, et une série déjà notée ne reste pas qu'en mémoire
@@ -2879,8 +2883,8 @@ function noterReserve(nom, i, e, { signaler = true } = {}) {
     toast(`${nom} : ${apres > x.c ? `${e === 4 ? "4+" : e} en réserve, un cran de plus` : "échec sous la cible, un cran de moins"} → ${kg(apres)} kg pour la suite`);
   return true;
 }
-// La ligne (série ou échauffement) de la séance d (celle du jour, sauf autre) notée par l'appui id (marque m === id), ou null. La
-// dernière qui le porte : après une série retirée au téléphone, une ligne décalée garde l'id d'un rang que la
+// La ligne (série ou échauffement) de la séance d (celle du jour, sauf autre) notée par l'appui id (marque
+// m === id), ou null. La dernière qui le porte : après une série retirée au téléphone, une ligne décalée garde l'id d'un rang que la
 // montre a refait depuis (verdictAppui), et c'est ce dernier appui que la montre annule ou corrige.
 function ligneDAppui(id, d = seanceDuJour()) {
   for (const e of d.exos) {
