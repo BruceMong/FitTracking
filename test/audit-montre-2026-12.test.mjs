@@ -679,3 +679,24 @@ test("T. mémoire pleine et pas de réseau : le lot n'est pas acquitté, ni le d
   assert.equal(b.stockage()["carnet:montre-appui"], 2);
   assert.equal(series(b).length, 2);
 });
+
+// ── U. Série retirée au téléphone pendant le repos : la réserve demandée suit sa série
+
+test("U. retirerSerie décale la réserve demandée (ou la retire avec sa série) ; la réserve et la correction du poignet vont à la bonne série", async () => {
+  const b = await carnet(avecCtxSansSs({ "carnet:cle": "cle-essai" }), { maintenant: "2026-11-09T17:05:00+01:00" });
+  const as = [appuiA(0, 0), appuiA(1, 180), appuiA(2, 400)];
+  await recevoir(b, ...as.map((a, i) => gesteAppui(N + i, a)));
+  assert.deepEqual(b.json("minu.effort"), { nom: DC, i: 2, vise: 6 });
+  b.evaluer(`retirerSerie(${q(DC)}, 0)`);
+  assert.equal(b.json("minu.effort.i"), 1);
+  assert.equal(b.stockage()["carnet:minuteur"].effort.i, 1);
+  assert.equal(dernier(b, "repos").r.ef.k, 1);
+  // au poignet, la série est toujours « la 3e » (k = 2)
+  await recevoir(b, { ...geste(N + 3, "reserve", { nom: DC, k: 2, e: 3 }), ts: MAINTENANT + 250000 },
+    { ...geste(N + 4, "regler", { nom: DC, k: 2, ech: false, champ: "c", v: 47.5 }), ts: MAINTENANT + 255000 });
+  assert.deepEqual(series(b).map((s) => [s.m, s.c, s.e ?? null]), [[ID1, 42.5, null], [ID2, 47.5, 3]]);
+  assert.deepEqual(b.json(`saisie[${q(DC)}].edits`), {});
+  // la série dont la réserve est demandée est retirée : la question tombe
+  b.evaluer(`retirerSerie(${q(DC)}, 1)`);
+  assert.equal("effort" in b.json("minu"), false);
+});

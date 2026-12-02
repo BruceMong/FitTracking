@@ -470,6 +470,10 @@ function retirerSerie(nom, i) {
   const ordre = s.exos.indexOf(e);
   if (!e.series.length && !e.ech?.length && !e.note && !e.hp) s.exos = s.exos.filter((z) => z !== e);
   decaler(nom, i, -1);
+  // La réserve demandée pendant le repos suit sa série (un rang plus haut), ou tombe avec elle, comme dans
+  // annulerAppui : sans cela la réponse, au téléphone ou au poignet, allait à la série d'après.
+  const ef = minu?.effort;
+  if (ef?.nom === nom && ef.i >= i) { if (ef.i === i) delete minu.effort; else ef.i--; garder(); }
   annulation = { nom, i, serie, ordre };
   toast(`Série ${serieTxt(nom, serie.c, serie.r)} retirée`, true);
   choisie = null; sauver();
