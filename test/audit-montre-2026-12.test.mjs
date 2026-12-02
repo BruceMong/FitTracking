@@ -469,3 +469,60 @@ test("M. page rechargée à 00:06, geste fin de 00:05 fait sur le plan de la vei
   await recevoir(c, sansJ);
   assert.equal(c.json("doc.fin"), fin.ts);
 });
+
+// ── O. Mémoire du téléphone pleine : une écriture qui ne tient pas est dite, et rien n'est tenu pour noté
+
+// localStorage refuse les clés qui commencent par l'un des préfixes (QuotaExceededError).
+const memoirePleinePour = (b, ...prefixes) => b.evaluer(`{ const vrai = localStorage.setItem.bind(localStorage);
+  localStorage.setItem = (k, v) => { if (${q(prefixes)}.some((p) => k.startsWith(p))) throw new Error("QuotaExceededError"); vrai(k, v); }; }`);
+
+test("O. appui d'un autre jour dont la séance ne s'écrit pas : pas noté, en attente (curseur arrêté), mémoire pleine dite", async () => {
+  const etat = { appuis: [] };
+  const b = await carnet(avecCle(), { reponses: { carnet_montre_appuis: () => etat.appuis } });
+  memoirePleinePour(b, `carnet:seance:${HIER}`);
+  etat.appuis = [{ id: 5, appui: appuiHier() }];
+  await b.evaluer("integrerAppuis()"); await b.attendre();
+  assert.equal(seanceHier(b), null);
+  assert.equal(b.stockage()["carnet:montre-appui"] ?? 0, 0);
+  assert.equal(b.json("etatVu.texte"), "mémoire pleine");
+  assert.ok(!(b.journalMontre() || []).some((x) => /notée/.test(x.quoi)));
+  assert.equal(b.appels.some((x) => x.fonction === "carnet_ecrire" && x.corps.p_jour === HIER), false);
+  // par le Bluetooth aussi : rien de noté
+  assert.equal(b.json(`appliquerAppui(${q(appuiHier())})`), "attente");
+});
+
+test("O. annulation d'un appui d'un autre jour, séance qui ne se réécrit pas : la série n'est pas dite annulée, mémoire pleine dite", async () => {
+  const b = await carnet();
+  await recevoir(b, gesteAppui(N, appuiHier()));
+  memoirePleinePour(b, `carnet:seance:${HIER}`);
+  assert.equal(b.json(`annulerAppuiAutreJour(${q(appuiHier().id)}, ${q(HIER)}, ${TS_HIER + 20000})`), false);
+  await b.attendre();
+  assert.equal(seanceHier(b).exos[0].series.length, 1);
+  assert.equal(b.json("etatVu.texte"), "mémoire pleine");
+  assert.ok(!b.journalMontre().some((x) => /annulée/.test(x.quoi)));
+});
+
+test("O. appuis annulés ou dernier geste qui ne s'écrivent pas : mémoire pleine dite (toast), le geste s'applique quand même", async () => {
+  const plein = (b) => b.json("toasts").some((t) => /Mémoire du téléphone pleine/.test(t));
+  const redire = (b) => b.evaluer("pleinDit = false; toasts.length = 0");
+  const b = await carnet();
+  espionToasts(b);
+  await recevoir(b, gesteAppui(N, appuiA(0, 100)));
+  // le numéro du dernier geste
+  memoirePleinePour(b, "carnet:montre-dg");
+  await recevoir(b, { ...geste(N + 1, "plus15"), ts: MAINTENANT - 5000 });
+  assert.deepEqual([b.json("pontDg"), b.json("minu.duree"), plein(b)], [N + 1, 165, true]);
+  // l'annulation de la montre
+  redire(b); memoirePleinePour(b, "carnet:montre-annules:");
+  assert.equal(b.json(`annulerAppui(${q(ID0)})`), true);
+  assert.deepEqual([series(b), plein(b)], [[], true]);
+  // une série de la montre retirée au téléphone, et l'annulation d'un appui d'un autre jour
+  const c = await carnet();
+  espionToasts(c);
+  await recevoir(c, gesteAppui(N, appuiA(0, 100)));
+  memoirePleinePour(c, "carnet:montre-annules:");
+  c.evaluer(`retirerSerie(${q(DC)}, 0)`);
+  assert.equal(plein(c), true);
+  redire(c); c.evaluer(`annulerAppuiAutreJour("${HIER}|x|0", ${q(HIER)}, 1)`);
+  assert.equal(plein(c), true);
+});
