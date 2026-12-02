@@ -166,6 +166,14 @@ test("A. par la base aussi : l'appui à 0 kg sur une charge inconnue n'est pas n
   assert.match(b.journalMontre().at(-1).quoi, /charge à choisir/);
 });
 
+test("A. montre d'après le 2026-12-02 (vm 2) : son appui à 0 kg est un poids du corps choisi, noté même sans « regler »", async () => {
+  const b = await chargerCarnet({ stockage: premiereFois(),
+    reponses: { carnet_montre_appuis: () => [{ id: 7, appui: appui(0, { c: 0, vm: 2 }) }] } });
+  await b.attendre();
+  assert.equal(series(b).length, 1);
+  assert.equal(series(b)[0].c, 0);
+});
+
 // ── C. Gestes sans jour : un lot lu le lendemain
 
 const HIER = "2026-11-08", TS_HIER = Date.parse("2026-11-08T18:00:00+01:00");
