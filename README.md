@@ -148,7 +148,12 @@ service worker) pour noter ses séries au téléphone, à la salle, même sans r
   fini n'est pas lancé) ; en superset, la première série de la paire validée au poignet pose la question de la
   réserve, et le repos d'un échauffement validé à la montre ramène à la série du même exercice. Au retour à l'écran,
   la relève par la base (`carnet_montre_appuis`) passe derrière le lot Bluetooth (5 s au plus). Chaque geste peut porter `j`,
-  le jour du plan de la montre : la garde de jour juge sur lui (minuit), sur l'heure du geste sinon. Geste `rouvrir`
+  le jour du plan de la montre : la garde de jour juge sur lui (minuit), sur l'heure du geste sinon. Un appui perdu par
+  le Bluetooth puis rendu par la base se note à son rang (avant les séries que la montre a notées pour un rang plus
+  grand) ; `regler` et `reserve` retrouvent une série faite par la marque de son appui, et ceux d'un lot lu le
+  lendemain vont à la séance de leur jour. Un lot d'un autre jour part à la base en un envoi, à la fin. Mémoire
+  pleine : le lot n'est acquitté, et le curseur de la base avancé, que si la séance est écrite ou partie au serveur.
+  Geste `rouvrir`
   (sans champ) : le « Reprendre » de la Liste depuis l'écran de fin de la montre, ignoré si la séance n'est pas terminée.
   **Coller la clé** : sans lien `#cle=` à scanner, l'accueil de l'APK a un champ
   « Clé du carnet » (`collerCle`, 16 caractères au moins, le serveur juge). La route v1 (`carnet_montre_publier` au
