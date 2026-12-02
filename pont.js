@@ -26,7 +26,9 @@ const CHAMPS = {
   superset: { nom: chaine, on: (b) => typeof b === "boolean" },   // activer (on) ou couper la paire de nom, pour la journée
 };
 
-/** Le geste lisible `{ n, ts, g, …champs de g }`, ou null s'il est illisible. */
+/** Le geste lisible `{ n, ts, g, …champs de g }`, ou null s'il est illisible. `j` (facultatif, montre d'après le
+ *  2026-12-02) : le jour du plan sur lequel le geste a été fait (« AAAA-MM-JJ »), gardé s'il en a la forme, retiré
+ *  sinon (le geste reste lisible : une montre ancienne ne l'envoie pas). */
 export function lireGeste(m) {
   if (!objet(m) || m.type !== "geste" || !entier(m.n, 1) || !fini(m.ts) || !GESTES.includes(m.g)) return null;
   const sortie = { n: m.n, ts: m.ts, g: m.g };
@@ -34,6 +36,7 @@ export function lireGeste(m) {
     if (!ok(m[champ])) return null;
     sortie[champ] = m[champ];
   }
+  if (typeof m.j === "string" && /^\d{4}-\d{2}-\d{2}$/.test(m.j)) sortie.j = m.j;
   return sortie;
 }
 

@@ -2589,10 +2589,14 @@ function appliquerGeste(brut) {
   pontDg = m.n; ecrire("carnet:montre-dg", pontDg);
   // Un geste d'un jour passé (lot lu le lendemain, la page rechargée sur le nouveau jour) ne s'applique pas à la
   // séance d'aujourd'hui : écarté, et acquitté avec le lot. Sauf l'appui, qui porte son jour et s'y range, et son
-  // annulation, rangée au jour de l'appui. Un geste « en avance » (page pas encore rechargée après minuit) est
-  // celui de la séance en cours : il s'applique.
-  if (m.g !== "appui" && m.g !== "annuler" && jourDeTs(m.ts) < jour) {
-    console.warn(`geste « ${m.g} » de la montre du ${jourDeTs(m.ts)} écarté : il n'est plus du jour`);
+  // annulation, rangée au jour de l'appui. Le jour du geste est celui du plan de la montre (j) quand elle le
+  // donne : un geste de 00:05 fait sur le plan de la veille, lu par une page rechargée à 00:06, a l'heure
+  // d'aujourd'hui mais vise la séance d'hier (« fin » créait une séance vide « terminée »). Sans j (montre
+  // ancienne), son heure : un geste « en avance » (page pas encore rechargée après minuit) est celui de la séance
+  // en cours, il s'applique.
+  const jg = m.j ?? jourDeTs(m.ts);
+  if (m.g !== "appui" && m.g !== "annuler" && (m.j ? jg !== jour : jg < jour)) {
+    console.warn(`geste « ${m.g} » de la montre du ${jg} écarté : il n'est pas du jour`);
     return "ignore";
   }
   const connu = (nom) => exosAffiches(seanceDuJour()).includes(nom);   // avant lignesDe, qui créerait sa saisie
@@ -2872,7 +2876,9 @@ function appliquerAppui(a, autres = new Map(), { duJourSur = false } = {}) {
   // Charge encore inconnue au carnet et appui à 0 kg (montre d'avant `inc`, ou plan reçu avant le réglage) : pas
   // une série au poids du corps, mais une charge jamais choisie. Refusé comme « Série faite » au téléphone. Une
   // charge donnée par la montre, ou « pdc » choisi d'un côté ou de l'autre (la ligne n'est plus « ? »), se note.
-  if (auJour && !a.ech && a.c === 0 && chargeInconnue(a.nom, a.k)) {
+  // Une montre d'après le 2026-12-02 (`vm` ≥ 2) ne note jamais une charge inconnue : son appui à 0 kg est un « pdc »
+  // choisi au poignet, noté même si son geste « regler » s'est perdu (hors liaison : la série serait perdue).
+  if (auJour && !a.ech && a.c === 0 && !(a.vm >= 2) && chargeInconnue(a.nom, a.k)) {
     journaliserMontre(`appli montre : charge à choisir : ${quoi}`); return "charge";
   }
   if (auJour) {
