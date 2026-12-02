@@ -736,6 +736,7 @@ function exosAffiches(d) {
 // en cours de saisie soit quitté ; un geste (bouton, série glissée, montre) redessine toujours, sinon la Liste restait
 // périmée sous un champ gardé actif clavier fermé, et un second glissement visait la mauvaise série.
 function dessiner(fond = false) {
+  arreterEnchainementFini();
   // Point commun à tous les gestes : la saisie du jour est gardée, et un changement (saisie, paire de
   // superset activée, exercice proposé ensuite : « suiv », « go », une carte ouverte) republie le plan pour
   // la montre 1,5 s plus tard.
@@ -2436,6 +2437,7 @@ function planMontre() {
     const etapes = [], inconnues = new Set();
     for (let nom = exoGrand(), i = 0; nom && i < 100; nom = exoGrand(), i++) {
       const { l, ech, mode, pas } = aFaire(nom);
+      if (!l) break;   // un exercice proposé sans ligne à faire : le plan s'arrête là plutôt que de lever
       if (!ech && chargeInconnue(nom, l.k)) inconnues.add(nom);
       const inc = !ech && inconnues.has(nom);
       const etape = { id: idSerie(nom), nom, quoi: quandSerie(nom) + (!ech && ssActif(nom) ? " · superset" : ""),
@@ -3396,7 +3398,9 @@ let finAConfirmer = false;   // « Fin de séance » touché une fois : la Liste
 // cours tant qu'il lui reste des séries, sinon le suivant de la séance. null : tout est fait.
 function exoGrand() {
   if (doc?.fin) return null;                       // séance terminée : plus rien à proposer
-  if (minu?.mode === "superset") return minu.nom;
+  // L'enchaînement d'un superset, tant qu'il reste une série au partenaire : sa dernière série a pu arriver d'ailleurs
+  // (appui de la montre relevé de la base après « Série faite » ici), et le suivre encore ne proposait plus rien.
+  if (minu?.mode === "superset" && resteSeries(minu.nom)) return minu.nom;
   const liste = exosAffiches(seanceDuJour()), base = minu?.nom || ouvert;
   const choix = choixSuivant();
   if (choix && liste.includes(choix) && resteSeries(choix)) return choix;
@@ -3406,6 +3410,13 @@ function exoGrand() {
   if (part && liste.includes(part) && resteSeries(part)) return part;
   const i = liste.indexOf(base);
   return [...liste.slice(i + 1), ...liste.slice(0, Math.max(0, i))].find(resteSeries) || null;
+}
+// Un enchaînement de superset vers un partenaire qui n'a plus de série n'a plus d'objet : arrêté, la suite ouverte
+// (dessiner ; sans cela l'écran restait sur « enchaîne » et, avant le 2026-12-02, planMontre levait à chaque dessin :
+// plus aucun plan ne partait vers la montre).
+function arreterEnchainementFini() {
+  if (minu?.mode !== "superset" || resteSeries(minu.nom)) return;
+  ouvert = exoGrand(); arreterRepos();
 }
 function etatGrand() {
   if (!minu || minu.mode === "superset") return "serie";

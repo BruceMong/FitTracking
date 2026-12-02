@@ -700,3 +700,31 @@ test("U. retirerSerie décale la réserve demandée (ou la retire avec sa série
   b.evaluer(`retirerSerie(${q(DC)}, 1)`);
   assert.equal("effort" in b.json("minu"), false);
 });
+
+// ── V. Enchaînement de superset vers un partenaire qui n'a plus de série
+
+test("V. superset : la dernière série du partenaire arrive par la base après « Série faite » au téléphone : l'enchaînement s'arrête, le plan repart", async () => {
+  const etat = { appuis: [] };
+  const fait = (n, c) => Array.from({ length: n }, (_, i) => ({ c, r: 12, t: `16:5${i}:00` }));
+  const doc = { jour: JOUR, type: "push", note: "", maj: "2026-11-09T15:59:00.000Z", exos: [{ nom: TRI, series: fait(2, 20) }, { nom: ELE, series: fait(2, 8) }] };
+  const b = await carnet(avecCle({ [`carnet:seance:${JOUR}`]: { doc, sale: false } }),
+    { reponses: { carnet_montre_appuis: () => etat.appuis, carnet_lire: () => ({ contexte: ctxPush, seances: [doc] }) } });
+  b.evaluer(`globalThis.console = { ...console, warn() {} }; ouvert = ${q(TRI)}; dessiner()`);
+  // au poignet, hors liaison : la 3e de triceps puis la 3e d'élévations ; le téléphone, lui, note la 3e de triceps
+  const tri = { id: `${JOUR}|${TRI}|2`, nom: TRI, jour: JOUR, quand: "série 3/3 · superset", ech: false, k: 2, c: 20, r: 12, t: "16:58:00", ts: appui(0).ts, repos: 0 };
+  const ele = { ...tri, id: `${JOUR}|${ELE}|2`, nom: ELE, c: 8, r: 9, ts: tri.ts + 40, repos: 120 };
+  b.evaluer(`validerSerie(${q(TRI)}); dessiner()`);
+  assert.deepEqual(b.json("[minu.mode, minu.nom]"), ["superset", ELE]);
+  etat.appuis = [{ id: 1, appui: tri }, { id: 2, appui: ele }];
+  b.pont.vider();
+  await b.evaluer("integrerAppuis()"); await b.attendre();
+  assert.deepEqual([series(b, TRI).length, series(b, ELE).length], [3, 3]);
+  assert.notEqual(b.json("minu?.mode ?? null"), "superset");
+  assert.equal(b.json("exoGrand()"), DC);
+  assert.equal(b.json("planMontre().etapes[0].nom"), DC);
+  assert.equal(deplier(dernier(b, "plan"))[0].nom, DC);
+  assert.equal(b.stockage()["carnet:montre-appui"], 2);
+  // planMontre ne lève pas non plus si l'exercice proposé n'a plus de ligne
+  b.evaluer(`{ const vrai = exoGrand; let n = 0; exoGrand = () => (n++ ? null : ${q(TRI)}); globalThis.plan = planMontre(); exoGrand = vrai; }`);
+  assert.deepEqual(b.json("plan.etapes"), []);
+});
