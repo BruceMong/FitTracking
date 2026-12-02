@@ -343,9 +343,10 @@ function cible(der, nom) {
   // 3×11-12 ») : on ne baisse pas, la série la plus faible gagne une répétition. Sans cela, suivre la consigne à la
   // lettre (11, 11, 11 à 1 en réserve après un cran) faisait redescendre, puis remonter, sans fin. Même règle au PC.
   // Sauf si la charge a été allégée en cours d'exercice (une série plus légère après la charge haute : 20×9 puis
-  // 17,5×12) : là elle était trop lourde, et elle baisse. Une charge montée en cours d'exercice (l'autorégulation
-  // après une première série facile) ou une séance écourtée gardent la garde.
-  else if (k <= -1 && !allegee && Math.min(...aHaut) >= reprise(R)) k = 0;
+  // 17,5×12) avant d'avoir fait les séries du schéma : là elle était trop lourde, et elle baisse. Les séries du
+  // schéma faites à la charge haute, une série légère de plus à la fin n'y change rien. Une charge montée en cours
+  // d'exercice (l'autorégulation après une première série facile) ou une séance écourtée gardent la garde.
+  else if (k <= -1 && (aHaut.length >= S || !allegee) && Math.min(...aHaut) >= reprise(R)) k = 0;
   else if (k <= -1) { const bas = Math.min(...aHaut);
     pourquoi = bas >= meilleure[0] ? `${meilleure[0]} faites à ${meilleure[1]} en réserve pour ${R} visées`
       : `${meilleure[0]} faites à ${meilleure[1]} en réserve puis ${bas} : ${S}×${R} hors de portée`; }
@@ -484,7 +485,9 @@ function lignesDe(nom) {
 function pasDe(nom) {
   if (nom.toLowerCase().includes("haltères") || HALTERES.has(nom)) return PAS_HALTERES;
   const cs = new Set();
-  for (const s of toutesSeances()) for (const e of s.exos || []) if (e.nom === nom) for (const x of e.series || []) if (x.c > 0) cs.add(x.c);
+  // Sans la séance du jour : une charge inédite notée aujourd'hui changeait le cran, donc la consigne tirée de la
+  // dernière fois, en plein exercice (les séries prévues passaient de 9×9 à 9×12).
+  for (const s of toutesSeances()) if (s.jour < jour) for (const e of s.exos || []) if (e.nom === nom) for (const x of e.series || []) if (x.c > 0) cs.add(x.c);
   for (const [c] of ctx?.historique?.[nom]?.series || []) if (c > 0) cs.add(c);
   for (const p of ctx?.progres?.[nom] || []) for (const [c] of p[3] || []) if (c > 0) cs.add(c);
   const v = [...cs].sort((a, b) => a - b);
@@ -535,7 +538,7 @@ function retirerSerie(nom, i) {
   // rang, visait la série d'avant et écrasait sa réserve).
   const efforts = minu ? { minu, effort: minu.effort && { ...minu.effort }, effortAvant: minu.effortAvant && { ...minu.effortAvant } } : null;
   recalerEfforts(nom, i); if (minu) ecrire("carnet:minuteur", minu);
-  annulation = { nom, i, serie, ordre, efforts };
+  annulation = { nom, i, serie, ordre, efforts, ss: e.ss };
   toast(`Série ${serieTxt(nom, serie.c, serie.r)} retirée`, true);
   choisie = null; sauver();
 }
@@ -979,9 +982,11 @@ function bilan(s, duree) {
     const tAuj = Math.max(0, ...auj.map((x) => x[0] ?? 0)), bAuj = Math.max(0, ...auj.map((x) => e1rm(x[0], x[1])));
     const rec = !hp && connu && (tAuj > top + 1e-9 || bAuj > b1 + 0.05);
     if (rec) nRec++;
-    const sc = schemaDe(e.nom);
+    // Le plafond du schéma ne vaut que pour un exercice à charge ou qui a un schéma à lui (le sien, ou le dosage de
+    // sa fiche) : une tenue sans dosage lisible retomberait sur le 4×8 du programme, et 3×20 s « battrait » 2×45 s.
+    const sc = schemaDe(e.nom), borne = mesureDe(e.nom) === "charge" || !!ctx?.exercices?.find((x) => x.nom === e.nom)?.schema || !!schemaFiche(e.nom);
     // Un record n'est jamais « moins que la dernière fois » (schéma passé de 4 à 3 séries, par exemple).
-    const tdc = der ? Math.max(rec ? 0 : -1, tendance(auj, der.series, sc.series, sc.reps)) : null;
+    const tdc = der ? Math.max(rec ? 0 : -1, (borne ? tendance(auj, der.series, sc.series, sc.reps) : tendance(auj, der.series))) : null;
     const fl = tdc == null ? `<span class="sous">première fois</span>` : tdc > 0 ? `<span class="vert">↑ mieux que le ${jj(der.jour)}</span>`
       : tdc < 0 ? `<span class="jaune">↓ moins que le ${jj(der.jour)}</span>` : `<span class="sous">= comme le ${jj(der.jour)}</span>`;
     // La cible de la prochaine fois : pour un exercice à charge seulement (un étirement n'a ni cran ni lest).
@@ -2338,13 +2343,18 @@ $("#toast").addEventListener("click", (ev) => {
 // « Annuler » d'une série retirée : elle revient à son rang, avec les questions de réserve d'avant le retrait.
 function annulerRetrait() {
   if (!annulation) return;
-  const s = seanceDuJour(), { nom, i, serie, ordre, efforts } = annulation;
+  const s = seanceDuJour(), { nom, i, serie, ordre, efforts, ss } = annulation;
   if (efforts && efforts.minu === minu) {
     for (const cle of ["effort", "effortAvant"]) if (efforts[cle]) minu[cle] = efforts[cle]; else delete minu[cle];
     ecrire("carnet:minuteur", minu);
+  } else if (minu) {
+    // Un autre repos depuis le retrait (une série notée entre-temps) : ses questions visent des rangs d'après la
+    // réinsertion, elles avancent d'un rang avec leur série.
+    for (const cle of ["effort", "effortAvant"]) if (minu[cle]?.nom === nom && minu[cle].i >= i) minu[cle].i++;
+    ecrire("carnet:minuteur", minu);
   }
   let e = s.exos.find((z) => z.nom === nom);
-  if (!e) { e = { nom, series: [] }; s.exos.splice(Math.min(ordre, s.exos.length), 0, e); }
+  if (!e) { e = { nom, series: [], ...(ss ? { ss } : {}) }; s.exos.splice(Math.min(ordre, s.exos.length), 0, e); }
   e.series.splice(Math.min(i, e.series.length), 0, serie);
   decaler(nom, i - 1, 1);
   annulation = null;

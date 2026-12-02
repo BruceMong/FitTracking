@@ -324,3 +324,41 @@ test("« Annuler » après un retrait : la question de réserve revient sur sa s
   assert.equal(b.json("doc.exos[0].series.length"), 3);
   assert.equal(b.json("annulation"), null);
 });
+
+// Troisième relecture indépendante (2026-12-02).
+test("règle : les séries du schéma tenues à la charge haute, une série légère de plus à la fin ne fait pas baisser", async () => {
+  const ctx = { ...ctxPush, progres: { [DC]: [["2026-11-01", 42.5, 0, [[40, 6], [42.5, 5]]]] } };
+  const b = await chargerCarnet({ stockage: { "carnet:cle": "cle-essai", "carnet:ctx": ctx } });
+  const ci = b.json(`cible({ jour: "2026-11-08", series: [[42.5, 5], [42.5, 5], [42.5, 5], [42.5, 5], [35, 10]], rir: [1, 1, 1, 1, null] }, ${q(DC)})`);
+  assert.deepEqual([ci.sens, ci.c, ci.rs], ["garde", 42.5, [6, 5, 5, 5]]);
+});
+
+test("le cran ne dépend pas des séries du jour : une charge inédite notée ne change pas la consigne en cours d'exercice", async () => {
+  const ELE = "Élévations latérales";
+  const b = await chargerCarnet({ stockage: avecCle(vueExo) });
+  const avant = b.json(`[pasDe(${q(ELE)}), lignesDe(${q(ELE)}).ci.texte]`);
+  b.evaluer(`dessiner(); ouvert = ${q(ELE)}; regler(${q(ELE)}, 0, false, "c", 9); validerSerie(${q(ELE)})`);
+  assert.deepEqual(b.json(`[pasDe(${q(ELE)}), lignesDe(${q(ELE)}).ci.texte]`), avant);
+});
+
+test("« Annuler » après une nouvelle série : la question suit la nouvelle série ; un exercice de superset recréé garde sa marque", async () => {
+  const b = await chargerCarnet({ stockage: avecCle(vueExo) });
+  b.evaluer(`dessiner(); validerSerie(${q(DC)}); noterReserve(${q(DC)}, 0, 2); passerRepos(); validerSerie(${q(DC)}); noterReserve(${q(DC)}, 1, 1); passerRepos()`);
+  b.evaluer(`retirerSerie(${q(DC)}, 1); validerSerie(${q(DC)})`);   // nouvelle série au rang 1, sa question en cours
+  assert.equal(b.json("minu.effort.i"), 1);
+  b.evaluer("annulerRetrait()");
+  assert.equal(b.json("minu.effort.i"), 2);
+  assert.deepEqual(b.json("doc.exos[0].series.map((x) => x.e ?? null)"), [2, 1, null]);
+  const c = await chargerCarnet({ stockage: avecCtxSansSs({ "carnet:cle": "cle-essai", ...vueExo, "carnet:ss-on:2026-11-09": ["Triceps poulie basse + Élévations latérales"] }) });
+  c.evaluer(`dessiner(); ouvert = ${q(TRI)}; validerSerie(${q(TRI)}); validerSerie("Élévations latérales"); retirerSerie(${q(TRI)}, 0); annulerRetrait()`);
+  assert.equal(c.json(`doc.exos.find((e) => e.nom === ${q(TRI)}).ss`), "Triceps poulie basse + Élévations latérales");
+});
+
+test("bilan : une tenue sans schéma à elle n'est pas plafonnée au 4×8 du programme", async () => {
+  const ET = "Étirement libre";
+  const ctx = { ...ctxPush, programme: { push: [ET] }, exercices: [{ nom: ET, seance: "posture", groupe: "mobilité", schema: null }] };
+  const hier = { doc: { jour: "2026-11-05", type: "posture", note: "", exos: [{ nom: ET, series: [{ c: 0, r: 45, u: "s" }, { c: 0, r: 45, u: "s" }] }] }, sale: false };
+  const b = await chargerCarnet({ stockage: { "carnet:cle": "cle-essai", "carnet:ctx": ctx, "carnet:seance:2026-11-05": hier,
+    "carnet:seance:2026-11-09": { doc: { jour: JOUR, type: "push", note: "", fin: 1, exos: [{ nom: ET, series: [20, 20, 20].map((r) => ({ c: 0, r, u: "s" })) }] }, sale: false } } });
+  assert.match(b.json(`bilan(seanceDuJour(), "")`), /moins que le 05\/11/);
+});
