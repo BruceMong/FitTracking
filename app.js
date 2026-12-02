@@ -2597,6 +2597,9 @@ function appliquerGeste(brut) {
       // Le jour de l'appui annulé est dans son id (« jour|nom|rang ») ; à défaut, celui du geste.
       const j = /^(\d{4}-\d{2}-\d{2})\|/.exec(m.id)?.[1] ?? jourDeTs(m.ts);
       if (j !== jour) { fait = annulerAppuiAutreJour(m.id, j, m.ts); break; }
+      // L'appui annulé n'est pas (encore) ici : son geste s'est perdu, sa copie attend dans la base. L'annulation
+      // est gardée (`avant` : tout appui de cet id fait avant elle), sinon la relève notait la série annulée.
+      if (!ligneDAppui(m.id)) { ecrireOuDire(ANNULES, [...lire(ANNULES, []), { id: m.id, avant: m.ts }]); break; }
       fait = dernierAppui(m.id) && annulerAppui(m.id);
       if (fait) toast("Montre : série annulée");
       break;

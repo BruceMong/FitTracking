@@ -728,3 +728,24 @@ test("V. superset : la dernière série du partenaire arrive par la base après 
   b.evaluer(`{ const vrai = exoGrand; let n = 0; exoGrand = () => (n++ ? null : ${q(TRI)}); globalThis.plan = planMontre(); exoGrand = vrai; }`);
   assert.deepEqual(b.json("plan.etapes"), []);
 });
+
+// ── W. Annulation d'un appui du jour que le carnet n'a pas encore (geste perdu, copie dans la base)
+
+test("W. annuler un appui du jour pas encore reçu : l'annulation est gardée, la relève par la base ne note pas la série ; refaite ensuite, elle l'est", async () => {
+  const etat = { appuis: [] };
+  const b = await carnet(avecCle(), { reponses: { carnet_montre_appuis: () => etat.appuis } });
+  const a = appuiA(0, 60), quand = (a.ts + 20) * 1000;
+  await recevoir(b, { ...geste(N, "annuler", { id: ID0 }), ts: quand });
+  assert.deepEqual(b.stockage()[`carnet:montre-annules:${JOUR}`], [{ id: ID0, avant: quand }]);
+  etat.appuis = [{ id: 1, appui: a }];
+  await b.evaluer("integrerAppuis()"); await b.attendre();
+  assert.deepEqual(series(b), []);
+  assert.equal(b.json("minu"), null);
+  etat.appuis = [{ id: 2, appui: appuiA(0, 100) }];
+  await b.evaluer("integrerAppuis()"); await b.attendre();
+  assert.equal(series(b).length, 1);
+  // un appui noté qui n'est pas le dernier de son exercice : l'annulation reste sans effet, rien n'est gardé
+  await recevoir(b, gesteAppui(N + 1, appuiA(1, 110)), { ...geste(N + 2, "annuler", { id: ID0 }), ts: MAINTENANT });
+  assert.equal(series(b).length, 2);
+  assert.equal(b.stockage()[`carnet:montre-annules:${JOUR}`].length, 1);
+});
