@@ -749,3 +749,27 @@ test("W. annuler un appui du jour pas encore reçu : l'annulation est gardée, l
   assert.equal(series(b).length, 2);
   assert.equal(b.stockage()[`carnet:montre-annules:${JOUR}`].length, 1);
 });
+
+// ── X. Le type proposé aujourd'hui après un lot de la veille
+
+test("X. des appuis de la veille (push) lus aujourd'hui, rien de noté ni de choisi : la séance du jour passe au type suivant (pull), le plan aussi", async () => {
+  const TIR = "Tirage vertical";
+  const ctxR = { ...ctxPush, programme: { push: [DC, TRI, ELE], pull: [TIR] },
+    exercices: [...ctxPush.exercices, { nom: TIR, seance: "pull", groupe: "dos", schema: { series: 4, reps: 8 } }] };
+  const b = await carnet({ "carnet:ctx": ctxR, "carnet:cle": "cle-essai" });
+  assert.equal(b.json("seanceDuJour().type"), "push");
+  await recevoir(b, ...appuisHier(4).map((a, i) => gesteAppui(N + i, a)));
+  assert.equal(seanceHier(b).type, "push");
+  assert.equal(b.json("doc.type"), "pull");
+  assert.equal(deplier(dernier(b, "plan"))[0].nom, TIR);
+  // un type choisi à la main n'est pas recalculé
+  const c = await carnet({ "carnet:ctx": ctxR, "carnet:cle": "cle-essai" });
+  c.evaluer(`changerType("legs")`);
+  await recevoir(c, ...appuisHier(2).map((a, i) => gesteAppui(N + i, a)));
+  assert.equal(c.json("doc.type"), "legs");
+  // par la base aussi
+  const d = await chargerCarnet({ stockage: { "carnet:ctx": ctxR, "carnet:cle": "cle-essai" },
+    reponses: { carnet_montre_appuis: () => appuisHier(4).map((appui, i) => ({ id: i + 1, appui })) } });
+  await d.attendre(); await d.attendre();
+  assert.equal(d.json("doc.type"), "pull");
+});

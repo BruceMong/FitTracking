@@ -2670,6 +2670,13 @@ function corrigerAutreJour(m, j) {
   synchroniserApresLot();
   return true;
 }
+// Des séries d'un autre jour viennent d'être notées (lot ou relève de la veille) : la rotation a avancé. Tant que
+// rien n'est noté ni choisi aujourd'hui, le type proposé la suit (comme lireServeur) ; sans cela la séance du jour
+// et le plan de la montre restaient sur le type d'avant le lot (push deux jours de suite).
+function retyperSeanceVide() {
+  if (!typeAuto || !doc || doc.exos.length || doc.fin) return;
+  const t = prochaine(); doc.type = t === "repos" ? "autre" : t;
+}
 // La séance d'un autre jour changée par un geste de la montre part à la base : une fois, à la fin du lot (un
 // synchroniser() par appui envoyait une copie par série, chacune pouvant écraser la suivante), tout de suite hors lot.
 function synchroniserApresLot() { if (pontDiffere) pontDiffere.sync = true; else synchroniser(); }
@@ -2752,6 +2759,7 @@ async function recevoirUneFois() {
     // base (appui tardif) ; l'exercice ouvert est celui que proposerait la fin de ce repos.
     if (reposDuLot && minu === reposDuLot && minu.restant == null && minu.fin <= Date.now()) { ouvert = exoGrand(); arreterRepos(); }
     reposDuLot = null;
+    if (du.autres.size) retyperSeanceVide();
     if (agi) dessiner();   // envois encore différés : le plan est dû (du.plan), pas calculé ici
   } finally {
     pontDiffere = null;
@@ -2854,6 +2862,7 @@ function integrerAppuis() {
         if (!(await seanceGardee())) ecrire("carnet:montre-appui", curseur);
       }
       if (duJour) reposDepuisAppli(duJour);
+      if (autres.size) retyperSeanceVide();
       if (notees || deja || illisibles || sansCharge) toast(`Montre : ${notees ? `${notees} ${notees > 1 ? "séries notées" : "série notée"}` : "aucune série notée"}`
         + (deja ? ` · ${deja} déjà ${deja > 1 ? "notées" : "notée"} au téléphone` : "")
         + (illisibles ? ` · ${illisibles} ${illisibles > 1 ? "appuis illisibles" : "appui illisible"}` : "")
