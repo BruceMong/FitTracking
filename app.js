@@ -1931,12 +1931,14 @@ document.addEventListener("change", (ev) => {
 
 // Régler une ligne : une série faite est corrigée en place, une prévue est notée dans les réglages
 // (les lignes prévues qui suivent prennent sa charge).
+// Une charge (au quart de kilo, 0 à 500) ou des répétitions (ou secondes) réglées, ramenées dans leurs bornes.
+const valeurReglee = (nom, champ, v) => (champ === "c" ? Math.max(0, Math.min(500, Math.round(v * 4) / 4))
+  : Math.max(1, Math.min(mesureDe(nom) === "duree" ? 900 : 100, Math.round(v))));
 function regler(nom, k, ech, champ, v) {
   const { e, L, W, st } = lignesDe(nom), l = (ech ? W : L).find((x) => x.k === k);
   if (!l) return;
   const nv = { c: l.c, r: l.r };
-  if (champ === "c") nv.c = Math.max(0, Math.min(500, Math.round(v * 4) / 4));
-  else nv.r = Math.max(1, Math.min(mesureDe(nom) === "duree" ? 900 : 100, Math.round(v)));
+  nv[champ === "c" ? "c" : "r"] = valeurReglee(nom, champ, v);
   if (l.fait) { Object.assign((ech ? e.ech : e.series)[k], nv); sauver(); }
   else (ech ? st.echEdits : st.edits)[k] = nv;
 }
@@ -2559,6 +2561,8 @@ function appliquerGeste(brut) {
   // en cours, il s'applique.
   const jg = m.j ?? jourDeTs(m.ts);
   if (m.g !== "appui" && m.g !== "annuler" && (m.j ? jg !== jour : jg < jour)) {
+    // Sauf la correction (charge, répétitions) et la réserve d'une série faite ce jour-là : elles la suivent.
+    if ((m.g === "regler" || m.g === "reserve") && corrigerAutreJour(m, jg)) return "applique";
     console.warn(`geste « ${m.g} » de la montre du ${jg} écarté : il n'est pas du jour`);
     return "ignore";
   }
@@ -2634,6 +2638,22 @@ function appliquerGeste(brut) {
   return fait ? "applique" : "ignore";
 }
 
+// « regler » ou « reserve » d'un autre jour j (lot lu le lendemain) : appliqué à la série (ou à l'échauffement)
+// faite ce jour-là, retrouvée par la marque de son appui dans la séance de ce jour (comme annulerAppuiAutreJour) ;
+// écartés, la charge corrigée au poignet et toutes les réserves de la séance étaient perdues. Jamais une ligne
+// prévue, ni un rang sans marque. Rend true si la séance a été corrigée (réécrite « à envoyer »).
+function corrigerAutreJour(m, j) {
+  const autres = pontDiffere?.autres ?? new Map(), d = seancePourAppui(j, autres), ech = m.g === "regler" && m.ech;
+  const x = d ? ligneDAppui(`${j}|${m.nom}|${ech ? "e" : ""}${m.k}`, d) : null;
+  if (!x || x.e.nom !== m.nom || x.ech !== !!ech) return false;
+  const ligne = x.l[x.i], avant = { ...ligne };
+  if (m.g === "reserve") ligne.e = m.e; else ligne[m.champ] = valeurReglee(m.nom, m.champ, m.v);
+  horodater(d);
+  if (!ecrireOuDire(`carnet:seance:${j}`, { doc: d, sale: true })) { Object.assign(ligne, avant); if (!("e" in avant)) delete ligne.e; return false; }
+  autres.set(j, d);
+  synchroniserApresLot();
+  return true;
+}
 // La séance d'un autre jour changée par un geste de la montre part à la base : une fois, à la fin du lot (un
 // synchroniser() par appui envoyait une copie par série, chacune pouvant écraser la suivante), tout de suite hors lot.
 function synchroniserApresLot() { if (pontDiffere) pontDiffere.sync = true; else synchroniser(); }

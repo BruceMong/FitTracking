@@ -620,3 +620,23 @@ test("S. une séance modifiée pendant son envoi, dans la même milliseconde, re
   assert.deepEqual(b.appels.filter((x) => x.fonction === "carnet_ecrire").map((x) => x.corps.p_doc.exos[0].series.length), [1, 2]);
   assert.equal(b.stockage()[`carnet:seance:${JOUR}`].doc.exos[0].series.length, 2);
 });
+
+// ── R. Lot lu le lendemain : la charge corrigée au poignet et les réserves de la veille
+
+test("R. régler (une série faite) et réserve de la veille, lus aujourd'hui : appliqués à la séance de la veille, par la marque ; le reste est écarté", async () => {
+  const b = await carnet();
+  b.evaluer(`globalThis.console = { ...console, warn() {} }`);
+  const [a0, a1] = appuisHier(2), h = (n, g, s, plus) => ({ ...geste(n, g, plus), ts: TS_HIER + s * 1000, j: HIER });
+  await recevoir(b, gesteAppui(N, a0), h(N + 1, "reserve", 5, { nom: DC, k: 0, e: 2 }), gesteAppui(N + 2, a1),
+    h(N + 3, "regler", 185, { nom: DC, k: 1, ech: false, champ: "c", v: 45 }), h(N + 4, "reserve", 188, { nom: DC, k: 1, e: 1 }),
+    h(N + 5, "regler", 190, { nom: DC, k: 2, ech: false, champ: "c", v: 50 }),   // une ligne prévue de la veille : sans objet
+    h(N + 6, "reserve", 195, { nom: TRI, k: 0, e: 3 }), h(N + 7, "plus1", 200, { nom: DC }), h(N + 8, "fin", 300));
+  await b.attendre();
+  assert.deepEqual(seanceHier(b).exos.map((e) => [e.nom, e.series.map((s) => [s.c, s.r, s.e ?? null])]), [[DC, [[42.5, 6, 2], [45, 6, 1]]]]);
+  assert.equal("fin" in seanceHier(b), false);
+  assert.deepEqual(b.appels.filter((x) => x.fonction === "carnet_ecrire" && x.corps.p_jour === HIER).map((x) => x.corps.p_doc.exos[0].series.map((s) => [s.c, s.e])),
+    [[[42.5, 2], [45, 1]]]);
+  assert.deepEqual(b.json("[doc.exos, saisie, doc.fin ?? null]"), [[], b.json("saisie"), null]);   // aujourd'hui : rien
+  assert.equal(b.json(`lignesDe(${q(DC)}).st.extra`), 0);
+  assert.deepEqual(b.pont.acquis, [9]);
+});
