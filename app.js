@@ -199,8 +199,9 @@ function couperSuperset(a, b, off) {
 // Coupée en plein enchaînement (une série de l'un faite, celle de l'autre pas encore) : celui qui a une série d'avance
 // prend son repos, que la série ait été notée ici (minu « superset ») ou à la montre (pas de minuteur ici : avant le
 // 2026-12-01, aucun repos ne partait alors, sur aucun appareil). La question de la réserve en cours suit le repos.
-// signaler: false (geste de la montre) : pas de toast, comme pour les autres gestes.
-function basculerSuperset(nom, { signaler = true } = {}) {
+// signaler: false (geste de la montre) : pas de toast, comme pour les autres gestes ; ts : l'heure de ce geste, d'où
+// part le repos (lancerRepos).
+function basculerSuperset(nom, { signaler = true, ts = null } = {}) {
   const a = nom, b = partenaireSuperset(a);
   if (!b) return false;
   const off = ssActif(a);
@@ -210,7 +211,7 @@ function basculerSuperset(nom, { signaler = true } = {}) {
   couperSuperset(a, b, off);
   if (off && avance && resteSeries(avance)) {
     const effort = minu?.effort;
-    lancerRepos(avance, `${avance} · repos`, "");
+    lancerRepos(avance, `${avance} · repos`, "", null, ts);
     if (effort) { minu.effort = effort; garder(); }
   }
   if (signaler) toast(off ? `Superset coupé pour aujourd'hui : chaque exercice se fait seul` : `Superset aujourd'hui : ${a} ↔ ${b}`);
@@ -2067,10 +2068,14 @@ let tic = null, sonne = false;
 // un appui tombant entre deux réécritures se perdait.
 function boutons(html) { const b = $("#min-boutons"); if (b.dataset.html !== html) { b.innerHTML = html; b.dataset.html = html; } }
 
-function lancerRepos(nom, quoi, cible, impose = null) {
-  const duree = impose ?? reposDe(nom);
-  minu = { nom, quoi, cible, duree, fin: Date.now() + duree * 1000, restant: null, mode: "repos", impose: impose != null, debut: Date.now() };
-  sonne = false; garder(); ecranAllume();
+// depuis (ms) : l'heure d'un geste de la montre, qui fait le début du repos au lieu de maintenant (geste lu plus
+// tard, page cachée). Comme pour un appui (reposDepuisAppli), une fin déjà passée ne sonne pas ici, et le repos
+// encore fini une fois tout le lot de gestes appliqué est retiré (reposDuLot, recevoirUneFois).
+function lancerRepos(nom, quoi, cible, impose = null, depuis = null) {
+  const duree = impose ?? reposDe(nom), debut = depuis ?? Date.now();
+  minu = { nom, quoi, cible, duree, fin: debut + duree * 1000, restant: null, mode: "repos", impose: impose != null, debut };
+  if (depuis != null) reposDuLot = minu;
+  sonne = minu.fin <= Date.now(); garder(); ecranAllume();
   if (window.Notification?.permission === "default") Notification.requestPermission();   // une fois, au premier repos
 }
 function finExercice(nom) {
@@ -2344,7 +2349,7 @@ function appliquerGeste(brut) {
     case "choisir":
       if (doc?.fin || minu?.mode === "superset" || !connu(m.nom) || !resteSeries(m.nom)) break;
       choisirSuivant(m.nom); fait = true; break;
-    case "fin": fait = terminerSeance(); break;
+    case "fin": fait = terminerSeance(m.ts); break;
     case "echauf":
       // Comme « + échauffement » de la feuille : une ligne prévue de plus, faite avant la série suivante.
       // Pas pour un exercice sans charge (répétitions, secondes) : le menu ⋯ ne le propose pas non plus.
@@ -2353,7 +2358,7 @@ function appliquerGeste(brut) {
     case "superset":
       // Comme la case « Superset » du menu ⋯ : seulement si la paire n'est pas déjà dans l'état demandé.
       if (doc?.fin || !connu(m.nom) || !partenaireSuperset(m.nom) || ssActif(m.nom) === m.on) break;
-      basculerSuperset(m.nom, { signaler: false }); fait = true; break;
+      basculerSuperset(m.nom, { signaler: false, ts: m.ts }); fait = true; break;
     case "exo": {
       // Seulement si le carnet propose le même exercice que la montre, et hors enchaînement de superset (pas de
       // flèches de la vue Exercice). Un repos qui court encore ici : la montre, qui n'en a plus, est recalée (état
@@ -2997,11 +3002,12 @@ function choisirSuivant(nom) { suivantChoisi = { nom, n: seriesNotees(nom) }; ec
 function oublierChoixSuivant() { if (choixSuivant()) { suivantChoisi = null; ecrire(cleSuivant(), null); } }
 // « Fin de séance » (Liste, ou la montre) : on s'arrête là pour aujourd'hui. Le repos s'arrête, la séance est marquée
 // terminée (heure gardée, sauvée) : plus rien n'est proposé, ni au téléphone ni à la montre (plan vide, fin: 1). Les
-// séries prévues non faites ne sont pas notées ; rien d'autre ne change. « Reprendre » annule.
-function terminerSeance() {
+// séries prévues non faites ne sont pas notées ; rien d'autre ne change. « Reprendre » annule. quand : l'heure de fin
+// (celle du geste de la montre, qui peut être lu bien après).
+function terminerSeance(quand = Date.now()) {
   const s = seanceDuJour();
   if (s.fin) return false;
-  s.fin = Date.now(); suivantChoisi = null; ecrire(cleSuivant(), null);
+  s.fin = quand; suivantChoisi = null; ecrire(cleSuivant(), null);
   if (minu) arreterRepos();
   sauver();
   return true;

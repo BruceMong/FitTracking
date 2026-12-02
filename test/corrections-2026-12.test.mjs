@@ -59,7 +59,7 @@ test("geste superset de la montre : pas de toast ; coupé en plein enchaînement
   const b = await carnet();
   b.evaluer("globalThis.toasts = []; toast = (t) => toasts.push(t)");
   b.evaluer(`validerSerie(${q(TRI)}); minu = null`);     // série de la paire faite, pas de minuteur ici (notée à la montre)
-  await recevoir(b, geste(N, "superset", { nom: ELE, on: false }));
+  await recevoir(b, { ...geste(N, "superset", { nom: ELE, on: false }), ts: TS + 110000 });   // il y a 10 s : le repos (1:30) court encore
   assert.deepEqual(b.json("toasts"), []);
   assert.deepEqual(b.json("[minu.mode, minu.nom]"), ["repos", TRI]);
 });

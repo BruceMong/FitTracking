@@ -224,3 +224,29 @@ test("C. annulation de la veille dont l'appui n'est jamais passé par le Bluetoo
   assert.equal(c.stockage()["carnet:montre-annules:2026-11-01"], undefined);
   assert.ok(c.stockage()[`carnet:montre-annules:${HIER}`]);
 });
+
+// ── G. Gestes datés de leur heure, pas de celle de leur lecture
+
+test("G. superset coupé à la montre en plein enchaînement : le repos part de l'heure du geste ; déjà fini à la lecture, il n'est pas lancé", async () => {
+  const b = await carnet();
+  b.evaluer(`validerSerie(${q(TRI)}); minu = null`);     // série de la paire notée à la montre : pas de minuteur ici
+  const ts = MAINTENANT - 10000;
+  await recevoir(b, { ...geste(N, "superset", { nom: ELE, on: false }), ts });
+  assert.deepEqual(b.json("[minu.mode, minu.nom, minu.debut, minu.fin]"), ["repos", TRI, ts, ts + 90000]);
+  assert.equal(dernier(b, "repos").r.fin, ts + 90000);
+  // le même geste lu deux minutes après : le repos (1:30) est fini, rien ne part, l'exercice en avance est ouvert
+  const c = await carnet();
+  c.evaluer(`validerSerie(${q(TRI)}); minu = null`);
+  await recevoir(c, geste(N, "superset", { nom: ELE, on: false }));
+  assert.deepEqual(c.json("[minu, ouvert, ssActif(" + q(TRI) + ")]"), [null, TRI, false]);
+  assert.equal(c.vibrations.filter((v) => Array.isArray(v)).length, 0);   // pas de sonnerie de fin
+});
+
+test("G. fin de séance par la montre : l'heure de fin est celle du geste", async () => {
+  const b = await carnet();
+  b.evaluer(`validerSerie(${q(DC)})`);
+  await recevoir(b, geste(N, "fin"));
+  assert.equal(b.json("doc.fin"), TS);
+  b.evaluer("reprendreSeance(); terminerSeance()");
+  assert.equal(b.json("doc.fin"), MAINTENANT);   // au téléphone : maintenant
+});
