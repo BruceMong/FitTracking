@@ -147,7 +147,8 @@ service worker) pour noter ses séries au téléphone, à la salle, même sans r
   pour vu et repart une fois. Superset coupé et fin de séance venus de la montre sont datés du geste (un repos déjà
   fini n'est pas lancé) ; en superset, la première série de la paire validée au poignet pose la question de la
   réserve, et le repos d'un échauffement validé à la montre ramène à la série du même exercice. Au retour à l'écran,
-  la relève par la base (`carnet_montre_appuis`) passe derrière le lot Bluetooth (5 s au plus). Geste `rouvrir`
+  la relève par la base (`carnet_montre_appuis`) passe derrière le lot Bluetooth (5 s au plus). Chaque geste peut porter `j`,
+  le jour du plan de la montre : la garde de jour juge sur lui (minuit), sur l'heure du geste sinon. Geste `rouvrir`
   (sans champ) : le « Reprendre » de la Liste depuis l'écran de fin de la montre, ignoré si la séance n'est pas terminée.
   **Coller la clé** : sans lien `#cle=` à scanner, l'accueil de l'APK a un champ
   « Clé du carnet » (`collerCle`, 16 caractères au moins, le serveur juge). La route v1 (`carnet_montre_publier` au

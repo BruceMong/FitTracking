@@ -526,3 +526,22 @@ test("O. appuis annulés ou dernier geste qui ne s'écrivent pas : mémoire plei
   redire(c); c.evaluer(`annulerAppuiAutreJour("${HIER}|x|0", ${q(HIER)}, 1)`);
   assert.equal(plein(c), true);
 });
+
+// ── P. Échec tardif d'un envoi déjà dépassé
+
+test("P. l'échec d'un plan (ou d'un repos) qui n'est plus le dernier envoyé est ignoré : ni oubli du vu, ni renvoi", async () => {
+  const b = await carnet();
+  b.evaluer(`globalThis.console = { ...console, warn() {} }`);
+  b.pont.statuts.push(ECHEC, "SUCCESS");   // le premier échoue alors que le second, plus récent, est déjà parti
+  b.evaluer("envoyerPlanPont(true); envoyerPlanPont(true)"); await b.attendre();
+  assert.deepEqual(cles(b), ["plan", "plan"]);
+  assert.notEqual(b.json("pontPlanVu"), null);
+  b.pont.vider(); b.pont.statuts.push(ECHEC, "SUCCESS");
+  b.evaluer("envoyerReposPont(true); envoyerReposPont(true)"); await b.attendre();
+  assert.deepEqual(cles(b), ["repos", "repos"]);
+  assert.notEqual(b.json("pontReposVu"), null);
+  // le dernier envoyé qui échoue repart toujours une fois
+  b.pont.vider(); b.pont.statuts.push("SUCCESS", ECHEC);
+  b.evaluer("envoyerPlanPont(true); envoyerPlanPont(true)"); await b.attendre();
+  assert.deepEqual(cles(b), ["plan", "plan", "plan"]);
+});

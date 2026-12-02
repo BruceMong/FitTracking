@@ -2459,9 +2459,13 @@ function versionPont() { pontV = versionSuivante(pontV, Date.now()); ecrire("car
 // ne l'est plus (sans cela « rien de changé, rien de renvoyé » laissait la montre sur un état jamais reçu), et l'état
 // de cette clé, tel qu'il est maintenant, repart une fois (`essai`) ; encore en échec, on s'arrête là : le
 // prochain changement, ou le prochain dessin, le renverra. APK plus ancienne, sans statut : comme un succès.
+// L'échec d'un message qui n'est plus le dernier envoyé pour sa clé (pontDernier, sa version v) est ignoré : il
+// arrive parfois tard (DELAI_DEPASSE), un plus récent est déjà parti, et l'oublier ferait partir un troisième plan.
+const pontDernier = {};
 function envoyerPont(message, cleEnvoi, essai = false) {
+  pontDernier[cleEnvoi] = message.v;
   pont.envoyer({ message, cle: cleEnvoi }).then((x) => {
-    if (x?.ok !== false || x.statut === "REMPLACE") return;
+    if (x?.ok !== false || x.statut === "REMPLACE" || pontDernier[cleEnvoi] !== message.v) return;
     console.warn(`envoi du ${cleEnvoi} à la montre en échec (${x.statut})${essai ? "" : " : renvoyé une fois"}`);
     if (cleEnvoi === "plan") pontPlanVu = null; else pontReposVu = null;
     if (!essai) (cleEnvoi === "plan" ? envoyerPlanPont : envoyerReposPont)(true, true);
