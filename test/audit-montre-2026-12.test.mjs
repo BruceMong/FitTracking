@@ -640,3 +640,42 @@ test("R. régler (une série faite) et réserve de la veille, lus aujourd'hui : 
   assert.equal(b.json(`lignesDe(${q(DC)}).st.extra`), 0);
   assert.deepEqual(b.pont.acquis, [9]);
 });
+
+// ── T. Mémoire pleine pendant un lot : rien n'est tenu pour acquis tant que la séance n'est ni écrite ni envoyée
+
+test("T. mémoire pleine et pas de réseau : le lot n'est pas acquitté, ni le dernier geste ni le curseur de la base gardés ; relancée, l'appli retrouve tout ; le réseau revenu, tout est acquitté", async () => {
+  const etat = { appuis: [], reseau: false };
+  const reponses = { carnet_montre_appuis: (c) => etat.appuis.filter((x) => x.id > (c?.p_depuis ?? 0)),
+    carnet_ecrire: () => { if (!etat.reseau) throw { status: 503, message: "hors ligne" }; return "2026-11-09T16:00:00Z"; } };
+  const b = await carnet(avecCle(), { reponses });
+  b.evaluer(`globalThis.console = { ...console, warn() {} }`);
+  espionToasts(b);
+  const avant = b.stockage();
+  memoirePleinePour(b, "carnet:seance:");
+  const a = appuiA(0, 100);
+  const lot = [gesteAppui(N, a), { ...geste(N + 1, "regler", { nom: DC, k: 0, ech: false, champ: "c", v: 45 }), ts: MAINTENANT - 15000 },
+    { ...geste(N + 2, "reserve", { nom: DC, k: 0, e: 2 }), ts: MAINTENANT - 12000 }];
+  await recevoir(b, ...lot);
+  assert.deepEqual(series(b).map((s) => [s.c, s.e]), [[45, 2]]);   // en mémoire vive seulement
+  assert.equal(b.stockage()[`carnet:seance:${JOUR}`], undefined);
+  assert.deepEqual(b.pont.acquis, []);
+  assert.equal(b.stockage()["carnet:montre-dg"] ?? 0, 0);
+  // la relève par la base, de même : la série (déjà là) n'avance pas le curseur tant qu'elle n'est gardée nulle part
+  const a1 = appuiA(1, 110);
+  etat.appuis = [{ id: 1, appui: a }, { id: 2, appui: a1 }];
+  await b.evaluer("integrerAppuis()"); await b.attendre();
+  assert.equal(series(b).length, 2);
+  assert.equal(b.stockage()["carnet:montre-appui"] ?? 0, 0);
+  // l'appli tuée là : la file du pont (non acquittée) et la base rendent tout
+  const c = await carnet(avant, { reponses, pont: { messages: lot } });
+  await c.attendre();
+  assert.deepEqual(series(c).map((s) => [s.c, s.e ?? null]), [[45, 2], [42.5, null]]);
+  // ou bien le réseau revient : la séance part, le lot est acquitté, le geste et le curseur gardés
+  etat.reseau = true;
+  await b.evaluer("synchroniser()"); await b.attendre(); await b.attendre();
+  assert.deepEqual(b.pont.acquis, [3]);
+  assert.equal(b.stockage()["carnet:montre-dg"], N + 2);
+  await b.evaluer("integrerAppuis()"); await b.attendre();
+  assert.equal(b.stockage()["carnet:montre-appui"], 2);
+  assert.equal(series(b).length, 2);
+});

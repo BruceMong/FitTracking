@@ -596,6 +596,10 @@ async function envoyerEnMemoire() {
   catch { return false; }
 }
 
+// La séance du jour est en lieu sûr : écrite sur le téléphone, ou sinon (mémoire pleine) partie à la base. Tant
+// qu'elle ne l'est pas, ce que la montre a envoyé n'est pas tenu pour acquis (recevoirUneFois, integrerAppuis).
+async function seanceGardee() { return !memoirePleine || !doc || await envoyerEnMemoire(); }
+
 let enCours = false, relancer = false, reessai = 0;
 async function synchroniser() {
   if (!cle) return;
@@ -627,6 +631,7 @@ async function synchroniser() {
   if (nPhotos) envoyerPhotos();
   // Un seul réessai en attente à la fois (chaque appel en empilait un de plus).
   clearTimeout(reessai);
+  if (!reste && pontSuspendu) recevoirPont();   // la séance est partie : le lot de la montre resté en suspens s'acquitte
   if (reste) { etat(memoirePleine ? "erreur" : "attente", memoirePleine ? "mémoire pleine, pas envoyé" : navigator.onLine ? "réessai…" : "hors ligne · gardé ici"); reessai = setTimeout(synchroniser, 30000); }
   else if (memoirePleine) { etat("attente", "envoyé, mais mémoire pleine"); publierPlan(); }
   else { etat("ok", "enregistré ✓"); publierPlan(); }   // rien en attente : le plan suit la séance
@@ -2551,7 +2556,9 @@ function appliquerGeste(brut) {
   const m = lireGeste(brut);
   if (!m) return "invalide";
   if (m.n <= pontDg) return "doublon";
-  pontDg = m.n; ecrireOuDire("carnet:montre-dg", pontDg);   // pas écrit : rejoué après un rechargement, c'est dit
+  // Gardé tout de suite ; si l'écriture ne tient pas, c'est dit. Le lot n'est acquitté, et ce numéro laissé sur
+  // le téléphone, que si la séance est en lieu sûr (recevoirUneFois) : sinon tout sera rejoué après un rechargement.
+  pontDg = m.n; ecrireOuDire("carnet:montre-dg", pontDg);
   // Un geste d'un jour passé (lot lu le lendemain, la page rechargée sur le nouveau jour) ne s'applique pas à la
   // séance d'aujourd'hui : écarté, et acquitté avec le lot. Sauf l'appui, qui porte son jour et s'y range, et son
   // annulation, rangée au jour de l'appui. Le jour du geste est celui du plan de la montre (j) quand elle le
@@ -2685,6 +2692,8 @@ function rangDuGeste(m, ech, d = seanceDuJour()) {
 // « déjà fini, pas de repos » ne se décide qu'après le lot (reposDuLot). Appelée par l'événement `messages`, au
 // démarrage et au retour à l'écran.
 let reception = null, rerecevoir = false, reposDuLot = null, enLot = false;
+// pontDgSur : le dernier geste d'un lot acquitté (séance en lieu sûr) ; pontSuspendu : un lot attend de l'être.
+let pontDgSur = pontDg, pontSuspendu = false;
 function recevoirPont() {
   if (!pont) return Promise.resolve();
   if (reception) { rerecevoir = true; return reception; }
@@ -2748,8 +2757,18 @@ async function recevoirUneFois() {
       if (du.fin) programmerFinPont();
       if (du.sync) synchroniser();
     } finally {
-      // acquitter absent (APK plus ancienne) : rien d'acquitté, la garde de dg écarte les gestes rendus de nouveau.
-      await pont.acquitter?.({ jusqua: messages.at(-1).seq }).catch((e) => console.warn("acquittement refusé", e?.message));
+      // Mémoire pleine, séance ni écrite ni partie à la base : elle n'existe qu'en mémoire vive. Le lot reste dans
+      // la file du pont et le dernier geste gardé revient à celui d'avant : l'appli tuée, tout est rejoué (ici, la
+      // garde de dg en mémoire les écarte). Acquitté à une réception suivante, ou dès que la séance part (synchroniser).
+      if (await seanceGardee()) {
+        if (pontSuspendu) { pontSuspendu = false; ecrire("carnet:montre-dg", pontDg); }
+        pontDgSur = pontDg;
+        // acquitter absent (APK plus ancienne) : rien d'acquitté, la garde de dg écarte les gestes rendus de nouveau.
+        await pont.acquitter?.({ jusqua: messages.at(-1).seq }).catch((e) => console.warn("acquittement refusé", e?.message));
+      } else {
+        pontSuspendu = true; ecrire("carnet:montre-dg", pontDgSur);
+        console.warn("gestes de la montre non acquittés : la séance n'est ni écrite ni envoyée (mémoire pleine)");
+      }
     }
   }
 }
@@ -2804,6 +2823,7 @@ function integrerAppuis() {
       if (pont) { let delai; await Promise.race([recevoirPont(), new Promise((ok) => { delai = setTimeout(ok, 5000); })]); clearTimeout(delai); }
       await apresLecture();   // une lecture partie avant ou pendant la relève : on l'attend
       const autres = new Map();   // jour → séance d'un autre jour qui a reçu une série
+      const curseur = lire("carnet:montre-appui", 0);
       let notees = 0, deja = 0, illisibles = 0, sansCharge = 0, duJour = null, arret = false;
       // Une panne au milieu (appliquerAppui qui lève) ne perd rien : ce qui a été appliqué est sauvé (et
       // envoyé), et le curseur, écrit après chaque appui appliqué, s'arrête au dernier.
@@ -2820,6 +2840,9 @@ function integrerAppuis() {
       } finally {
         if (duJour) sauver();
         if (autres.size) synchroniser();
+        // Mémoire pleine, séance ni écrite ni partie : le curseur revient où il était, les appuis seront relus
+        // (ici la garde m les écarte ; l'appli tuée, ils sont notés de nouveau).
+        if (!(await seanceGardee())) ecrire("carnet:montre-appui", curseur);
       }
       if (duJour) reposDepuisAppli(duJour);
       if (notees || deja || illisibles || sansCharge) toast(`Montre : ${notees ? `${notees} ${notees > 1 ? "séries notées" : "série notée"}` : "aucune série notée"}`
