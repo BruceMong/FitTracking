@@ -167,7 +167,7 @@ test("autre exercice, séance vierge sans repos : le plan renvoyé part de TRI",
   assert.equal(deplier(dernier(b, "plan"))[0].nom, TRI);
 });
 
-test("gestes_perimes_ignores : dg avance, l'état repart, rien d'autre", async () => {
+test("gestes_perimes_ignores : dg avance, l'état complet repart, rien d'autre", async () => {
   // Les verdicts, un par un.
   const b = await carnet();
   const v = (n, g, plus) => b.json(`appliquerGeste(${q(geste(n, g, plus))})`);
@@ -208,14 +208,15 @@ test("gestes_perimes_ignores : dg avance, l'état repart, rien d'autre", async (
   assert.equal(v(N + 15, "exo", { nom: ELE, sens: 1 }), "ignore");
   assert.equal(b.json("exoGrand()"), ELE);
 
-  // Par le pont : chaque geste ignoré fait repartir le repos avec le nouveau dg (la montre sait qu'il est pris).
+  // Par le pont : un lot qui porte un geste ignoré fait repartir l'état complet, une fois, avec le nouveau dg (la
+  // montre sait qu'il est pris, et se recale : elle a déjà agi de son côté).
   const p = await carnet();
   await recevoir(p, geste(N, "passer"));
   assert.deepEqual([dernier(p, "repos").dg, dernier(p, "repos").r], [N, null]);
   await recevoir(p, geste(N + 1, "exo", { nom: TRI, sens: 1 }), { type: "geste", n: N + 2, g: "plus15" });   // sans ts : illisible
   assert.equal(dernier(p, "repos").dg, N + 1);
   assert.equal(p.json("pontDg"), N + 1);
-  assert.equal(p.pont.envoyes.filter((x) => x.cle === "plan").length, 0);   // rien n'a changé du plan
+  assert.deepEqual(p.pont.envoyes.map((x) => x.cle), ["plan", "repos", "plan", "repos"]);   // un état complet par lot
   assert.deepEqual(p.pont.acquis, [1, 3]);
 });
 

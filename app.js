@@ -2421,7 +2421,8 @@ function appliquerGeste(brut) {
 // séance accordée au serveur, mais sans réseau la salle n'attend pas. `bonjour` (appli montre ouverte) : l'état
 // complet repart, même inchangé (envoyé appli fermée, il a pu se perdre ; une fois, etatPontOuverture). Un geste
 // qui lève est écarté (il compte comme pris : rejoué, il lèverait encore et bloquerait la file). dg changé : le
-// repos repart, la montre apprend que son geste est pris, même ignoré. Pendant le lot rien ne part vers la montre
+// repos repart, la montre apprend que son geste est pris ; un geste ignoré fait repartir l'état complet (avant le
+// 2026-12-02 le repos seul repartait, et la montre gardait ce qu'elle avait fait seule). Pendant le lot rien ne part vers la montre
 // ni vers le pont (pontDiffere) : dix gestes recalculaient et renvoyaient le plan, et reprogrammaient la fin de
 // repos, jusqu'à dix fois ; tout part une fois à la fin. Un repos lancé par un appui du lot est créé même si son heure de
 // fin est passée (les +15 / pause qui le suivent dans le lot le prolongent) : « déjà fini, pas de repos » ne se
@@ -2456,7 +2457,12 @@ async function recevoirUneFois() {
       for (const { message } of messages) {
         try {
           if (message?.type === "bonjour") etatPontOuverture();
-          else if (message?.type === "geste" && appliquerGeste(message) === "applique") agi = true;
+          else if (message?.type === "geste") {
+            // Ignoré (doublon, déjà noté, sans objet, d'un jour passé) : la montre, elle, a déjà agi de son côté
+            // (série comptée, repos lancé, réglage affiché). L'état complet la recale, une fois pour tout le lot.
+            const v = appliquerGeste(message);
+            if (v === "applique") agi = true; else if (v !== "invalide") du.etat = true;
+          }
         } catch (e) {
           agi = true;   // il a pu agir à moitié : on redessine, et une série déjà notée ne reste pas qu'en mémoire
           console.warn("geste de la montre écarté", e?.message);

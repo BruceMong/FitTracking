@@ -378,3 +378,25 @@ test("J. ouverture de l'appli montre (événement connexion, puis son bonjour) :
   await b.attendre(); await b.attendre();
   assert.deepEqual(cles(b), ["plan", "repos"]);
 });
+
+// ── F. Un geste ignoré : la montre, qui a déjà agi de son côté, est recalée
+
+test("F. un geste ignoré dans le lot (sans objet, déjà noté) : l'état complet repart, une fois, à la fin du lot", async () => {
+  const b = await carnet();
+  b.evaluer(`validerSerie(${q(DC)})`); await b.attendre(); b.pont.vider();
+  // la montre note la série 1, déjà notée au téléphone, puis règle une ligne qui existe : un ignoré, un appliqué
+  await recevoir(b, gesteAppui(N, appuiA(0, 100)), geste(N + 1, "regler", { nom: DC, k: 1, ech: false, champ: "c", v: 45 }),
+    geste(N + 2, "plus1", { nom: "Inconnu" }));
+  assert.deepEqual(cles(b), ["plan", "repos"]);
+  assert.equal(series(b).length, 1);
+  assert.deepEqual([deplier(dernier(b, "plan"))[0].id, deplier(dernier(b, "plan"))[0].c, dernier(b, "plan").dg], [ID1, 45, N + 2]);
+  assert.notEqual(dernier(b, "repos").r, null);   // le repos du téléphone, qui court, repart avec le plan
+  // rien d'ignoré : seulement ce qui a changé
+  b.pont.vider();
+  await recevoir(b, geste(N + 3, "plus15"));
+  assert.deepEqual(cles(b), ["repos"]);
+  // un geste illisible n'est pas « ignoré » : la montre n'a rien fait de lisible, rien ne repart
+  b.pont.vider();
+  await recevoir(b, { type: "geste", n: N + 9, g: "plus15" });
+  assert.deepEqual(cles(b), []);
+});
