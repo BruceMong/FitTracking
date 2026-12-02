@@ -69,3 +69,21 @@ test("B. échauffement retiré au téléphone : l'échauffement suivant de la mo
   await recevoir(b, gesteAppui(N + 2, { ...e1, ts: e1.ts + 30 }));
   assert.equal(ech().length, 2);
 });
+
+// ── D. Repos d'échauffement lancé par la montre, superset actif
+
+test("D. échauffement validé à la montre avec le superset actif : la série du même exercice suit, pas le partenaire", async () => {
+  const b = await carnet();
+  b.evaluer(`ouvert = ${q(TRI)}; lignesDe(${q(TRI)}).st.ech++`);
+  const e = { id: `${JOUR}|${TRI}|e0`, nom: TRI, jour: JOUR, quand: "échauffement", ech: true, k: 0, c: 10, r: 10, t: "16:59:30",
+    ts: MAINTENANT / 1000 - 30, repos: 60 };
+  await recevoir(b, gesteAppui(N, e));
+  assert.deepEqual(b.json("[minu.mode, minu.ech, minu.appli]"), ["repos", true, true]);
+  assert.equal(b.json("exoGrand()"), TRI);
+  assert.deepEqual(deplier(dernier(b, "plan")).slice(0, 2).map((x) => [x.nom, x.ech]), [[TRI, false], [ELE, false]]);
+  // repos déjà fini à la lecture (appui tardif) : pas de minuteur, et la suite ouverte est encore le même exercice
+  const c = await carnet();
+  c.evaluer(`ouvert = ${q(TRI)}; lignesDe(${q(TRI)}).st.ech++`);
+  await recevoir(c, gesteAppui(N, { ...e, ts: e.ts - 600 }));
+  assert.deepEqual(c.json("[minu, ouvert]"), [null, TRI]);
+});

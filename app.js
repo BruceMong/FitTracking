@@ -2537,7 +2537,8 @@ function appliquerAppui(a, autres = new Map(), { duJourSur = false } = {}) {
 // récent : il reste tel quel, avec sa notification. Sans repos en cours, l'exercice ouvert est celui que la
 // vue Exercice proposerait à la fin du repos de l'appui (le partenaire d'un superset, comme le bouton « go »).
 // minu.appui : l'id de l'appui, pour qu'annulerAppui arrête ce repos-là. Par le pont : `ts`, l'heure du geste
-// (ms), fait le début et la fin du repos ; `effort` pose la question de la réserve (comme validerSerie).
+// (ms), fait le début et la fin du repos ; `effort` pose la question de la réserve (comme validerSerie). Après un
+// échauffement (a.ech), le repos est marqué ech, et sans repos la suite ouverte est jugée de même.
 function reposDepuisAppli(a, { ts, effort = false } = {}) {
   const t = ts ?? a.ts * 1000;
   if (minu && !minu.appli && (minu.debut ?? minu.fin - minu.duree * 1000) > t) return;
@@ -2546,12 +2547,15 @@ function reposDepuisAppli(a, { ts, effort = false } = {}) {
   const fin = ts == null ? finReposAppui(a, Date.now()) : a.repos ? ts + a.repos * 1000 : null;
   if (!fin) {
     const avant = minu;
-    minu = { nom: a.nom, mode: "repos" }; ouvert = exoGrand(); minu = avant;
+    minu = { nom: a.nom, mode: "repos", ech: !!a.ech }; ouvert = exoGrand(); minu = avant;
     if (minu) arreterRepos();
     return;
   }
   minu = { nom: a.nom, quoi: `Montre · ${a.nom}`, cible: "repos lancé par la montre", duree: a.repos, fin, restant: null,
            mode: "repos", impose: true, appli: true, appui: a.id };
+  // Repos d'échauffement, comme cocherEchauffement : la série du même exercice suit, pas le partenaire du superset
+  // (sans cela le plan renvoyé à la montre repartait du partenaire).
+  if (a.ech) minu.ech = true;
   if (ts != null) { minu.debut = ts; reposDuLot = minu; }
   // Une fin déjà passée a sonné à la montre : pas une seconde fois ici (prolongé par +15, il sonnera à sa fin).
   if (effort && !a.ech && a.jour === jour) {
