@@ -138,6 +138,21 @@ let feuilleOuverte = null, feuilleHtml = "";  // la feuille du bas ouverte : { q
 let onglet = "seance";                        // « seance », « sante » ou « progres »
 let exoGraphe = lire("carnet:exo-graphe");    // exercice tracé dans Progrès
 
+// Ce que le PC savait de chaque exercice avant aujourd'hui (dernière séance, prescription, décharge). Dès qu'il passe
+// pendant la séance, son « historique » devient celui du jour : la consigne tirée de la dernière fois perdait alors sa
+// prescription (la décharge « 3 séances sans progrès », que lui seul sait calculer) en plein exercice. Gardé pour la
+// journée (carnet:hist-avant), relu au chargement et à chaque lecture du serveur.
+let histAvant = lire("carnet:hist-avant");
+if (histAvant?.jour !== jour) histAvant = { jour, h: {} };
+function garderHistAvant() {
+  let change = false;
+  for (const [nom, e] of Object.entries(ctx?.historique || {})) if (e?.jour < jour && histAvant.h[nom]?.jour !== e.jour) { histAvant.h[nom] = e; change = true; }
+  if (change) ecrire("carnet:hist-avant", histAvant);
+}
+garderHistAvant();
+// L'entrée du PC pour cet exercice : celle de la séance du jour j, ou (sans j) la dernière d'avant aujourd'hui.
+const histDe = (nom, j = null) => [ctx?.historique?.[nom], histAvant.h[nom]].find((e) => e && (j == null ? e.jour < jour : e.jour === j)) || null;
+
 function toutesSeances() {
   // Les séances connues, la plus récente d'abord : serveur, plus celles du téléphone pas encore envoyées.
   // Lue une fois puis gardée (seancesLues) tant que rien n'est écrit : relire et décoder tout le téléphone à chaque
@@ -167,12 +182,12 @@ function derniereFois(nom) {
     const e = s.exos?.find((x) => x.nom === nom && x.series?.length && !horsProg(s, x));
     if (e) { mieux = { jour: s.jour, series: e.series.map((x) => [x.c, x.r]), rir: e.series.map((x) => x.e ?? null), cran: e.cran }; break; }
   }
-  const h = ctx?.historique?.[nom];
-  if (h && h.jour < jour && (!mieux || h.jour > mieux.jour)) mieux = { jour: h.jour, series: h.series, rir: h.rir || null, cran: null };
+  const h = histDe(nom);
+  if (h && (!mieux || h.jour > mieux.jour)) mieux = { jour: h.jour, series: h.series, rir: h.rir || null, cran: null };
   // Le PC est passé pendant la séance : son « historique » est celui d'aujourd'hui. La séance d'avant, s'il est seul
   // à la connaître (racontée, ou vieille de plus de 90 jours), reste dans ses courbes (ctx.progres).
-  if (!mieux) { const p = (ctx?.progres?.[nom] || []).filter((x) => x[0] < jour && x[3]?.length).sort((a, b) => a[0].localeCompare(b[0])).at(-1);
-    if (p) mieux = { jour: p[0], series: p[3], rir: null, cran: null }; }
+  { const p = (ctx?.progres?.[nom] || []).filter((x) => x[0] < jour && x[3]?.length).sort((a, b) => a[0].localeCompare(b[0])).at(-1);
+    if (p && (!mieux || p[0] > mieux.jour)) mieux = { jour: p[0], series: p[3], rir: null, cran: null }; }
   return mieux;
 }
 
@@ -309,7 +324,7 @@ function cible(der, nom) {
   if (!charges.length) return null;
   const rendu = (sens, c, rs, texte) => ({ sens, texte, c, rs, r: Math.min(...rs),
     monte: sens === "monte", decharge: sens === "decharge" || sens === "baisse" });
-  const h = ctx?.historique?.[nom];
+  const h = histDe(nom, der.jour);
   // La prescription du PC ne vaut que pour les séries qu'il a jugées : passé en cours de séance, il n'en a vu qu'une
   // partie (« vise 4 séries (2 la dernière fois) » après une séance finie à 4).
   const duPC = h?.jour === der.jour && JSON.stringify(h.series) === JSON.stringify(der.series);
@@ -676,8 +691,17 @@ let majEnvoyee = null;
 async function envoyerEnMemoire() {
   const maj = doc.maj;
   if (maj === majEnvoyee) return true;
-  try { await api("carnet_ecrire", { p_jour: doc.jour, p_doc: doc }); majEnvoyee = maj; return true; }
-  catch { return false; }
+  try { await api("carnet_ecrire", { p_jour: doc.jour, p_doc: doc }); } catch { return false; }
+  majEnvoyee = maj;
+  // La base a la séance entière. La copie du téléphone, plus ancienne et encore « à envoyer », ne doit pas lui
+  // survivre : au rechargement (nouvelle version, appli tuée), c'est elle qui repartait et écrasait la base. On tente
+  // de l'écrire à jour (la place a pu revenir) ; sinon on la retire : le rechargement reprendra celle de la base.
+  if (doc.maj === maj) {
+    const k = `carnet:seance:${doc.jour}`;
+    if (ecrire(k, { doc, sale: false })) memoirePleine = false;
+    else { try { localStorage.removeItem(k); } catch {} seancesLues = null; }
+  }
+  return true;
 }
 
 // La séance du jour est en lieu sûr : écrite sur le téléphone, ou sinon (mémoire pleine) partie à la base. Tant
@@ -700,6 +724,8 @@ async function synchroniser() {
     if (memoirePleine && doc && x.doc?.jour === doc.jour) continue;
     try {
       await api("carnet_ecrire", { p_jour: x.doc.jour, p_doc: x.doc });
+      // Partie avant que la mémoire se remplisse, arrivée après : la séance en mémoire repartira derrière elle.
+      if (memoirePleine && x.doc.jour === doc?.jour) majEnvoyee = null;
       // Une série ajoutée pendant l'envoi garde la séance « à envoyer ». Le document entier est comparé, pas son
       // maj : à la même milliseconde (lot de la montre), la copie envoyée, plus ancienne, écrasait la séance.
       const actuel = lire(k);
@@ -739,7 +765,7 @@ async function charger(leger = false) {
 async function lireServeur() {
   try {
     const r = await api("carnet_lire", {}, 45000);   // ~200 ko : plus long à lire qu'un envoi
-    if (r?.contexte) { ctx = r.contexte; ecrire("carnet:ctx", ctx); }
+    if (r?.contexte) { ctx = r.contexte; ecrire("carnet:ctx", ctx); garderHistAvant(); }
     distantes = r?.seances || [];
     ecrire("carnet:seances", distantes);
     const serveur = distantes.find((s) => s.jour === jour);
@@ -4146,7 +4172,9 @@ if (pont) {
   }).catch(() => {});
 }
 // Le numéro de version, en bas de page : pour vérifier que le téléphone a bien la dernière.
-caches?.keys?.().then((ks) => { const v = ks.find((k) => k.startsWith("fittracking-")); if (v) $("#version").textContent = `FitTracking ${v.slice(12)}`; }).catch(() => {});
+const lireVersion = () => caches?.keys?.().then((ks) => { const v = ks.find((k) => k.startsWith("fittracking-")); if (v) $("#version").textContent = `FitTracking ${v.slice(12)}`; }).catch(() => {});
+lireVersion();
+navigator.serviceWorker?.ready?.then?.(() => setTimeout(lireVersion, 2000));   // premier lancement : le cache n'existait pas encore
 // Forcer la mise à jour : le carnet resté ouvert en fond garde la version chargée à son ouverture. On
 // demande la dernière au serveur puis on recharge (tout est déjà enregistré sur le téléphone, minuteur
 // compris) ; une nouvelle version recharge d'elle-même par controllerchange. Hors ligne : le cache.

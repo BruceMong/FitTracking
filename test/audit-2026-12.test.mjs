@@ -380,3 +380,45 @@ test("la prescription du PC ne vaut que pour les séries qu'il a jugées ; pass�
   assert.equal(ci.sens, "monte");
   assert.equal(b.json(`derniereFois(${q(DC)}).jour`), "2026-11-05");
 });
+
+// Relecture de la version publiée v60 (2026-12-02) : correctif v61.
+test("mémoire pleine : la séance en mémoire partie, la copie ancienne ne reste pas « à envoyer » (elle écrasait la base au rechargement)", async () => {
+  const b = await chargerCarnet({ stockage: avecCle() });
+  b.evaluer(`validerSerie(${q(DC)})`);   // série 1 : écrite, à envoyer
+  b.evaluer(`{ const vrai = localStorage.setItem.bind(localStorage), k0 = "carnet:seance:${JOUR}";
+    localStorage.setItem = (k, v) => { if (k === k0) throw new Error("QuotaExceededError"); vrai(k, v); }; }`);
+  b.evaluer(`validerSerie(${q(DC)}); validerSerie(${q(DC)})`);   // séries 2 et 3 : en mémoire seulement
+  b.appels.length = 0;
+  await b.evaluer("synchroniser()");
+  assert.deepEqual(b.appels.filter((a) => a.fonction === "carnet_ecrire").map((a) => a.corps.p_doc.exos[0].series.length), [3]);
+  const copie = b.stockage()[`carnet:seance:${JOUR}`];
+  assert.ok(!copie || (copie.sale === false && copie.doc.exos[0].series.length === 3), "aucune copie ancienne « à envoyer »");
+  // la place revenue : la séance est écrite à jour, et l'état redevient normal
+  b.evaluer(`delete localStorage.setItem; majEnvoyee = null`);
+  await b.evaluer("synchroniser()");
+  assert.equal(b.json("memoirePleine"), false);
+  assert.equal(b.stockage()[`carnet:seance:${JOUR}`].doc.exos[0].series.length, 3);
+});
+
+test("le PC passé pendant la séance : la consigne garde la prescription d'avant (décharge), la dernière fois reste la sienne", async () => {
+  const avant = { jour: "2026-11-05", series: [[42.5, 6], [42.5, 6], [42.5, 5], [42.5, 5]], stagne: true, decharge: 38.5 };
+  const ctxMatin = { ...ctxPush, historique: { ...ctxPush.historique, [DC]: avant } };
+  const b = await chargerCarnet({ stockage: { "carnet:cle": "cle-essai", "carnet:ctx": ctxMatin } });
+  assert.equal(b.json(`lignesDe(${q(DC)}).ci.sens`), "decharge");
+  // le PC repasse : son historique est maintenant la séance du jour, partielle
+  b.evaluer(`ctx = { ...ctx, historique: { ...ctx.historique, [${q(DC)}]: { jour: ${q(JOUR)}, series: [[38.5, 6]] } } }; garderHistAvant()`);
+  assert.equal(b.json(`derniereFois(${q(DC)}).jour`), "2026-11-05");
+  assert.equal(b.json(`lignesDe(${q(DC)}).ci.sens`), "decharge");
+  // et après un rechargement dans la journée (carnet:hist-avant)
+  const c = await chargerCarnet({ stockage: { ...b.stockage(), "carnet:ctx": b.json("ctx") } });
+  assert.equal(c.json(`lignesDe(${q(DC)}).ci.sens`), "decharge");
+});
+
+test("la cible tirée de la séance du jour compte ses charges pour le cran (bilan et lendemain d'accord)", async () => {
+  const ctx = { ...ctxPush, historique: {} };
+  const b = await chargerCarnet({ stockage: { "carnet:cle": "cle-essai", "carnet:ctx": ctx,
+    ...enCours([[12, 6], [13, 6], [13, 6], [13, 6]].map(([c, r]) => ({ c, r, e: 4, t: "16:00:00" }))) } });
+  const ci = b.json(`cible({ jour: ${q(JOUR)}, series: [[12, 6], [13, 6], [13, 6], [13, 6]], rir: [4, 4, 4, 4] }, ${q(DC)})`);
+  assert.equal(ci.sens, "monte");
+  assert.equal(ci.c, 14);   // cran de 1 kg (12 puis 13), pas le 2,5 par défaut
+});

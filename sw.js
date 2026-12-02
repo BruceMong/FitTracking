@@ -1,6 +1,6 @@
 // Hors ligne : l'appli elle-même vient du cache (la salle capte mal), les appels à la base
 // passent toujours par le réseau — les séances en attente sont gardées par app.js.
-const VERSION = "fittracking-v60";
+const VERSION = "fittracking-v61";
 const FICHIERS = ["./", "index.html", "app.js", "fiches.js", "pictos.js", "corps.js", "montre.js", "pont.js", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png"];
 // Les photos des fiches d'exercice (~1 Mo), en cache dès l'installation : la salle capte mal.
 const IMAGES = [
@@ -152,7 +152,7 @@ self.addEventListener("install", (e) => {
     for (const img of IMAGES) {
       let r = null;
       for (const k of anciens) if ((r = await (await caches.open(k)).match(img))) break;
-      if (r) await c.put(img, r); else aPrendre.push(img);
+      if (r?.ok) await c.put(img, r); else aPrendre.push(img);   // une réponse en erreur gardée par une ancienne version est redemandée
     }
     await c.addAll(aPrendre.map((u) => new Request(u, { cache: "reload" })));
     await self.skipWaiting();
