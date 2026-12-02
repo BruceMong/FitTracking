@@ -545,3 +545,43 @@ test("P. l'échec d'un plan (ou d'un repos) qui n'est plus le dernier envoyé es
   b.evaluer("envoyerPlanPont(true); envoyerPlanPont(true)"); await b.attendre();
   assert.deepEqual(cles(b), ["plan", "plan", "plan"]);
 });
+
+// ── Q. Un geste « appui » perdu au milieu (téléphone hors de portée), rendu ensuite par la base
+
+const ID2 = `${JOUR}|${DC}|2`, ID3 = `${JOUR}|${DC}|3`;
+
+test("Q. verdictAppui / noterAppui : la série manquante au milieu (les suivantes déjà notées par la montre) se note, à son rang", async () => {
+  const { noterAppui } = await import("../montre.js");
+  const l = (k, s) => ({ c: 42.5, r: 6, m: `${JOUR}|${DC}|${k}`, mt: appui(k).ts + s });
+  const d = { jour: JOUR, exos: [{ nom: DC, series: [l(0, 0), l(1, 180), l(3, 540)] }] };
+  const a2 = appuiA(2, 360, { c: 40 });
+  assert.equal(verdictAppui(d, a2), "noter");
+  noterAppui(d, a2);
+  assert.deepEqual(d.exos[0].series.map((s) => s.m), [ID0, ID1, ID2, ID3]);
+  assert.equal(verdictAppui(d, a2), "doublon");
+  // un rang occupé par une série notée au téléphone (sans marque) reste « déjà noté »
+  const t = { jour: JOUR, exos: [{ nom: DC, series: [{ c: 1, r: 1 }, { c: 1, r: 1 }, l(3, 540)] }] };
+  assert.equal(verdictAppui(t, appuiA(1, 180)), "deja-note");
+});
+
+test("Q. lot 1, 2, 4 (l'appui 3 perdu), corrections de la 4e, puis la base rend la 3e : quatre séries dans l'ordre, la correction et la réserve sur la 4e", async () => {
+  const etat = { appuis: [] };
+  const b = await carnet(avecCtxSansSs({ "carnet:cle": "cle-essai" }), { maintenant: "2026-11-09T17:15:00+01:00", reponses: { carnet_montre_appuis: () => etat.appuis } });
+  const as = [appuiA(0, 0), appuiA(1, 180), appuiA(2, 360), appuiA(3, 540)], t = (i, s) => (as[i].ts + s) * 1000;
+  await recevoir(b, gesteAppui(N, as[0]), { ...geste(N + 1, "reserve", { nom: DC, k: 0, e: 2 }), ts: t(0, 5) },
+    gesteAppui(N + 2, as[1]),
+    // la réserve de la 3e arrive sans son appui : elle ne va sur aucune autre série
+    { ...geste(N + 5, "reserve", { nom: DC, k: 2, e: 1 }), ts: t(2, 5) },
+    gesteAppui(N + 6, as[3]), { ...geste(N + 7, "regler", { nom: DC, k: 3, ech: false, champ: "c", v: 45 }), ts: t(3, 5) },
+    { ...geste(N + 8, "reserve", { nom: DC, k: 3, e: 0 }), ts: t(3, 8) });
+  assert.deepEqual(series(b).map((s) => [s.m, s.c, s.e ?? null]), [[ID0, 42.5, 2], [ID1, 42.5, null], [ID3, 45, 0]]);
+  assert.deepEqual(b.json(`saisie[${q(DC)}].edits`), {});   // la correction n'a pas réglé une ligne prévue
+  etat.appuis = as.map((appui, i) => ({ id: i + 1, appui }));
+  await b.evaluer("integrerAppuis()"); await b.attendre();
+  assert.deepEqual(series(b).map((s) => [s.m, s.c, s.e ?? null, s.t]),
+    [[ID0, 42.5, 2, "16:58:00"], [ID1, 42.5, null, "16:58:00"], [ID2, 42.5, null, "16:58:00"], [ID3, 45, 0, "16:58:00"]]);
+  assert.equal(b.json(`lignesDe(${q(DC)}).L.filter((l) => !l.fait).length`), 0);
+  assert.equal(b.stockage()["carnet:montre-appui"], 4);
+  // la réserve en attente (celle de la 4e) suit sa série, passée du rang 2 au rang 3
+  assert.equal(b.json("minu?.effort?.i ?? 3"), 3);
+});

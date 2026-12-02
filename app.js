@@ -12,7 +12,7 @@
 import { FICHES, SOINS } from "./fiches.js";
 import { pictosDe } from "./pictos.js";
 import { CORPS } from "./corps.js";
-import { verdictAppui, noterAppui, finReposAppui, clePlan } from "./montre.js";
+import { verdictAppui, placeAppui, noterAppui, finReposAppui, clePlan } from "./montre.js";
 import { lireGeste, messageRepos, messagePlan, versionSuivante } from "./pont.js";
 
 const URL_API = "https://vesdcipjplvgdwfsvefq.supabase.co/rest/v1/rpc/";
@@ -2586,13 +2586,13 @@ function appliquerGeste(brut) {
     case "passer": fait = minu?.mode === "repos" && passerRepos(); break;
     case "regler": {
       if (!connu(m.nom)) break;
-      const { L, W } = lignesDe(m.nom);
+      const { L, W } = lignesDe(m.nom), k = rangDuGeste(m, m.ech);
       // Une ligne faite aussi : la montre corrige la série qu'elle vient de noter (page « Dernière série »).
-      if (!(m.ech ? W : L).some((x) => x.k === m.k)) break;
-      regler(m.nom, m.k, m.ech, m.champ, m.v);
+      if (k == null || !(m.ech ? W : L).some((x) => x.k === k)) break;
+      regler(m.nom, k, m.ech, m.champ, m.v);
       fait = true; break;
     }
-    case "reserve": fait = noterReserve(m.nom, m.k, m.e, { signaler: false }); break;
+    case "reserve": { const k = rangDuGeste(m, false); fait = k != null && noterReserve(m.nom, k, m.e, { signaler: false }); break; }
     case "plus1": fait = !doc?.fin && uneSerieDePlus(m.nom); break;
     case "choisir":
       if (doc?.fin || minu?.mode === "superset" || !connu(m.nom) || !resteSeries(m.nom)) break;
@@ -2628,6 +2628,19 @@ function appliquerGeste(brut) {
     }
   }
   return fait ? "applique" : "ignore";
+}
+
+// Le rang, au carnet, de la ligne que vise un geste « regler » ou « reserve » ({ nom, k } : k est le rang à la
+// montre). Une série FAITE par la montre se retrouve d'abord par la marque de son appui (« jour|nom|k »,
+// ligneDAppui) : après un appui perdu puis rendu par la base, ou une série retirée au téléphone, son rang ici n'est
+// plus celui de la montre, et la correction ou la réserve allaient à une autre ligne. À défaut, le rang k : une
+// ligne prévue, ou une série notée au téléphone. null si ce rang est tenu par une série que la montre a notée pour
+// un autre rang : le geste vise une série que le carnet n'a pas (son appui s'est perdu), il ne va sur aucune autre.
+function rangDuGeste(m, ech, d = seanceDuJour()) {
+  const x = ligneDAppui(`${d.jour}|${m.nom}|${ech ? "e" : ""}${m.k}`, d);
+  if (x && x.e.nom === m.nom && x.ech === !!ech) return x.i;
+  const e = d.exos.find((z) => z.nom === m.nom);
+  return (ech ? e?.ech : e?.series)?.[m.k]?.m ? null : m.k;
 }
 
 // Les messages de la montre gardés par le pont (prendreMessages, sans les retirer), appliqués dans l'ordre puis
@@ -2841,11 +2854,17 @@ function appliquerAppui(a, autres = new Map(), { duJourSur = false } = {}) {
   }
   if (auJour) {
     // La saisie suit, comme après validerSerie / cocherEchauffement : la ligne prévue est consommée.
-    const { e, n, st } = lignesDe(a.nom);
+    const { e, n, st } = lignesDe(a.nom), faites = e?.series.length || 0, place = placeAppui(d, a);
     if (a.ech) { st.ech = Math.max(0, st.ech - 1); delete st.echEdits[a.k]; }
     else {
-      if ((e?.series.length || 0) >= n) st.extra = Math.max(0, st.extra - 1);   // une série en plus est faite
+      if (faites >= n) st.extra = Math.max(0, st.extra - 1);   // une série en plus est faite
       delete st.edits[a.k];
+      // Notée au milieu (appui perdu par le Bluetooth, rendu par la base) : la ligne prévue qu'elle consomme est
+      // la prochaine du carnet, et la réserve demandée pour une série d'après suit sa série, décalée d'un rang.
+      if (place < faites) {
+        delete st.edits[faites];
+        if (minu?.effort?.nom === a.nom && minu.effort.i >= place) { minu.effort.i++; ecrire("carnet:minuteur", minu); }
+      }
     }
   }
   const ligne = noterAppui(d, a);
