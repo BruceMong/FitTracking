@@ -295,3 +295,32 @@ test("une série retirée pendant le repos : la question de réserve suit sa sé
   b.evaluer(`retirerSerie(${q(DC)}, 0)`);
   assert.equal(b.json("minu.effort"), undefined);
 });
+
+// Seconde relecture indépendante de la séance jouée (2026-12-02).
+test("règle : charge montée en cours d'exercice ou séance écourtée, pas de baisse ; charge allégée, baisse", async () => {
+  const ctx = { ...ctxPush, progres: { [DC]: [["2026-11-01", 50, 0, [[47.5, 6], [50, 6], [52.5, 5]]]] } };
+  const b = await chargerCarnet({ stockage: { "carnet:cle": "cle-essai", "carnet:ctx": ctx } });
+  const sens = (series, rir) => b.json(`cible({ jour: "2026-11-08", series: ${q(series)}, rir: ${q(rir)} }, ${q(DC)}).sens`);
+  assert.equal(sens([[50, 6], [52.5, 5], [52.5, 5], [52.5, 5]], [4, 1, 1, 1]), "garde");   // autorégulation à la hausse
+  assert.equal(sens([[52.5, 5], [52.5, 5], [52.5, 5]], [1, 1, 1]), "garde");               // séance écourtée
+  assert.equal(sens([[52.5, 5], [50, 6], [50, 6], [50, 6]], [0, 1, 1, 1]), "baisse");      // allégée en cours d'exercice
+});
+
+test("bilan : au plafond des haltères, les répétitions au-delà du schéma départagent", async () => {
+  const b = await chargerCarnet({ stockage: avecCle() });
+  assert.equal(b.json("tendance([[28,10],[28,10],[28,10]], [[28,8],[28,8],[28,8]], 3, 8)"), 1);
+  assert.equal(b.json("tendance([[28,8],[28,8],[28,8]], [[28,10],[28,10],[28,10]], 3, 8)"), -1);
+  assert.equal(b.json("tendance([[22,6],[22,6],[22,6],[22,6]], [[22,6],[22,8],[22,6],[22,5]], 4, 6)"), 1);   // le schéma tenu d'abord
+});
+
+test("« Annuler » après un retrait : la question de réserve revient sur sa série", async () => {
+  const b = await chargerCarnet({ stockage: avecCle(vueExo) });
+  b.evaluer(`dessiner(); for (let i = 0; i < 2; i++) { validerSerie(${q(DC)}); noterReserve(${q(DC)}, i, 2); passerRepos(); } validerSerie(${q(DC)})`);
+  assert.equal(b.json("minu.effort.i"), 2);
+  b.evaluer(`retirerSerie(${q(DC)}, 0)`);
+  assert.equal(b.json("minu.effort.i"), 1);
+  b.evaluer(`noterReserve(${q(DC)}, 0, 2); annulerRetrait()`);   // (la série 2, devenue rang 0, a sa réserve)
+  assert.equal(b.json("minu.effort.i"), 2);
+  assert.equal(b.json("doc.exos[0].series.length"), 3);
+  assert.equal(b.json("annulation"), null);
+});

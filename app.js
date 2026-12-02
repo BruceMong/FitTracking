@@ -214,7 +214,7 @@ let saisieVue = JSON.stringify(saisie), ssOnVu = JSON.stringify([...ssOn]), exoG
 // Les clés « du jour » (paires activées, saisie, appuis de la montre notés) : celles des jours passés partent.
 // Les appuis annulés restent 7 jours : la copie d'un appui annulé peut revenir par la base un autre jour que le
 // sien (lot de gestes lu le lendemain), et doit encore y trouver son annulation (appuiAnnule).
-const PAR_JOUR = ["carnet:ss-on:", "carnet:ss-off:", "carnet:saisie:", "carnet:montre-notes:"], ANNULES_DE = "carnet:montre-annules:";
+const PAR_JOUR = ["carnet:ss-on:", "carnet:ss-off:", "carnet:saisie:", "carnet:montre-notes:", "carnet:sans-ech:"], ANNULES_DE = "carnet:montre-annules:";
 try {
   const limite = new Date(Date.parse(jour) - 7 * 864e5).toISOString().slice(0, 10);
   for (const k of Object.keys(localStorage))
@@ -332,6 +332,7 @@ function cible(der, nom) {
   const ideal = cap ? cap / (1 + (R + T) / 30) : null;
   let k = cap ? Math.trunc((ideal - haut) / pas + (ideal >= haut ? 0.5 : -0.5)) : 0;   // crans, au plus proche
   const tenu = aHaut.length >= S && Math.min(...aHaut) >= R;
+  const allegee = series.slice(series.findIndex((x) => x[0] === haut)).some((x) => x[0] != null && x[0] < haut);
   let pourquoi = "";
   if (tenu || facile) {
     k = Math.max(k, 1);
@@ -341,9 +342,10 @@ function cible(der, nom) {
   // Toutes les séries à cette charge tiennent le bas de la fourchette (ce que la hausse d'avant demandait, « vise
   // 3×11-12 ») : on ne baisse pas, la série la plus faible gagne une répétition. Sans cela, suivre la consigne à la
   // lettre (11, 11, 11 à 1 en réserve après un cran) faisait redescendre, puis remonter, sans fin. Même règle au PC.
-  // Seulement si le nombre de séries y est : une seule série à cette charge, les autres plus légères, c'est une
-  // charge qu'il a fallu baisser en cours d'exercice, et elle baisse.
-  else if (k <= -1 && aHaut.length >= S && Math.min(...aHaut) >= reprise(R)) k = 0;
+  // Sauf si la charge a été allégée en cours d'exercice (une série plus légère après la charge haute : 20×9 puis
+  // 17,5×12) : là elle était trop lourde, et elle baisse. Une charge montée en cours d'exercice (l'autorégulation
+  // après une première série facile) ou une séance écourtée gardent la garde.
+  else if (k <= -1 && !allegee && Math.min(...aHaut) >= reprise(R)) k = 0;
   else if (k <= -1) { const bas = Math.min(...aHaut);
     pourquoi = bas >= meilleure[0] ? `${meilleure[0]} faites à ${meilleure[1]} en réserve pour ${R} visées`
       : `${meilleure[0]} faites à ${meilleure[1]} en réserve puis ${bas} : ${S}×${R} hors de portée`; }
@@ -411,7 +413,7 @@ const serieTxt = (nom, c, r) => ({ reps: `${r} rép.`, duree: `${r} s` })[mesure
 // La saisie d'un exercice à sa première lecture du jour. Rien encore de fait : les échauffements de la dernière
 // séance (mêmes charges, mêmes répétitions) sont prévus d'office, comme si « + échauffement » avait été touché ;
 // chacun se retire par sa pastille (« Retirer cet échauffement prévu »).
-const sansEch = new Set();
+const SANS_ECH = `carnet:sans-ech:${jour}`, sansEch = new Set(lire(SANS_ECH, []));
 function saisieNeuve(nom, commence) {
   const st = { edits: {}, extra: 0, ech: 0, echEdits: {} };
   // Ni pour une paire de superset active (l'échauffement du partenaire, avec son repos, casserait l'enchaînement),
@@ -529,8 +531,11 @@ function retirerSerie(nom, i) {
   const ordre = s.exos.indexOf(e);
   if (!e.series.length && !e.ech?.length && !e.note && !e.hp) s.exos = s.exos.filter((z) => z !== e);
   decaler(nom, i, -1);
+  // Les questions de réserve telles qu'avant le retrait : « Annuler » les remet (sinon la question, décalée d'un
+  // rang, visait la série d'avant et écrasait sa réserve).
+  const efforts = minu ? { minu, effort: minu.effort && { ...minu.effort }, effortAvant: minu.effortAvant && { ...minu.effortAvant } } : null;
   recalerEfforts(nom, i); if (minu) ecrire("carnet:minuteur", minu);
-  annulation = { nom, i, serie, ordre };
+  annulation = { nom, i, serie, ordre, efforts };
   toast(`Série ${serieTxt(nom, serie.c, serie.r)} retirée`, true);
   choisie = null; sauver();
 }
@@ -948,9 +953,12 @@ const MOTIFS = ["malade", "voyage", "blessure", "fatigue", "autre"];
 // et trois séries à 5 kg mieux que deux à 5 kg et une à 2,5.
 function tendance(auj, avant, S = 99, R = 999) {
   const haut = (ss) => Math.max(0, ...ss.map((x) => x[0] ?? 0));
-  const reps = (ss, h) => ss.filter((x) => (x[0] ?? 0) === h).map((x) => Math.min(R, x[1])).sort((a, b) => b - a).slice(0, S).reduce((a, x) => a + x, 0);
+  const reps = (ss, h, plafond) => ss.filter((x) => (x[0] ?? 0) === h).map((x) => Math.min(plafond, x[1])).sort((a, b) => b - a).slice(0, S).reduce((a, x) => a + x, 0);
   const d = haut(auj) - haut(avant);
-  return Math.abs(d) > 1e-9 ? Math.sign(d) : Math.sign(reps(auj, haut(auj)) - reps(avant, haut(avant)));
+  if (Math.abs(d) > 1e-9) return Math.sign(d);
+  // Plafonnées au schéma d'abord ; à égalité, les répétitions entières départagent (au plafond des haltères ou au
+  // poids du corps, dépasser le schéma est le progrès : 10, 10, 10 après 8, 8, 8).
+  return Math.sign(reps(auj, haut(auj), R) - reps(avant, haut(avant), R)) || Math.sign(reps(auj, haut(auj), 1e9) - reps(avant, haut(avant), 1e9));
 }
 
 // Le bilan, sous les exercices dès la première série (comme le résumé de fin d'openGym) : pour chaque
@@ -971,11 +979,9 @@ function bilan(s, duree) {
     const tAuj = Math.max(0, ...auj.map((x) => x[0] ?? 0)), bAuj = Math.max(0, ...auj.map((x) => e1rm(x[0], x[1])));
     const rec = !hp && connu && (tAuj > top + 1e-9 || bAuj > b1 + 0.05);
     if (rec) nRec++;
-    // Le plafond du schéma ne vaut qu'avec une charge : au poids du corps, en secondes ou en répétitions seules,
-    // dépasser la cible est le progrès lui-même (8, 8, 8, 8 après 6, 6, 6, 6 ; 45 s après 20 s).
-    const sc = schemaDe(e.nom), chargee = mesureDe(e.nom) === "charge" && auj.some((x) => x[0] > 0);
+    const sc = schemaDe(e.nom);
     // Un record n'est jamais « moins que la dernière fois » (schéma passé de 4 à 3 séries, par exemple).
-    const tdc = der ? Math.max(rec ? 0 : -1, (chargee ? tendance(auj, der.series, sc.series, sc.reps) : tendance(auj, der.series))) : null;
+    const tdc = der ? Math.max(rec ? 0 : -1, tendance(auj, der.series, sc.series, sc.reps)) : null;
     const fl = tdc == null ? `<span class="sous">première fois</span>` : tdc > 0 ? `<span class="vert">↑ mieux que le ${jj(der.jour)}</span>`
       : tdc < 0 ? `<span class="jaune">↓ moins que le ${jj(der.jour)}</span>` : `<span class="sous">= comme le ${jj(der.jour)}</span>`;
     // La cible de la prochaine fois : pour un exercice à charge seulement (un étirement n'a ni cran ni lest).
@@ -2326,13 +2332,24 @@ $("#toast").addEventListener("click", (ev) => {
   // Hors « Annuler », un toucher le referme : il ne reste pas 5 s devant ce qu'on veut toucher.
   if (ev.target.id !== "annuler" || !annulation) { clearTimeout(toastFin); $("#toast").classList.remove("vu"); annulation = null; return; }
   if (annulation.fn) { annulation.fn(); annulation = null; $("#toast").classList.remove("vu"); sauver(); dessiner(); return; }
-  const s = seanceDuJour(), { nom, i, serie, ordre } = annulation;
+  annulerRetrait();
+  $("#toast").classList.remove("vu"); sauver(); dessiner();
+});
+// « Annuler » d'une série retirée : elle revient à son rang, avec les questions de réserve d'avant le retrait.
+function annulerRetrait() {
+  if (!annulation) return;
+  const s = seanceDuJour(), { nom, i, serie, ordre, efforts } = annulation;
+  if (efforts && efforts.minu === minu) {
+    for (const cle of ["effort", "effortAvant"]) if (efforts[cle]) minu[cle] = efforts[cle]; else delete minu[cle];
+    ecrire("carnet:minuteur", minu);
+  }
   let e = s.exos.find((z) => z.nom === nom);
   if (!e) { e = { nom, series: [] }; s.exos.splice(Math.min(ordre, s.exos.length), 0, e); }
   e.series.splice(Math.min(i, e.series.length), 0, serie);
   decaler(nom, i - 1, 1);
-  annulation = null; $("#toast").classList.remove("vu"); sauver(); dessiner();
-});
+  annulation = null;
+}
+
 
 // ───────────────────────────────────────── repos entre les séries
 
@@ -3249,8 +3266,9 @@ function annulerAppui(id) {
     if (i < e.series.length) decaler(e.nom, i, -1); else st.edits[i] = { c: ligne.c, r: ligne.r };
     // La réserve demandée suit sa série ; si c'est celle-ci, la question tombe.
     const ef = minu?.effort;
-    if (ef?.nom === e.nom && ef.i >= i) effort = true;
+    const avantEf = JSON.stringify([minu?.effort, minu?.effortAvant]);
     recalerEfforts(e.nom, i);
+    if (JSON.stringify([minu?.effort, minu?.effortAvant]) !== avantEf) effort = true;
   }
   if (!e.series.length && !e.ech?.length && !e.note && !e.hp) s.exos = s.exos.filter((z) => z !== e);
   choisie = null;
@@ -3734,7 +3752,7 @@ function clicFeuille(t, nom) {
       // Celui de la pastille touchée ; les autres gardent leur charge et leurs répétitions, recalés à leur rang.
       const { W, e } = lignesDe(nom), n0 = e?.ech?.length || 0, reste = W.filter((w) => !w.fait && w.k !== f.k);
       st.ech = reste.length; st.echEdits = Object.fromEntries(reste.map((w, j) => [n0 + j, { c: w.c, r: w.r }]));
-      if (!st.ech) sansEch.add(nom);
+      if (!st.ech) { sansEch.add(nom); ecrire(SANS_ECH, [...sansEch]); }
     }
     else if (st.extra > 0) { st.extra--; delete st.edits[f?.k]; }
     sauver(); fermerFeuille();
