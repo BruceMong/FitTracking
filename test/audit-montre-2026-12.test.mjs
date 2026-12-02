@@ -32,9 +32,20 @@ test("B. verdictAppui : doublon sur (id, heure) ; une ligne décalée qui porte 
   // la série du rang 1, notée par l'appui de 17:00, est passée au rang 0 (la première a été retirée)
   assert.equal(verdictAppui(d({ c: 42.5, r: 6, m: ID1, mt: a.ts }), a), "doublon");            // le même appui, par la base
   assert.equal(verdictAppui(d({ c: 42.5, r: 6, m: ID1, mt: a.ts }), { ...a, ts: a.ts + 90 }), "noter");   // un nouvel appui
-  // ligne d'avant (sans heure) : l'id suffit si le rang est occupé, sinon il est libre
-  assert.equal(verdictAppui(d({ c: 42.5, r: 6, m: ID1 }), a), "noter");
   assert.equal(verdictAppui({ jour: JOUR, exos: [{ nom: DC, series: [{ c: 1, r: 1 }, { c: 1, r: 1, m: ID1 }] }] }, a), "doublon");
+});
+
+// ── N. Ligne notée avant la mise à jour (marque m, sans heure mt)
+
+test("N. ligne d'avant la mise à jour (m sans mt) : l'id seul fait le doublon, même décalée sur un rang libre (sa copie par la base n'est pas notée en double)", async () => {
+  const a = appuiA(1, 120);
+  // la série du rang 1, notée par la version d'avant, puis la première retirée : elle est au rang 0, le rang 1 est libre
+  assert.equal(verdictAppui({ jour: JOUR, exos: [{ nom: DC, series: [{ c: 42.5, r: 6, m: ID1 }] }] }, a), "doublon");
+  // le jour de la mise à jour : séance du matin notée par le Bluetooth (sans mt), la base rend les mêmes appuis
+  const deja = { [`carnet:seance:${JOUR}`]: { doc: { jour: JOUR, type: "push", note: "", exos: [{ nom: DC, series: [{ c: 42.5, r: 6, t: "16:58:00", m: ID1 }] }] }, sale: false } };
+  const b = await chargerCarnet({ stockage: avecCle(deja), reponses: { carnet_montre_appuis: () => [{ id: 1, appui: appui(1) }] } });
+  await b.attendre();
+  assert.equal(series(b).length, 1);
 });
 
 test("B. série retirée au téléphone avant la dernière : l'appui suivant de la montre est noté, sa copie par la base non, et annuler vise la bonne ligne", async () => {

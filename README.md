@@ -116,7 +116,7 @@ service worker) pour noter ses séries au téléphone, à la salle, même sans r
   fois), garde de rang (« déjà noté » si la série existe), heure de la série = heure de l'appui. Depuis le 2026-12-02
   la garde `m` va avec l'heure de l'appui, gardée sur la ligne (`mt`) : un appui est un doublon s'il a le même id **et**
   la même heure ; une série retirée au téléphone avant la dernière ne bloque plus le rang suivant de la montre (les
-  lignes d'avant, sans `mt`, gardent l'ancienne règle tant que le rang est occupé). **Charge inconnue** (première
+  lignes d'avant, sans `mt`, gardent l'ancienne règle : l'id seul). **Charge inconnue** (première
   fois, « ? » au carnet) : les étapes de l'exercice portent `inc: true` dans le plan publié (`c` reste 0), et un appui
   arrivé à 0 kg sur une ligne encore « ? » est refusé comme « Série faite » au téléphone (dit par un toast, journalisé
   « charge à choisir ») ; une charge donnée par la montre, ou « pdc » choisi, se note. Le repos du téléphone
