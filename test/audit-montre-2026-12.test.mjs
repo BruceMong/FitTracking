@@ -431,3 +431,30 @@ test("L. rouvrir : la séance terminée est rouverte et sauvée, le plan repart 
   await recevoir(b, geste(N + 2, "rouvrir"));
   assert.deepEqual(cles(b), ["plan", "repos"]);
 });
+
+// ── M. Minuit : le geste porte le jour du plan de la montre (j)
+
+test("M. lireGeste garde j (jour du plan de la montre) s'il a la forme d'un jour, et reste valide sans lui", async () => {
+  const { lireGeste } = await import("../pont.js");
+  assert.deepEqual(lireGeste({ ...geste(N, "fin"), j: JOUR }), { n: N, ts: TS, g: "fin", j: JOUR });
+  assert.deepEqual(lireGeste(geste(N, "fin")), { n: N, ts: TS, g: "fin" });
+  for (const j of ["hier", 20261109, "2026-11-9", null]) assert.deepEqual(lireGeste({ ...geste(N, "fin"), j }), { n: N, ts: TS, g: "fin" });
+});
+
+test("M. page rechargée à 00:06, geste fin de 00:05 fait sur le plan de la veille (j) : écarté, aucune séance « terminée » créée aujourd'hui", async () => {
+  const b = await carnet(avecCle(), { maintenant: "2026-11-10T00:06:00+01:00" });
+  b.evaluer(`globalThis.console = { ...console, warn() {} }`);
+  assert.equal(b.json("jour"), "2026-11-10");
+  const fin = { type: "geste", n: N, ts: Date.parse("2026-11-10T00:05:00+01:00"), g: "fin", j: JOUR };
+  await recevoir(b, fin);
+  assert.equal(b.json("doc?.fin ?? null"), null);
+  assert.equal(b.stockage()["carnet:seance:2026-11-10"], undefined);
+  assert.deepEqual(b.pont.acquis, [1]);
+  // le même, du plan d'aujourd'hui, ou d'une montre ancienne (sans j, jugé sur son heure) : appliqué
+  await recevoir(b, { ...fin, n: N + 1, j: "2026-11-10" });
+  assert.equal(b.json("doc.fin"), fin.ts);
+  const c = await carnet(avecCle(), { maintenant: "2026-11-10T00:06:00+01:00" });
+  const { j, ...sansJ } = fin;
+  await recevoir(c, sansJ);
+  assert.equal(c.json("doc.fin"), fin.ts);
+});
