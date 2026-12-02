@@ -169,6 +169,10 @@ function derniereFois(nom) {
   }
   const h = ctx?.historique?.[nom];
   if (h && h.jour < jour && (!mieux || h.jour > mieux.jour)) mieux = { jour: h.jour, series: h.series, rir: h.rir || null, cran: null };
+  // Le PC est passé pendant la séance : son « historique » est celui d'aujourd'hui. La séance d'avant, s'il est seul
+  // à la connaître (racontée, ou vieille de plus de 90 jours), reste dans ses courbes (ctx.progres).
+  if (!mieux) { const p = (ctx?.progres?.[nom] || []).filter((x) => x[0] < jour && x[3]?.length).sort((a, b) => a[0].localeCompare(b[0])).at(-1);
+    if (p) mieux = { jour: p[0], series: p[3], rir: null, cran: null }; }
   return mieux;
 }
 
@@ -306,7 +310,10 @@ function cible(der, nom) {
   const rendu = (sens, c, rs, texte) => ({ sens, texte, c, rs, r: Math.min(...rs),
     monte: sens === "monte", decharge: sens === "decharge" || sens === "baisse" });
   const h = ctx?.historique?.[nom];
-  const p = h?.jour === der.jour ? h.prescription : null;
+  // La prescription du PC ne vaut que pour les séries qu'il a jugées : passé en cours de séance, il n'en a vu qu'une
+  // partie (« vise 4 séries (2 la dernière fois) » après une séance finie à 4).
+  const duPC = h?.jour === der.jour && JSON.stringify(h.series) === JSON.stringify(der.series);
+  const p = duPC ? h.prescription : null;
   if (p?.rs?.length && p.c != null) return rendu(p.sens, p.c, p.rs, h.cible || "");
   const haut = Math.max(...charges);
   const aHaut = series.filter((s) => s[0] === haut).map((s) => s[1]);
@@ -325,9 +332,9 @@ function cible(der, nom) {
   }
   // Trois séances sans progrès : décharge à −10 %, signalée par le PC (il voit tout l'historique), tant
   // qu'aucune séance plus récente ne l'a suivie.
-  if (h?.stagne && h.decharge && h.jour === der.jour)
+  if (h?.stagne && h.decharge && duPC)
     return rendu("decharge", h.decharge, fois(R), `rien de gagné en 3 séances → décharge : ${kg(h.decharge)} kg, ${S}×${R} sans forcer, puis on remonte`);
-  const T = reserveVisee(R), pas = pasDe(nom), maxi = plafondDe(nom);
+  const T = reserveVisee(R), pas = pasDe(nom, der.jour >= jour), maxi = plafondDe(nom);
   const { cap, facile, meilleure } = capacite(series, der.rir, haut);
   const ideal = cap ? cap / (1 + (R + T) / 30) : null;
   let k = cap ? Math.trunc((ideal - haut) / pas + (ideal >= haut ? 0.5 : -0.5)) : 0;   // crans, au plus proche
@@ -482,14 +489,18 @@ function lignesDe(nom) {
 // que pas_de de herdr-sante : l'historique qui saute des paires, 22 puis 28, donnerait un cran faux) ; ailleurs le
 // plus petit écart entre deux charges déjà notées (un cran de machine, 32 → 39), 2,5 kg sans historique. Le champ
 // prend le reste.
-function pasDe(nom) {
+// avecJour : les charges du jour comptent (pour la cible tirée de la séance du jour elle-même, le bilan) ; sinon non,
+// ni par les séances du téléphone ni par le contexte du PC, qui peut déjà connaître la séance en cours.
+function pasDe(nom, avecJour = false) {
   if (nom.toLowerCase().includes("haltères") || HALTERES.has(nom)) return PAS_HALTERES;
   const cs = new Set();
   // Sans la séance du jour : une charge inédite notée aujourd'hui changeait le cran, donc la consigne tirée de la
   // dernière fois, en plein exercice (les séries prévues passaient de 9×9 à 9×12).
-  for (const s of toutesSeances()) if (s.jour < jour) for (const e of s.exos || []) if (e.nom === nom) for (const x of e.series || []) if (x.c > 0) cs.add(x.c);
-  for (const [c] of ctx?.historique?.[nom]?.series || []) if (c > 0) cs.add(c);
-  for (const p of ctx?.progres?.[nom] || []) for (const [c] of p[3] || []) if (c > 0) cs.add(c);
+  const avant = (j) => avecJour || j < jour;
+  for (const s of toutesSeances()) if (avant(s.jour)) for (const e of s.exos || []) if (e.nom === nom) for (const x of e.series || []) if (x.c > 0) cs.add(x.c);
+  const h = ctx?.historique?.[nom];
+  if (h && avant(h.jour)) for (const [c] of h.series || []) if (c > 0) cs.add(c);
+  for (const p of ctx?.progres?.[nom] || []) if (avant(p[0])) for (const [c] of p[3] || []) if (c > 0) cs.add(c);
   const v = [...cs].sort((a, b) => a - b);
   let pas = Infinity;
   for (let i = 1; i < v.length; i++) pas = Math.min(pas, v[i] - v[i - 1]);
@@ -679,6 +690,9 @@ async function synchroniser() {
     if (!k?.startsWith("carnet:seance:")) continue;
     const x = lire(k);
     if (!x?.sale) continue;
+    // Mémoire pleine : la séance du jour en mémoire est plus récente que sa copie écrite, c'est elle qui part
+    // (envoyerEnMemoire, plus bas). La copie, renvoyée après, l'écraserait dans la base.
+    if (memoirePleine && doc && x.doc?.jour === doc.jour) continue;
     try {
       await api("carnet_ecrire", { p_jour: x.doc.jour, p_doc: x.doc });
       // Une série ajoutée pendant l'envoi garde la séance « à envoyer ». Le document entier est comparé, pas son
@@ -3010,15 +3024,20 @@ function appliquerAppui(a, autres = new Map(), { duJourSur = false } = {}) {
   if (auJour) {
     // La saisie suit, comme après validerSerie / cocherEchauffement : la ligne prévue est consommée.
     const { e, n, st } = lignesDe(a.nom), faites = e?.series.length || 0, place = placeAppui(d, a);
-    if (a.ech) { st.ech = Math.max(0, st.ech - 1); delete st.echEdits[a.k]; }
-    else {
+    if (a.ech) {
+      // Les échauffements prévus qui restent gardent leur charge, recalés après celui-ci (un appui d'avant perdu
+      // par le Bluetooth laissait sinon une ligne recalculée, « 32,5 × 5 » inventé).
+      const { W } = lignesDe(a.nom), n0 = e?.ech?.length || 0, prevus = W.filter((w) => !w.fait), reste = prevus.filter((w) => w.k !== a.k);
+      if (reste.length < prevus.length) { st.ech = reste.length; st.echEdits = Object.fromEntries(reste.map((w, j) => [n0 + 1 + j, { c: w.c, r: w.r }])); }
+      else { st.ech = Math.max(0, st.ech - 1); delete st.echEdits[a.k]; }
+    } else {
       if (faites >= n) st.extra = Math.max(0, st.extra - 1);   // une série en plus est faite
       delete st.edits[a.k];
       // Notée au milieu (appui perdu par le Bluetooth, rendu par la base) : la ligne prévue qu'elle consomme est
       // la prochaine du carnet, et la réserve demandée pour une série d'après suit sa série, décalée d'un rang.
       if (place < faites) {
         delete st.edits[faites];
-        if (minu?.effort?.nom === a.nom && minu.effort.i >= place) { minu.effort.i++; ecrire("carnet:minuteur", minu); }
+        for (const cle of ["effort", "effortAvant"]) if (minu?.[cle]?.nom === a.nom && minu[cle].i >= place) { minu[cle].i++; ecrire("carnet:minuteur", minu); }
       }
     }
   }
@@ -3054,6 +3073,7 @@ function appliquerAppui(a, autres = new Map(), { duJourSur = false } = {}) {
 // (ms), fait le début et la fin du repos ; `effort` pose la question de la réserve (comme validerSerie). Après un
 // échauffement (a.ech), le repos est marqué ech, et sans repos la suite ouverte est jugée de même.
 function reposDepuisAppli(a, { ts, effort = false } = {}) {
+  const enAttente = minu?.mode === "superset" ? minu.effort : null;   // comme validerSerie : la réserve de la première série de la paire
   const t = ts ?? a.ts * 1000;
   if (minu && !minu.appli && (minu.debut ?? minu.fin - minu.duree * 1000) > t) return;
   ouvert = a.nom; exoChoisi = null;
@@ -3083,6 +3103,7 @@ function reposDepuisAppli(a, { ts, effort = false } = {}) {
   if (ts != null) { minu.debut = ts; reposDuLot = minu; }
   // Une fin déjà passée a sonné à la montre : pas une seconde fois ici (prolongé par +15, il sonnera à sa fin).
   if (effort && !a.ech && a.jour === jour) poserEffort(a);
+  if (enAttente && enAttente.nom !== a.nom && serieDEffort(enAttente)?.e == null) minu.effortAvant = enAttente;
   sonne = fin <= Date.now(); garder();
 }
 // La question de la réserve de la série notée par l'appui a, sur le minuteur en cours (séries avec charge seulement).

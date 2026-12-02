@@ -150,7 +150,7 @@ test("mémoire pleine, une copie plus ancienne encore à envoyer : la séance en
   b.appels.length = 0;
   await b.evaluer("synchroniser()");
   const envois = b.appels.filter((a) => a.fonction === "carnet_ecrire").map((a) => a.corps.p_doc.exos[0].series.length);
-  assert.deepEqual(envois, [1, 2]);   // la copie écrite, puis la séance en mémoire
+  assert.deepEqual(envois, [2]);   // la séance en mémoire seule : la copie écrite, plus ancienne, l'écraserait dans la base
   assert.equal(b.json("memoirePleine"), true);
   assert.equal(b.json("etatVu.texte"), "envoyé, mais mémoire pleine");
   b.appels.length = 0;
@@ -361,4 +361,22 @@ test("bilan : une tenue sans schéma à elle n'est pas plafonnée au 4×8 du pro
   const b = await chargerCarnet({ stockage: { "carnet:cle": "cle-essai", "carnet:ctx": ctx, "carnet:seance:2026-11-05": hier,
     "carnet:seance:2026-11-09": { doc: { jour: JOUR, type: "push", note: "", fin: 1, exos: [{ nom: ET, series: [20, 20, 20].map((r) => ({ c: 0, r, u: "s" })) }] }, sale: false } } });
   assert.match(b.json(`bilan(seanceDuJour(), "")`), /moins que le 05\/11/);
+});
+
+// Quatrième relecture indépendante (2026-12-02).
+test("le cran ignore aussi la séance du jour que le PC connaît déjà ; le bilan du jour, lui, la compte", async () => {
+  const ELE = "Élévations latérales";
+  const ctx = { ...ctxPush, historique: { ...ctxPush.historique, [ELE]: { jour: JOUR, series: [[9, 9]] } }, progres: { [ELE]: [["2026-11-05", 8, 0, [[8, 9]]], [JOUR, 9, 0, [[9, 9]]]] } };
+  const b = await chargerCarnet({ stockage: { "carnet:cle": "cle-essai", "carnet:ctx": ctx } });
+  assert.equal(b.json(`pasDe(${q(ELE)})`), 2.5);        // 8 seul avant aujourd'hui : cran par défaut
+  assert.equal(b.json(`pasDe(${q(ELE)}, true)`), 1);    // avec le jour : 8 puis 9
+});
+
+test("la prescription du PC ne vaut que pour les séries qu'il a jugées ; passé en cours de séance, la dernière fois vient de ses courbes", async () => {
+  const partielle = { jour: JOUR, series: [[42.5, 6], [42.5, 6]], prescription: { sens: "garde", c: 42.5, rs: [6, 6, 6, 6] }, cible: "reste à 42,5 : vise 4 séries (2 la dernière fois)" };
+  const ctx = { ...ctxPush, historique: { ...ctxPush.historique, [DC]: partielle }, progres: { [DC]: [["2026-11-05", 42.5, 0, [[42.5, 6], [42.5, 6], [42.5, 5], [42.5, 5]]]] } };
+  const b = await chargerCarnet({ stockage: { "carnet:cle": "cle-essai", "carnet:ctx": ctx } });
+  const ci = b.json(`cible({ jour: ${q(JOUR)}, series: [[42.5, 6], [42.5, 6], [42.5, 6], [42.5, 6]], rir: [1, 1, 1, 1] }, ${q(DC)})`);
+  assert.equal(ci.sens, "monte");
+  assert.equal(b.json(`derniereFois(${q(DC)}).jour`), "2026-11-05");
 });
