@@ -400,3 +400,26 @@ test("F. un geste ignoré dans le lot (sans objet, déjà noté) : l'état compl
   await recevoir(b, { type: "geste", n: N + 9, g: "plus15" }, geste(N + 3, "plus15"));
   assert.deepEqual(cles(b), []);
 });
+
+// ── L. Geste « rouvrir » : le « Reprendre » de la Liste, depuis l'écran de fin de la montre
+
+test("L. rouvrir : la séance terminée est rouverte et sauvée, le plan repart sans fin ; sans objet si elle n'est pas terminée", async () => {
+  const { lireGeste, GESTES } = await import("../pont.js");
+  assert.ok(GESTES.includes("rouvrir"));
+  assert.deepEqual(lireGeste(geste(N, "rouvrir", { x: 1 })), { n: N, ts: TS, g: "rouvrir" });
+  const b = await carnet();
+  b.evaluer(`validerSerie(${q(DC)}); terminerSeance(); finAConfirmer = true; dessiner()`); await b.attendre(); b.pont.vider();
+  assert.equal(dernier(b, "plan"), undefined);
+  await recevoir(b, geste(N, "rouvrir"));
+  assert.deepEqual(b.json(`["fin" in seanceDuJour(), finAConfirmer]`), [false, false]);
+  assert.equal("fin" in b.stockage()[`carnet:seance:${JOUR}`].doc, false);
+  const p = dernier(b, "plan");
+  assert.equal("fin" in p, false);
+  assert.equal(deplier(p)[0].id, ID1);
+  assert.deepEqual(cles(b), ["repos", "plan"]);
+  // séance déjà ouverte : ignoré, l'état complet repart pour recaler la montre
+  b.pont.vider();
+  assert.equal(b.json(`appliquerGeste(${q(geste(N + 1, "rouvrir"))})`), "ignore");
+  await recevoir(b, geste(N + 2, "rouvrir"));
+  assert.deepEqual(cles(b), ["plan", "repos"]);
+});

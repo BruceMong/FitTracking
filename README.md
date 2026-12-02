@@ -135,7 +135,7 @@ service worker) pour noter ses séries au téléphone, à la salle, même sans r
   charge ou de reps, réserve, + une série, changement d'exercice), gardés dans une file que le carnet relit à chaque
   message et au retour à l'écran, puis acquitte. Garde par numéro de geste (`carnet:montre-dg`) : jamais deux fois ; un
   geste s'applique **à l'heure du geste** (`ts`), pas à celle de la lecture. **Fin de repos** : le pont programme la
-  notification native (`programmerFin`) seulement si la montre est absente (aucun message depuis 75 s) et la page cachée ;
+  notification native (`programmerFin`) seulement si la montre est absente (aucun message depuis 95 s ; 75 s avant le 2026-12-02) et la page cachée ;
   montre présente, c'est elle qui vibre. **Depuis le 2026-12-02** (audit du dialogue) : le plan compact porte
   `q` (indices, dans `e`, des étapes à charge inconnue, seulement s'il y en a) et `t` (la prochaine cible de chaque
   exercice de `s`, même ordre, "" s'il est fini : la liste de la montre) ; ni `e`, ni `x`, ni `s` ne changent de forme.
@@ -147,7 +147,8 @@ service worker) pour noter ses séries au téléphone, à la salle, même sans r
   pour vu et repart une fois. Superset coupé et fin de séance venus de la montre sont datés du geste (un repos déjà
   fini n'est pas lancé) ; en superset, la première série de la paire validée au poignet pose la question de la
   réserve, et le repos d'un échauffement validé à la montre ramène à la série du même exercice. Au retour à l'écran,
-  la relève par la base (`carnet_montre_appuis`) passe derrière le lot Bluetooth (5 s au plus).
+  la relève par la base (`carnet_montre_appuis`) passe derrière le lot Bluetooth (5 s au plus). Geste `rouvrir`
+  (sans champ) : le « Reprendre » de la Liste depuis l'écran de fin de la montre, ignoré si la séance n'est pas terminée.
   **Coller la clé** : sans lien `#cle=` à scanner, l'accueil de l'APK a un champ
   « Clé du carnet » (`collerCle`, 16 caractères au moins, le serveur juge). La route v1 (`carnet_montre_publier` au
   format verbeux, `carnet_montre_appuis`) reste : c'est elle qui sert hors APK et quand le pont est absent.

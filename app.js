@@ -2386,6 +2386,9 @@ function appliquerGeste(brut) {
       if (doc?.fin || minu?.mode === "superset" || !connu(m.nom) || !resteSeries(m.nom)) break;
       choisirSuivant(m.nom); fait = true; break;
     case "fin": fait = terminerSeance(m.ts); break;
+    // Comme « Reprendre » en bas de la Liste, depuis l'écran de fin de la montre ; sans objet si la séance n'est
+    // pas terminée.
+    case "rouvrir": if (doc?.fin) { reprendreSeance(); fait = true; } break;
     case "echauf":
       // Comme « + échauffement » de la feuille : une ligne prévue de plus, faite avant la série suivante.
       // Pas pour un exercice sans charge (répétitions, secondes) : le menu ⋯ ne le propose pas non plus.
@@ -2783,7 +2786,7 @@ function sonnerFin() {
   bip();
 }
 // Page à l'écran, montre présente : elle vibre seule à la fin, et le téléphone se tait, si le pont la juge présente
-// pour la fin (presence().presenteFin : un message de moins de 75 s, comme pour sa notification ; pontPresente
+// pour la fin (presence().presenteFin : un message de moins de 95 s, comme pour sa notification ; pontPresente
 // tient 150 s). presence() absente (APK d'avant), rejetée ou muette 2 s : le téléphone sonne, mieux deux alertes
 // qu'aucune.
 function sonnerSiMontreAbsente() {
