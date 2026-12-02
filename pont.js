@@ -56,8 +56,10 @@ const MODES = { charge: 0, reps: 1, duree: 2 };
 /** Le message `plan` compact : exercices dans `x` (ordre de première apparition), étapes dans `e` ; `s`, la séance
  *  entière ([[nom, faites, prévues]], liste des exercices de la montre), `p`, les paires de superset du jour
  *  ([[nom, active 0|1, partenaire]], menu de la montre ; à part de `s`, dont une montre d'avant le 2026-12-01 refuse
- *  toute ligne qui n'a pas trois éléments), et `fin: 1` (séance terminée), s'ils sont donnés. */
-export function messagePlan(plan, exos, { v, dg, s, p, fin }) {
+ *  toute ligne qui n'a pas trois éléments), et `fin: 1` (séance terminée), s'ils sont donnés. `t` : le texte de la
+ *  prochaine cible de chaque exercice de `s` (même ordre, même longueur, "" s'il est fini), à part de `s` pour la
+ *  même raison et seulement avec elle. */
+export function messagePlan(plan, exos, { v, dg, s, p, fin, t }) {
   const x = [], rang = new Map(), e = [];
   for (const et of plan.etapes) {
     if (!rang.has(et.nom)) {
@@ -70,6 +72,7 @@ export function messagePlan(plan, exos, { v, dg, s, p, fin }) {
   }
   const m = { type: "plan", v, dg, j: plan.jour, x, e };
   if (s) m.s = s;
+  if (s && t) m.t = t;
   if (p?.length) m.p = p;
   if (fin) m.fin = 1;
   return m;

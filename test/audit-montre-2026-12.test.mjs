@@ -87,3 +87,28 @@ test("D. échauffement validé à la montre avec le superset actif : la série d
   await recevoir(c, gesteAppui(N, { ...e, ts: e.ts - 600 }));
   assert.deepEqual(c.json("[minu, ouvert]"), [null, TRI]);
 });
+
+// ── K. La cible de chaque exercice dans la liste de la montre
+
+test("K. messagePlan : t, les cibles, à côté de s et seulement avec elle", () => {
+  const plan = { jour: JOUR, etapes: [] };
+  const s = [[DC, 4, 4], [TRI, 0, 3]], t = ["", "20 kg × 12"];
+  assert.deepEqual(messagePlan(plan, {}, { v: 1, dg: 0, s, t }).t, t);
+  assert.deepEqual(messagePlan(plan, {}, { v: 1, dg: 0, s, t }).s, s);   // s garde ses lignes de trois éléments
+  assert.equal("t" in messagePlan(plan, {}, { v: 1, dg: 0, t }), false);
+  assert.equal("t" in messagePlan(plan, {}, { v: 1, dg: 0, s }), false);
+});
+
+test("K. le plan Bluetooth porte la prochaine cible de chaque exercice (t, parallèle à s), vide une fois l'exercice fini", async () => {
+  const b = await carnet(avecCtxSansSs({ "carnet:cle": "cle-essai" }));
+  b.evaluer("envoyerPlanPont(true)");
+  let m = dernier(b, "plan");
+  assert.deepEqual(m.s.map((x) => x[0]), [DC, TRI, ELE]);
+  assert.deepEqual(m.t, ["42,5 kg × 6", "20 kg × 12", "8 kg × 9"]);
+  // une charge réglée change la cible : le plan repart, même si aucune étape ne changeait de forme
+  b.evaluer(`regler(${q(ELE)}, 0, false, "c", 9); dessiner()`);
+  assert.equal(dernier(b, "plan").t[2], "9 kg × 9");
+  b.evaluer(`for (let i = 0; i < 4; i++) validerSerie(${q(DC)}); arreterRepos(); dessiner()`);
+  m = dernier(b, "plan");
+  assert.deepEqual([m.s[0], m.t[0], m.t.length], [[DC, 4, 4], "", 3]);
+});

@@ -2241,16 +2241,20 @@ function exosPlan(plan) {
 }
 function envoyerPlanPont(force = false) {
   if (!pont || !pontPresente) return;
-  const plan = planMontre(), s = seancePont(), p = pairesPont(), fin = !!doc?.fin, k = clePlan(plan) + JSON.stringify([s, p, fin]);
+  const plan = planMontre(), s = seancePont(), p = pairesPont(), t = ciblesPont(), fin = !!doc?.fin;
+  const k = clePlan(plan) + JSON.stringify([s, p, fin, t]);
   if (!force && k === pontPlanVu) return;
   pontPlanVu = k;
-  envoyerPont(messagePlan(plan, exosPlan(plan), { v: versionPont(), dg: pontDg, s, p, fin }), "plan");
+  envoyerPont(messagePlan(plan, exosPlan(plan), { v: versionPont(), dg: pontDg, s, p, fin, t }), "plan");
   pontFait = null;
 }
 // La séance entière pour la liste de la montre : chaque exercice du jour, séries faites et prévues.
 function seancePont() {
   return exosAffiches(seanceDuJour()).map((nom) => { const { L } = lignesDe(nom); return [nom, L.filter((l) => l.fait).length, L.length]; });
 }
+// La prochaine cible de chaque exercice du jour (« 42,5 kg × 6 », "" s'il est fini), dans l'ordre de seancePont :
+// la liste de la montre la montre sous le nom, sans avoir à ouvrir l'exercice.
+function ciblesPont() { return exosAffiches(seanceDuJour()).map((nom) => cibleTxt(nom)); }
 // Les paires de superset des exercices du jour, pour le menu de la montre : [nom, active 0|1, partenaire].
 function pairesPont() {
   return exosAffiches(seanceDuJour()).filter((nom) => partenaireSuperset(nom))
