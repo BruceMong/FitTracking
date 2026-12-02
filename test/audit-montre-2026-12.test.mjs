@@ -585,3 +585,38 @@ test("Q. lot 1, 2, 4 (l'appui 3 perdu), corrections de la 4e, puis la base rend 
   // la réserve en attente (celle de la 4e) suit sa série, passée du rang 2 au rang 3
   assert.equal(b.json("minu?.effort?.i ?? 3"), 3);
 });
+
+// ── S. Lot d'un autre jour : un seul envoi, et une copie plus ancienne n'écrase pas la séance
+
+const envoisHier = (b) => b.appels.filter((x) => x.fonction === "carnet_ecrire" && x.corps.p_jour === HIER).map((x) => x.corps.p_doc.exos.map((e) => e.series.length));
+const appuisHier = (n) => Array.from({ length: n }, (_, k) => appuiHier({ id: `${HIER}|${DC}|${k}`, k, ts: TS_HIER / 1000 + k * 180 }));
+
+test("S. quatre appuis de la veille dans un lot (même milliseconde) : la séance écrite et envoyée a ses quatre séries, en un envoi", async () => {
+  const b = await carnet();
+  await recevoir(b, ...appuisHier(4).map((a, i) => gesteAppui(N + i, a)));
+  await b.attendre();
+  assert.equal(seanceHier(b).exos[0].series.length, 4);
+  assert.equal(b.stockage()[`carnet:seance:${HIER}`].sale, false);
+  assert.deepEqual(envoisHier(b), [[4]]);
+});
+
+test("S. lot [appui, annuler] de la veille : la séance envoyée et gardée est celle d'après l'annulation", async () => {
+  const b = await carnet();
+  const [a] = appuisHier(1);
+  await recevoir(b, gesteAppui(N, a), { ...geste(N + 1, "annuler", { id: a.id }), ts: TS_HIER + 20000 });
+  await b.attendre(); b.lancerMinuteurs(); await b.attendre();
+  assert.deepEqual(seanceHier(b).exos, []);
+  assert.deepEqual(envoisHier(b).at(-1), []);
+});
+
+test("S. une séance modifiée pendant son envoi, dans la même milliseconde, reste « à envoyer » et repart", async () => {
+  let rendre;
+  const b = await carnet(avecCle(), { reponses: { carnet_ecrire: () => new Promise((ok) => { rendre = () => ok("2026-11-09T16:00:00Z"); }) } });
+  b.evaluer(`validerSerie(${q(DC)}); arreterRepos(); synchroniser()`); await b.attendre();   // l'envoi est en vol
+  b.evaluer(`validerSerie(${q(DC)})`);                                                         // même instant (horloge figée)
+  const majs = b.appels.filter((x) => x.fonction === "carnet_ecrire").map((x) => x.corps.p_doc.maj);
+  assert.notEqual(b.json("doc.maj"), majs[0]);   // maj strictement croissant
+  rendre(); await b.attendre(); rendre(); await b.attendre();
+  assert.deepEqual(b.appels.filter((x) => x.fonction === "carnet_ecrire").map((x) => x.corps.p_doc.exos[0].series.length), [1, 2]);
+  assert.equal(b.stockage()[`carnet:seance:${JOUR}`].doc.exos[0].series.length, 2);
+});

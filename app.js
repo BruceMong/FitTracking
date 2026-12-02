@@ -566,9 +566,12 @@ function typeReel(d) {
   return faits.length && types.size === 1 && ["push", "pull", "legs"].includes(faits[0]) ? faits[0] : d.type;
 }
 
+// L'heure de modification d'une séance, strictement croissante : deux écritures dans la même milliseconde (un lot
+// de gestes de la montre) ne portent jamais le même maj, que le PC et envoyerEnMemoire comparent.
+function horodater(d) { d.maj = new Date(Math.max(Date.now(), (Date.parse(d.maj) || 0) + 1)).toISOString(); }
 function sauver() {
   doc.type = typeReel(doc);
-  doc.maj = new Date().toISOString();
+  horodater(doc);
   memoirePleine = !ecrire(`carnet:seance:${jour}`, { doc, sale: true });
   clearTimeout(envoi);
   envoi = setTimeout(synchroniser, 800);
@@ -606,8 +609,10 @@ async function synchroniser() {
     if (!x?.sale) continue;
     try {
       await api("carnet_ecrire", { p_jour: x.doc.jour, p_doc: x.doc });
-      const actuel = lire(k);   // une série ajoutée pendant l'envoi garde la séance « à envoyer »
-      if (actuel?.doc?.maj === x.doc.maj) ecrire(k, { doc: x.doc, sale: false });
+      // Une série ajoutée pendant l'envoi garde la séance « à envoyer ». Le document entier est comparé, pas son
+      // maj : à la même milliseconde (lot de la montre), la copie envoyée, plus ancienne, écrasait la séance.
+      const actuel = lire(k);
+      if (JSON.stringify(actuel?.doc) === JSON.stringify(x.doc)) ecrire(k, { doc: x.doc, sale: false });
       else change = true;   // modifiée pendant l'envoi : on renvoie tout de suite, pas dans 30 s
     } catch (e) {
       reste++;
@@ -2561,15 +2566,14 @@ function appliquerGeste(brut) {
   let fait = false;
   switch (m.g) {
     case "appui": {
-      const autres = new Map();
-      const v = appliquerAppui(m.a, autres, { duJourSur: true });
+      const v = appliquerAppui(m.a, pontDiffere?.autres ?? new Map(), { duJourSur: true });
       // Un autre jour pas sûr ici (lecture du serveur ratée) : pris quand même, la route de la base le rattrapera.
       if (v === "attente") console.warn(`appui de la montre du ${m.a.jour} en attente : la base le rattrapera`);
       // Charge à choisir : dit comme au téléphone, et l'état complet repart (la montre a déjà lancé son repos).
       if (v === "charge") { toast(`${m.a.nom} : choisis d'abord la charge (« pdc » pour le poids du corps)`); envoyerEtatPont(); }
       if (v !== "noter") break;
       if (m.a.jour === jour) { sauver(); pontFait = m.a.id; reposDepuisAppli(m.a, { ts: m.ts, effort: true }); }
-      else synchroniser();
+      else synchroniserApresLot();
       fait = true; break;
     }
     case "annuler": {
@@ -2630,6 +2634,9 @@ function appliquerGeste(brut) {
   return fait ? "applique" : "ignore";
 }
 
+// La séance d'un autre jour changée par un geste de la montre part à la base : une fois, à la fin du lot (un
+// synchroniser() par appui envoyait une copie par série, chacune pouvant écraser la suivante), tout de suite hors lot.
+function synchroniserApresLot() { if (pontDiffere) pontDiffere.sync = true; else synchroniser(); }
 // Le rang, au carnet, de la ligne que vise un geste « regler » ou « reserve » ({ nom, k } : k est le rang à la
 // montre). Une série FAITE par la montre se retrouve d'abord par la marque de son appui (« jour|nom|k »,
 // ligneDAppui) : après un appui perdu puis rendu par la base, ou une série retirée au téléphone, son rang ici n'est
@@ -2679,7 +2686,8 @@ async function recevoirUneFois() {
   try { messages = (await pont.prendreMessages())?.messages || []; }
   catch (e) { console.warn("messages de la montre non lus", e?.message); return; }
   if (!messages.length) return;
-  const dg = pontDg, du = pontDiffere = { plan: false, repos: false, etat: false, salut: false, fin: false };
+  // autres : les séances d'autres jours touchées par le lot (jour → séance), la même copie pour tous ses gestes.
+  const dg = pontDg, du = pontDiffere = { plan: false, repos: false, etat: false, salut: false, fin: false, sync: false, autres: new Map() };
   let agi = false;
   reposDuLot = null; enLot = true;
   try {
@@ -2718,6 +2726,7 @@ async function recevoirUneFois() {
       else if (du.salut) etatPontOuverture();
       else { if (pontDg !== dg || du.repos) envoyerReposPont(); if (du.plan) envoyerPlanPont(); }
       if (du.fin) programmerFinPont();
+      if (du.sync) synchroniser();
     } finally {
       // acquitter absent (APK plus ancienne) : rien d'acquitté, la garde de dg écarte les gestes rendus de nouveau.
       await pont.acquitter?.({ jusqua: messages.at(-1).seq }).catch((e) => console.warn("acquittement refusé", e?.message));
@@ -2873,7 +2882,7 @@ function appliquerAppui(a, autres = new Map(), { duJourSur = false } = {}) {
     e.ss = clefSuperset(a.nom, part); if (pExo) pExo.ss = e.ss;
   }
   if (!auJour) {
-    d.type = typeReel(d); d.maj = new Date().toISOString();
+    d.type = typeReel(d); horodater(d);
     // Mémoire pleine : la séance de ce jour-là n'existe qu'ici, le temps de l'intégration. La série est retirée et
     // l'appui attend (curseur arrêté, rien de journalisé « notée ») : il sera relu quand l'écriture tiendra.
     if (!ecrireOuDire(k, { doc: d, sale: true })) {
@@ -3153,17 +3162,18 @@ function dernierAppui(id, d = seanceDuJour()) {
 // envoyer »). Même règle qu'aujourd'hui : seulement le dernier appui de son exercice. Rien ne touche la séance du
 // jour, ni son repos. Rend true si une série a été retirée.
 function annulerAppuiAutreJour(id, j, quand) {
-  const d = seancePourAppui(j, new Map()), x = d ? ligneDAppui(id, d) : null;
+  const autres = pontDiffere?.autres ?? new Map(), d = seancePourAppui(j, autres), x = d ? ligneDAppui(id, d) : null;
   if (x && !dernierAppui(id, d)) return false;
   ecrireOuDire(ANNULES_DE + j, [...lire(ANNULES_DE + j, []), { id, ts: x ? x.l[x.i].mt ?? null : null, avant: quand }]);
   if (!x) return false;
   x.l.splice(x.i, 1);
   if (x.ech && !x.e.ech.length) delete x.e.ech;
   if (!x.e.series.length && !x.e.ech?.length && !x.e.note && !x.e.hp) d.exos = d.exos.filter((z) => z !== x.e);
-  d.type = typeReel(d); d.maj = new Date().toISOString();
+  d.type = typeReel(d); horodater(d);
   if (!ecrireOuDire(`carnet:seance:${j}`, { doc: d, sale: true })) return false;   // pas réécrite : rien d'annulé, et c'est dit
+  autres.set(j, d);
   journaliserMontre(`appli montre : ${x.e.nom} annulée (${j})`);
-  synchroniser();
+  synchroniserApresLot();
   return true;
 }
 // Un appui de l'appli montre annulé : la série (ou l'échauffement) qu'il a notée est retirée de la séance du
