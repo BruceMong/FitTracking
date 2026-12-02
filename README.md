@@ -113,7 +113,13 @@ service worker) pour noter ses séries au téléphone, à la salle, même sans r
   supersets) et le publie (`carnet_montre_publier`, republié à chaque changement, échauffement compris). L'appli le déroule
   seule, lance le repos, vibre à la fin, et envoie chaque appui (`carnet_montre_appui`, avec sa propre clé). Au réveil, le
   carnet intègre les appuis (`carnet_montre_appuis`, curseur `carnet:montre-appui`) : garde `m` = id de l'appui (jamais deux
-  fois), garde de rang (« déjà noté » si la série existe), heure de la série = heure de l'appui. Le repos du téléphone
+  fois), garde de rang (« déjà noté » si la série existe), heure de la série = heure de l'appui. Depuis le 2026-12-02
+  la garde `m` va avec l'heure de l'appui, gardée sur la ligne (`mt`) : un appui est un doublon s'il a le même id **et**
+  la même heure ; une série retirée au téléphone avant la dernière ne bloque plus le rang suivant de la montre (les
+  lignes d'avant, sans `mt`, gardent l'ancienne règle tant que le rang est occupé). **Charge inconnue** (première
+  fois, « ? » au carnet) : les étapes de l'exercice portent `inc: true` dans le plan publié (`c` reste 0), et un appui
+  arrivé à 0 kg sur une ligne encore « ? » est refusé comme « Série faite » au téléphone (dit par un toast, journalisé
+  « charge à choisir ») ; une charge donnée par la montre, ou « pdc » choisi, se note. Le repos du téléphone
   s'aligne sur celui de la montre, sans notification de fin. La saisie du jour est gardée par jour (`carnet:saisie:<jour>`),
   pour survivre au rechargement. Le chemin par notification ci-dessus reste valable.
 - **Retour (APK)** : le geste retour d'Android remonte d'un niveau à la fois : un sous-menu ouvert (feuille d'une
@@ -130,7 +136,19 @@ service worker) pour noter ses séries au téléphone, à la salle, même sans r
   message et au retour à l'écran, puis acquitte. Garde par numéro de geste (`carnet:montre-dg`) : jamais deux fois ; un
   geste s'applique **à l'heure du geste** (`ts`), pas à celle de la lecture. **Fin de repos** : le pont programme la
   notification native (`programmerFin`) seulement si la montre est absente (aucun message depuis 75 s) et la page cachée ;
-  montre présente, c'est elle qui vibre. **Coller la clé** : sans lien `#cle=` à scanner, l'accueil de l'APK a un champ
+  montre présente, c'est elle qui vibre. **Depuis le 2026-12-02** (audit du dialogue) : le plan compact porte
+  `q` (indices, dans `e`, des étapes à charge inconnue, seulement s'il y en a) et `t` (la prochaine cible de chaque
+  exercice de `s`, même ordre, "" s'il est fini : la liste de la montre) ; ni `e`, ni `x`, ni `s` ne changent de forme.
+  Un geste d'un jour passé (lot lu le lendemain) est écarté, sauf l'appui, rangé à son jour, et son annulation, gardée
+  au jour de l'appui (`carnet:montre-annules:<jour>`, 7 jours). Un geste ignoré (déjà noté, sans objet) fait repartir
+  l'état complet à la fin du lot, pour recaler la montre qui a agi seule. Pendant un lot, rien ne part : le repos, le
+  plan et la fin de repos partent une fois à la fin ; à l'ouverture de la montre (événement `connexion` puis
+  `bonjour`), un seul état complet (5 s). Un envoi en échec (statut autre que `SUCCESS` ou `REMPLACE`) n'est plus tenu
+  pour vu et repart une fois. Superset coupé et fin de séance venus de la montre sont datés du geste (un repos déjà
+  fini n'est pas lancé) ; en superset, la première série de la paire validée au poignet pose la question de la
+  réserve, et le repos d'un échauffement validé à la montre ramène à la série du même exercice. Au retour à l'écran,
+  la relève par la base (`carnet_montre_appuis`) passe derrière le lot Bluetooth (5 s au plus).
+  **Coller la clé** : sans lien `#cle=` à scanner, l'accueil de l'APK a un champ
   « Clé du carnet » (`collerCle`, 16 caractères au moins, le serveur juge). La route v1 (`carnet_montre_publier` au
   format verbeux, `carnet_montre_appuis`) reste : c'est elle qui sert hors APK et quand le pont est absent.
 - Tests : `TZ=Europe/Paris node --test test/*.test.mjs`
