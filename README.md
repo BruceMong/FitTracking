@@ -159,8 +159,8 @@ service worker) pour noter ses séries au téléphone, à la salle, même sans r
     d'une baisse dit la série qui décroche (« 12 faites à 0 en réserve puis 6 : 3×12 hors de portée »).
   - *Bilan* : à charge égale, seules comptent les séries à cette charge, les S meilleures, plafonnées au schéma ; un record
     n'est jamais « moins que » ; pas de cible pour un exercice sans charge.
-  - *Parcours* : sans série notée, l'appli s'ouvre sur la Liste ; l'échauffement de la dernière séance est prévu d'office
-    (`saisieNeuve`) ; un exercice sauté revient dès que celui en cours est fini (`exoGrand` : le premier du programme auquel il
+  - *Parcours* : sans série notée, l'appli s'ouvre sur la Liste, et passe à la vue Exercice à la première série ou au premier repos (`vueAuto`, montre comprise) ; l'échauffement de la dernière séance est prévu d'office
+    (`saisieNeuve`), sauf dans une paire de superset active ou s'il a été retiré aujourd'hui ; un exercice sauté revient dès que celui en cours est fini (`exoGrand` : le premier du programme auquel il
     reste des séries) ; repos fini, « Série N faite » se touche tout de suite (« Go » reste à côté) ; « Terminer » amène au bilan.
   - *Réserve* : la question nomme l'exercice quand ce n'est pas celui du titre ; en superset, la réserve de la première série
     de la paire est redemandée au repos (`effortAvant`).

@@ -126,7 +126,10 @@ let doc = lire(`carnet:seance:${jour}`)?.doc || null;
 // Rien de noté aujourd'hui, pas de repos en cours, aucune vue choisie : la Liste d'abord (conseil du jour,
 // récupération, type de séance), on y touche l'exercice par lequel commencer. Dès qu'une série est notée, la vue
 // Exercice s'ouvre d'elle-même.
-if (lire("carnet:vue")?.jour !== jour && !lire("carnet:minuteur") && !doc?.exos?.some((e) => e.series?.length || e.ech?.length)) vue = "liste";
+// vueAuto : cette Liste n'est pas un choix ; au premier repos ou à la première série notée (au téléphone comme à
+// la montre), dessiner() passe à la vue Exercice.
+let vueAuto = false;
+if (lire("carnet:vue")?.jour !== jour && !doc?.exos?.some((e) => e.series?.length || e.ech?.length)) { vue = "liste"; vueAuto = true; }
 let ouvert = null;                            // exercice dont la saisie est dépliée
 let saisie = lire(`carnet:saisie:${jour}`, {});  // nom → {edits: {ligne: {c, r}}, extra} : lignes prévues réglées à la main
 let typeTouche = null;                        // { t, quand } : dernier toucher sur un type de séance (le second confirme)
@@ -246,6 +249,8 @@ function basculerSuperset(nom, { signaler = true, ts = null } = {}) {
   const enchaine = minu?.mode === "superset" && [a, b].includes(minu.nom);
   const avance = enchaine ? (minu.ssFrom || minu.nom) : !minu && n(a) !== n(b) ? (n(a) > n(b) ? a : b) : null;
   couperSuperset(a, b, off);
+  // Paire activée : les échauffements seulement prévus de ses deux exercices partent (voir saisieNeuve).
+  if (!off) for (const x of [a, b]) { const st = saisie[x]; if (st?.ech) { st.ech = 0; st.echEdits = {}; } }
   if (off && avance && resteSeries(avance)) {
     const effort = minu?.effort;
     lancerRepos(avance, `${avance} · repos`, "", null, ts);
@@ -406,9 +411,13 @@ const serieTxt = (nom, c, r) => ({ reps: `${r} rép.`, duree: `${r} s` })[mesure
 // La saisie d'un exercice à sa première lecture du jour. Rien encore de fait : les échauffements de la dernière
 // séance (mêmes charges, mêmes répétitions) sont prévus d'office, comme si « + échauffement » avait été touché ;
 // chacun se retire par sa pastille (« Retirer cet échauffement prévu »).
+const sansEch = new Set();
 function saisieNeuve(nom, commence) {
   const st = { edits: {}, extra: 0, ech: 0, echEdits: {} };
-  if (commence || mesureDe(nom) !== "charge") return st;
+  // Ni pour une paire de superset active (l'échauffement du partenaire, avec son repos, casserait l'enchaînement),
+  // ni pour un exercice dont l'échauffement prévu a été retiré aujourd'hui (sansEch : un changement de type vide la
+  // saisie, il ne doit pas le faire revenir).
+  if (commence || mesureDe(nom) !== "charge" || ssActif(nom) || sansEch.has(nom)) return st;
   for (const s of toutesSeances()) {
     if (s.jour >= jour) continue;
     const e = s.exos?.find((x) => x.nom === nom && x.series?.length);
@@ -498,6 +507,20 @@ function oublierAppuiMontre(ligne) {
   ecrire(ANNULES, [...lire(ANNULES, []), { id: ligne.m, ts: ligne.mt ?? lire(NOTES, {})[ligne.m] ?? null }]);
 }
 
+// Un échauffement fait retiré (d = -1) : les réglages des échauffements prévus suivent leur rang.
+function decalerEch(nom, d) {
+  const st = saisie[nom];
+  if (st) st.echEdits = Object.fromEntries(Object.entries(st.echEdits || {}).map(([k, v]) => [Number(k) + d, v]).filter(([k]) => k >= 0));
+}
+// Une série retirée : les questions de réserve en cours (la série qui vient d'être faite, celle en attente d'une paire
+// de superset) suivent leur série ; celle de la série retirée tombe.
+function recalerEfforts(nom, i) {
+  for (const cle of ["effort", "effortAvant"]) {
+    const ef = minu?.[cle];
+    if (ef?.nom !== nom || ef.i < i) continue;
+    if (ef.i === i) delete minu[cle]; else ef.i--;
+  }
+}
 function retirerSerie(nom, i) {
   const s = seanceDuJour(), e = s.exos.find((z) => z.nom === nom);
   if (!e?.series?.[i]) return;
@@ -506,6 +529,7 @@ function retirerSerie(nom, i) {
   const ordre = s.exos.indexOf(e);
   if (!e.series.length && !e.ech?.length && !e.note && !e.hp) s.exos = s.exos.filter((z) => z !== e);
   decaler(nom, i, -1);
+  recalerEfforts(nom, i); if (minu) ecrire("carnet:minuteur", minu);
   annulation = { nom, i, serie, ordre };
   toast(`Série ${serieTxt(nom, serie.c, serie.r)} retirée`, true);
   choisie = null; sauver();
@@ -766,6 +790,7 @@ function dessiner(fond = false) {
     saisieVue = s; ssOnVu = o; exoGrandVu = g;
     programmerPublication();
   }
+  if (vueAuto && (minu || doc?.exos?.some((e) => e.series?.length || e.ech?.length))) { vueAuto = false; vue = "exercice"; }
   grandVu = vueExercice();
   if (grandVu) { ecranAllume(); if (!history.state?.exercice) history.pushState({ exercice: 1 }, ""); }
   else if (verrou && !minu && (onglet !== "seance" || doc?.fin)) verrou.release?.().catch?.(() => {});   // hors séance, l'écran peut s'éteindre
@@ -943,9 +968,11 @@ function bilan(s, duree) {
     const tAuj = Math.max(0, ...auj.map((x) => x[0] ?? 0)), bAuj = Math.max(0, ...auj.map((x) => e1rm(x[0], x[1])));
     const rec = !hp && connu && (tAuj > top + 1e-9 || bAuj > b1 + 0.05);
     if (rec) nRec++;
-    const sc = schemaDe(e.nom);
+    // Le plafond du schéma ne vaut qu'avec une charge : au poids du corps, en secondes ou en répétitions seules,
+    // dépasser la cible est le progrès lui-même (8, 8, 8, 8 après 6, 6, 6, 6 ; 45 s après 20 s).
+    const sc = schemaDe(e.nom), chargee = mesureDe(e.nom) === "charge" && auj.some((x) => x[0] > 0);
     // Un record n'est jamais « moins que la dernière fois » (schéma passé de 4 à 3 séries, par exemple).
-    const tdc = der ? Math.max(rec ? 0 : -1, tendance(auj, der.series, sc.series, sc.reps)) : null;
+    const tdc = der ? Math.max(rec ? 0 : -1, (chargee ? tendance(auj, der.series, sc.series, sc.reps) : tendance(auj, der.series))) : null;
     const fl = tdc == null ? `<span class="sous">première fois</span>` : tdc > 0 ? `<span class="vert">↑ mieux que le ${jj(der.jour)}</span>`
       : tdc < 0 ? `<span class="jaune">↓ moins que le ${jj(der.jour)}</span>` : `<span class="sous">= comme le ${jj(der.jour)}</span>`;
     // La cible de la prochaine fois : pour un exercice à charge seulement (un étirement n'a ni cran ni lest).
@@ -3198,14 +3225,16 @@ function annulerAppui(id) {
   if (pont) ecrire(ANNULES, [...lire(ANNULES, []), { id, ts: ligne.mt ?? lire(NOTES, {})[id] ?? null }]);
   let effort = false;
   const { st, n } = lignesDe(e.nom);
-  if (ech) { st.echEdits = {}; st.ech++; if (!e.ech.length) delete e.ech; }   // comme le × d'un échauffement
+  // L'échauffement annulé redevient prévu, à son rang, tel qu'il était ; ceux prévus après lui gardent leurs valeurs.
+  if (ech) { st.echEdits[e.ech.length] = { c: ligne.c, r: ligne.r }; st.ech++; if (!e.ech.length) delete e.ech; }
   else {
     if (e.series.length >= n) st.extra++;   // la série en plus qu'il avait faite est de nouveau à faire
     // Une série notée ensuite au téléphone : décalé comme retirerSerie. Sinon, la ligne prévue de son rang revient.
     if (i < e.series.length) decaler(e.nom, i, -1); else st.edits[i] = { c: ligne.c, r: ligne.r };
     // La réserve demandée suit sa série ; si c'est celle-ci, la question tombe.
     const ef = minu?.effort;
-    if (ef?.nom === e.nom && ef.i >= i) { effort = true; if (ef.i === i) delete minu.effort; else ef.i--; }
+    if (ef?.nom === e.nom && ef.i >= i) effort = true;
+    recalerEfforts(e.nom, i);
   }
   if (!e.series.length && !e.ech?.length && !e.note && !e.hp) s.exos = s.exos.filter((z) => z !== e);
   choisie = null;
@@ -3309,14 +3338,14 @@ function allerExercice(nom) {
   consulte = (minu?.mode === "repos" || minu?.mode === "fin") && nom !== minu.nom ? { nom, minu } : null;
   exoChoisi = minu ? null : nom;
   if (!minu && resteSeries(nom)) { ouvert = nom; oublierChoixSuivant(); }
-  vue = "exercice"; ecrire("carnet:vue", { vue, jour });
+  vueAuto = false; vue = "exercice"; ecrire("carnet:vue", { vue, jour });
 }
 // La ligne de repos des autres onglets (et de la Liste) : l'écran du repos, dans l'onglet Séance.
 function allerAuRepos() {
   if (onglet !== "seance") { onglet = "seance"; window.scrollTo(0, 0); }
   allerExercice(minu.nom);
 }
-function allerListe() { vue = "liste"; exoChoisi = null; ecrire("carnet:vue", { vue, jour }); }
+function allerListe() { vueAuto = false; vue = "liste"; exoChoisi = null; ecrire("carnet:vue", { vue, jour }); }
 // ☰ et « Voir la séance » : l'entrée d'historique de la vue Exercice est retirée (history.back), et c'est son popstate
 // qui mène à la Liste ; sans elle, directement.
 function quitterExercice() {
@@ -3685,13 +3714,18 @@ function clicFeuille(t, nom) {
     if (x && x.e === i) { delete x.e; sauver(); } else noterReserve(nom, f?.k, i);   // retoucher la même réserve l'efface
   } else if (t.hasAttribute("data-f-retirer-prevue")) {
     const st = lignesDe(nom).st;
-    if (f?.ech) { if (st.ech > 0) { st.ech--; st.echEdits = {}; } }
+    if (f?.ech) {
+      // Celui de la pastille touchée ; les autres gardent leur charge et leurs répétitions, recalés à leur rang.
+      const { W, e } = lignesDe(nom), n0 = e?.ech?.length || 0, reste = W.filter((w) => !w.fait && w.k !== f.k);
+      st.ech = reste.length; st.echEdits = Object.fromEntries(reste.map((w, j) => [n0 + j, { c: w.c, r: w.r }]));
+      if (!st.ech) sansEch.add(nom);
+    }
     else if (st.extra > 0) { st.extra--; delete st.edits[f?.k]; }
     sauver(); fermerFeuille();
   } else if (t.hasAttribute("data-f-retirer")) {
     if (f?.ech) {
       const e = s.exos.find((x) => x.nom === nom);
-      if (e?.ech?.[f.k]) { oublierAppuiMontre(e.ech.splice(f.k, 1)[0]); lignesDe(nom).st.echEdits = {}; if (!e.ech.length) delete e.ech; sauver(); }
+      if (e?.ech?.[f.k]) { oublierAppuiMontre(e.ech.splice(f.k, 1)[0]); decalerEch(nom, -1); if (!e.ech.length) delete e.ech; sauver(); }
     } else retirerSerie(nom, f?.k);
     fermerFeuille();
   } else if (t.hasAttribute("data-f-fin")) {

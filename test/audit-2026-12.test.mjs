@@ -250,3 +250,48 @@ test("posture sans schéma : le dosage de la fiche fait le schéma (2 × 15), et
   b.evaluer(`validerSerie(${q(ROT)}); passerRepos(); validerSerie(${q(ROT)})`);
   assert.doesNotMatch(b.json(`bilan(seanceDuJour(), "")`), /lest|prochaine fois/);
 });
+
+// Relecture indépendante de la séance jouée (2026-12-02).
+test("bilan : sans charge, dépasser la cible reste un progrès (pas de plafond au schéma)", async () => {
+  const hier = { doc: { jour: "2026-11-05", type: "push", note: "", exos: [{ nom: DC, series: [0, 0, 0, 0].map(() => ({ c: 0, r: 6 })) }] }, sale: false };
+  const b = await chargerCarnet({ stockage: { "carnet:cle": "cle-essai", "carnet:ctx": { ...ctxPush, historique: {} }, "carnet:seance:2026-11-05": hier,
+    ...enCours([0, 0, 0, 0].map(() => ({ c: 0, r: 8, t: "16:00:00" }))) } });
+  assert.match(b.json(`bilan(seanceDuJour(), "")`), /mieux que le 05\/11/);
+});
+
+test("échauffements d'office : retirer celui touché garde les valeurs des autres ; pas dans une paire de superset ; pas de retour après un changement de type", async () => {
+  const hier = { doc: { jour: "2026-11-05", type: "push", note: "", exos: [
+    { nom: DC, ech: [{ c: 20, r: 12 }, { c: 35, r: 3 }], series: [{ c: 42.5, r: 6 }] }, { nom: "Élévations latérales", ech: [{ c: 4, r: 10 }], series: [{ c: 8, r: 9 }] }] }, sale: false };
+  const b = await chargerCarnet({ stockage: avecCle({ ...vueExo, "carnet:seance:2026-11-05": hier }) });
+  const W = (n) => b.json(`lignesDe(${q(n)}).W.map((w) => [w.c, w.r])`);
+  assert.deepEqual(W(DC), [[20, 12], [35, 3]]);
+  b.evaluer(`feuilleOuverte = { quoi: "serie", nom: ${q(DC)}, k: 0, ech: true }; clicFeuille({ hasAttribute: (a) => a === "data-f-retirer-prevue", dataset: {} }, ${q(DC)})`);
+  assert.deepEqual(W(DC), [[35, 3]]);
+  b.evaluer(`feuilleOuverte = { quoi: "serie", nom: ${q(DC)}, k: 0, ech: true }; clicFeuille({ hasAttribute: (a) => a === "data-f-retirer-prevue", dataset: {} }, ${q(DC)})`);
+  b.evaluer(`changerType("pull"); changerType("push")`);
+  assert.deepEqual(W(DC), []);   // retiré aujourd'hui : il ne revient pas
+  assert.deepEqual(W("Élévations latérales"), [[4, 10]]);
+  b.evaluer(`basculerSuperset(${q(TRI)}, { signaler: false })`);
+  assert.deepEqual(W("Élévations latérales"), []);   // paire active : l'enchaînement d'abord
+});
+
+test("ouverte sur la Liste par défaut, la vue passe à l'exercice dès qu'une série est notée (par la montre aussi)", async () => {
+  const b = await chargerCarnet({ stockage: avecCle() });
+  b.evaluer("dessiner()");
+  assert.equal(b.json("vue"), "liste");
+  b.evaluer(`validerSerie(${q(DC)}); dessiner()`);
+  assert.equal(b.json("[vue, grandVu]").join(), "exercice,true");
+  // la Liste choisie ensuite reste la Liste
+  b.evaluer(`allerListe(); validerSerie(${q(DC)}); dessiner()`);
+  assert.equal(b.json("vue"), "liste");
+});
+
+test("une série retirée pendant le repos : la question de réserve suit sa série", async () => {
+  const b = await chargerCarnet({ stockage: avecCle(vueExo) });
+  b.evaluer(`dessiner(); validerSerie(${q(DC)}); passerRepos(); validerSerie(${q(DC)})`);
+  assert.equal(b.json("minu.effort.i"), 1);
+  b.evaluer(`retirerSerie(${q(DC)}, 0)`);
+  assert.equal(b.json("minu.effort.i"), 0);
+  b.evaluer(`retirerSerie(${q(DC)}, 0)`);
+  assert.equal(b.json("minu.effort"), undefined);
+});
