@@ -800,3 +800,52 @@ test("Y. quatre séries au poignet, deux retirées au téléphone, la montre ref
     { ...geste(N + 6, "regler", { nom: DC, k: 2, ech: false, champ: "r", v: 5 }), ts: a.ts * 1000 + 5000 });
   assert.deepEqual(series(b).map((s) => [s.m, s.c, s.r, s.e ?? null]), [[ID0, 42.5, 6, null], [ID3, 42.5, 6, null], [ID2, 40, 5, 1]]);
 });
+
+// ── Z. Réserve et correction d'une série faite, hors d'un repos
+
+const repondre = (n, a, s, e, v) => [{ ...geste(n, "reserve", { nom: a.nom, k: a.k, e }), ts: a.ts * 1000 + s * 1000 },
+  { ...geste(n + 1, "regler", { nom: a.nom, k: a.k, ech: false, champ: "c", v }), ts: a.ts * 1000 + (s + 2) * 1000 }];
+
+test("Z. superset, première série de la paire : réserve et correction du poignet vont à cette série pendant l'enchaînement, et encore après (minuteur arrêté, partenaire fait)", async () => {
+  const tri = { id: `${JOUR}|${TRI}|0`, nom: TRI, jour: JOUR, quand: "série 1/3 · superset", ech: false, k: 0, c: 20, r: 12, t: "16:59:30",
+    ts: MAINTENANT / 1000 - 30, repos: 0 };
+  const ele = { ...tri, id: `${JOUR}|${ELE}|0`, nom: ELE, c: 8, r: 9, ts: tri.ts + 20, repos: 120 };
+  // pendant l'enchaînement (minuteur « superset »)
+  const b = await carnet();
+  await recevoir(b, gesteAppui(N, tri), ...repondre(N + 1, tri, 3, 2, 22.5));
+  assert.equal(b.json("minu.mode"), "superset");
+  assert.deepEqual(series(b, TRI).map((s) => [s.c, s.e]), [[22.5, 2]]);
+  assert.deepEqual(b.json(`saisie[${q(TRI)}].edits`), {});
+  // sans aucun minuteur (« Passer » au téléphone), puis une fois le partenaire fait et son repos en cours
+  const c = await carnet();
+  await recevoir(c, gesteAppui(N, tri));
+  c.evaluer("arreterRepos(); dessiner()");
+  await recevoir(c, ...repondre(N + 1, tri, 3, 1, 25));
+  assert.deepEqual([c.json("minu"), series(c, TRI).map((s) => [s.c, s.e])], [null, [[25, 1]]]);
+  await recevoir(c, gesteAppui(N + 3, ele), ...repondre(N + 4, tri, 25, 3, 27.5));
+  assert.deepEqual([c.json("minu.effort.nom"), series(c, TRI).map((s) => [s.c, s.e]), series(c, ELE).map((s) => [s.c, s.e ?? null])],
+    [ELE, [[27.5, 3]], [[8, null]]]);
+});
+
+test("Z. dernière série de la séance (écran de fin) : réserve et correction s'appliquent, toutes les séries faites ou la séance terminée à la main", async () => {
+  const fait = (n, c, r) => Array.from({ length: n }, (_, i) => ({ c, r, t: `16:4${i}:00` }));
+  const presque = { [`carnet:seance:${JOUR}`]: { doc: { jour: JOUR, type: "push", note: "", maj: "2026-11-09T15:50:00.000Z",
+    exos: [{ nom: DC, series: fait(4, 42.5, 6) }, { nom: TRI, series: fait(3, 20, 12) }, { nom: ELE, series: fait(2, 8, 9) }] }, sale: false } };
+  const der = { id: `${JOUR}|${ELE}|2`, nom: ELE, jour: JOUR, quand: "série 3/3", ech: false, k: 2, c: 8, r: 9, t: "16:59:30", ts: MAINTENANT / 1000 - 30, repos: 0 };
+  // la séance finie d'elle-même : plus aucune série à faire, aucun minuteur
+  const b = await carnet(avecCtxSansSs({ "carnet:cle": "cle-essai", ...presque }));
+  await recevoir(b, gesteAppui(N, der));
+  assert.deepEqual([b.json("exoGrand()"), b.json("minu")], [null, null]);
+  await recevoir(b, ...repondre(N + 1, der, 5, 0, 9));
+  assert.deepEqual(series(b, ELE).at(-1), { c: 9, r: 9, t: "16:59:30", m: der.id, mt: der.ts, e: 0 });
+  assert.deepEqual(b.stockage()[`carnet:seance:${JOUR}`].doc.exos[2].series[2].e, 0);
+  // « Fin de séance » au poignet après une série qui n'était pas la dernière : la séance est terminée, les gestes passent
+  const c = await carnet(avecCtxSansSs({ "carnet:cle": "cle-essai" }));
+  const a = appuiA(0, 100);
+  await recevoir(c, gesteAppui(N, a), { ...geste(N + 1, "fin"), ts: a.ts * 1000 + 2000 }, ...repondre(N + 2, a, 5, 4, 40));
+  assert.equal(c.json("!!doc.fin"), true);
+  assert.deepEqual(series(c).map((s) => [s.c, s.e]), [[40, 4]]);
+  assert.deepEqual(c.json(`saisie[${q(DC)}]?.edits ?? {}`), {});
+  assert.equal(deplier(dernier(c, "plan")).length, 0);
+  assert.equal(dernier(c, "plan").fin, 1);
+});
