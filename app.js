@@ -91,6 +91,9 @@ const montre = false;   // carte « Valider depuis la montre » retirée le 2026
 const pont = window.Capacitor?.Plugins?.Montre || null;
 let pontPresente, pontDg = lire("carnet:montre-dg", 0), pontV = lire("carnet:montre-v", 0), pontFait = null;
 let pontReposVu = null, pontPlanVu = null;   // derniers repos (hors v) et plan (clePlan) envoyés
+// Pendant un lot de gestes de la montre (recevoirUneFois), rien ne part : pontDiffere note ce qui est dû (plan,
+// repos, état complet, « bonjour », fin de repos à programmer), envoyé une fois à la fin du lot.
+let pontEtatA = 0, pontDiffere = null;
 // L'exercice choisi à la montre pour venir ensuite (machine prise), même pendant un repos : { nom, n }, n = ses séries
 // faites (échauffement compris) au moment du choix. Il cède dès qu'une série de cet exercice est notée.
 // Lu au premier usage (jour n'est pas encore défini ici).
@@ -2133,6 +2136,7 @@ function prevenirSW() {
 // rejet de même : rien ne sera notifié.
 function programmerFinPont() {
   if (!pont) return;
+  if (pontDiffere) { pontDiffere.fin = true; return; }
   if (typeof pont.programmerFin !== "function") { pontFinOk = false; return; }
   const fin = minu?.mode === "repos" && minu.restant == null && minu.fin > Date.now() ? minu.fin : null;
   pont.programmerFin({ fin, titre: "Repos terminé", texte: [minu?.quoi, minu?.cible].filter(Boolean).join(" · ") })
@@ -2260,6 +2264,7 @@ function envoyerPont(message, cleEnvoi, essai = false) {
 }
 function envoyerReposPont(force = false, essai = false) {
   if (!pont || !pontPresente) return;
+  if (pontDiffere) { pontDiffere.repos = true; return; }
   // La réserve déjà notée de la série demandée (doc, pas seanceDuJour() : aucun effet de bord ici).
   const ef = minu?.mode === "repos" ? minu.effort : null;
   const e = ef ? doc?.exos?.find((x) => x.nom === ef.nom)?.series?.[ef.i]?.e : null;
@@ -2280,6 +2285,7 @@ function exosPlan(plan) {
 }
 function envoyerPlanPont(force = false, essai = false) {
   if (!pont || !pontPresente) return;
+  if (pontDiffere) { pontDiffere.plan = true; return; }
   const plan = planMontre(), s = seancePont(), p = pairesPont(), t = ciblesPont(), fin = !!doc?.fin;
   const k = clePlan(plan) + JSON.stringify([s, p, fin, t]);
   if (!force && k === pontPlanVu) return;
@@ -2299,8 +2305,20 @@ function pairesPont() {
   return exosAffiches(seanceDuJour()).filter((nom) => partenaireSuperset(nom))
     .map((nom) => [nom, ssActif(nom) ? 1 : 0, partenaireSuperset(nom)]);
 }
-// L'état complet : le plan d'abord (la montre y cale ses étapes), puis le repos.
-function envoyerEtatPont() { envoyerPlanPont(true); envoyerReposPont(true); }
+// L'état complet : le plan d'abord (la montre y cale ses étapes), puis le repos. pontEtatA : l'heure du dernier parti.
+function envoyerEtatPont() {
+  if (pontDiffere) { pontDiffere.etat = true; return; }
+  envoyerPlanPont(true); envoyerReposPont(true);
+  if (pont && pontPresente) pontEtatA = Date.now();
+}
+// L'appli montre qui s'ouvre s'annonce deux fois : son « bonjour » rend la montre présente (événement `connexion`
+// du pont) et arrive aussi comme message ; au retour à l'écran, le lot qui le porte est suivi de l'état complet du
+// retour. Un seul état complet (≈ 1 Ko à 450 o/s) : dans les 5 s qui suivent le dernier, seulement ce qui a changé
+// depuis, ou dont l'envoi a échoué (envoyerPont). Une montre partie entre-temps (connexion à faux) remet tout à zéro.
+function etatPontOuverture() {
+  if (pontDiffere) { pontDiffere.salut = true; return; }
+  if (Date.now() - pontEtatA < 5000) { envoyerReposPont(); envoyerPlanPont(); } else envoyerEtatPont();
+}
 
 // Les appuis de la montre notés aujourd'hui (id → ts de l'appui, en s) et ceux qu'elle a annulés ([{ id, ts }]),
 // gardés au jour de l'appui. `avant` (annulation d'un appui d'un autre jour, heure du geste en ms) : l'appui de cet
@@ -2401,9 +2419,11 @@ function appliquerGeste(brut) {
 // soit collée (collerCle relance la réception). Une réception à la fois : un appel pendant une réception la relance une
 // fois à la fin. La lecture du serveur en cours (charger) est attendue au plus 3 s : un appui s'ajoute à la
 // séance accordée au serveur, mais sans réseau la salle n'attend pas. `bonjour` (appli montre ouverte) : l'état
-// complet repart, même inchangé (envoyé appli fermée, il a pu se perdre). Un geste qui lève est écarté (il
-// compte comme pris : rejoué, il lèverait encore et bloquerait la file). dg changé : le repos repart, la montre
-// apprend que son geste est pris, même ignoré. Un repos lancé par un appui du lot est créé même si son heure de
+// complet repart, même inchangé (envoyé appli fermée, il a pu se perdre ; une fois, etatPontOuverture). Un geste
+// qui lève est écarté (il compte comme pris : rejoué, il lèverait encore et bloquerait la file). dg changé : le
+// repos repart, la montre apprend que son geste est pris, même ignoré. Pendant le lot rien ne part vers la montre
+// ni vers le pont (pontDiffere) : dix gestes recalculaient et renvoyaient le plan, et reprogrammaient la fin de
+// repos, jusqu'à dix fois ; tout part une fois à la fin. Un repos lancé par un appui du lot est créé même si son heure de
 // fin est passée (les +15 / pause qui le suivent dans le lot le prolongent) : « déjà fini, pas de repos » ne se
 // décide qu'après le lot (reposDuLot). Appelée par l'événement `messages`, au démarrage et au retour à l'écran.
 let reception = null, rerecevoir = false, reposDuLot = null, enLot = false;
@@ -2428,32 +2448,42 @@ async function recevoirUneFois() {
   try { messages = (await pont.prendreMessages())?.messages || []; }
   catch (e) { console.warn("messages de la montre non lus", e?.message); return; }
   if (!messages.length) return;
-  const dg = pontDg;
+  const dg = pontDg, du = pontDiffere = { plan: false, repos: false, etat: false, salut: false, fin: false };
   let agi = false;
   reposDuLot = null; enLot = true;
   try {
-    for (const { message } of messages) {
-      try {
-        if (message?.type === "bonjour") envoyerEtatPont();
-        else if (message?.type === "geste" && appliquerGeste(message) === "applique") agi = true;
-      } catch (e) {
-        agi = true;   // il a pu agir à moitié : on redessine, et une série déjà notée ne reste pas qu'en mémoire
-        console.warn("geste de la montre écarté", e?.message);
-        try { if (doc) sauver(); } catch (e2) { console.warn("séance non sauvée", e2?.message); }
+    try {
+      for (const { message } of messages) {
+        try {
+          if (message?.type === "bonjour") etatPontOuverture();
+          else if (message?.type === "geste" && appliquerGeste(message) === "applique") agi = true;
+        } catch (e) {
+          agi = true;   // il a pu agir à moitié : on redessine, et une série déjà notée ne reste pas qu'en mémoire
+          console.warn("geste de la montre écarté", e?.message);
+          try { if (doc) sauver(); } catch (e2) { console.warn("séance non sauvée", e2?.message); }
+        }
       }
-    }
-  } finally { enLot = false; }
-  // Le repos d'un appui du lot, fini une fois tout le lot appliqué (et pas en pause) : pas de repos, comme par la
-  // base (appui tardif) ; l'exercice ouvert est celui que proposerait la fin de ce repos.
-  if (reposDuLot && minu === reposDuLot && minu.restant == null && minu.fin <= Date.now()) { ouvert = exoGrand(); arreterRepos(); }
-  reposDuLot = null;
-  try {
-    // Le repos avant dessiner : le plan qui part ensuite remet `fait` à null (fait vaut « depuis le dernier plan »).
-    if (pontDg !== dg) envoyerReposPont();
-    if (agi) dessiner();
+    } finally { enLot = false; }
+    // Le repos d'un appui du lot, fini une fois tout le lot appliqué (et pas en pause) : pas de repos, comme par la
+    // base (appui tardif) ; l'exercice ouvert est celui que proposerait la fin de ce repos.
+    if (reposDuLot && minu === reposDuLot && minu.restant == null && minu.fin <= Date.now()) { ouvert = exoGrand(); arreterRepos(); }
+    reposDuLot = null;
+    if (agi) dessiner();   // envois encore différés : le plan est dû (du.plan), pas calculé ici
   } finally {
-    // acquitter absent (APK plus ancienne) : rien d'acquitté, la garde de dg écarte les gestes rendus de nouveau.
-    await pont.acquitter?.({ jusqua: messages.at(-1).seq }).catch((e) => console.warn("acquittement refusé", e?.message));
+    pontDiffere = null;
+    try {
+      // Tout ce que le lot doit à la montre, une fois. L'état complet s'il a été demandé (geste « exo » pendant un
+      // repos, annulation, « bonjour » hors des 5 s d'etatPontOuverture). Sinon le repos avant le plan : le plan
+      // remet `fait` à null (fait vaut « depuis le dernier plan ») ; dg changé, le repos repart, la montre apprend
+      // que son geste est pris.
+      if (du.etat) envoyerEtatPont();
+      else if (du.salut) etatPontOuverture();
+      else { if (pontDg !== dg || du.repos) envoyerReposPont(); if (du.plan) envoyerPlanPont(); }
+      if (du.fin) programmerFinPont();
+    } finally {
+      // acquitter absent (APK plus ancienne) : rien d'acquitté, la garde de dg écarte les gestes rendus de nouveau.
+      await pont.acquitter?.({ jusqua: messages.at(-1).seq }).catch((e) => console.warn("acquittement refusé", e?.message));
+    }
   }
 }
 
@@ -3577,7 +3607,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) {
   pontVisibleA = Date.now();
   charger(); relireMontre(); if (minu) { garder(); ecranAllume(); } else programmerFinPont();
   if (pont) { pont.etat().then(lireNotifsPont).catch((e) => console.warn("état du pont non lu", e?.message));
-    recevoirPont().then(envoyerEtatPont); } } });
+    recevoirPont().then(etatPontOuverture); } } });
 if (minu) garder(); else programmerFinPont();
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("sw.js");
@@ -3596,12 +3626,12 @@ if ("serviceWorker" in navigator) {
 // prendre ~8 s : rien ne l'attend, et la présence apprise entre-temps par l'événement, plus récente, l'emporte.
 if (pont) {
   pont.addListener("messages", () => recevoirPont());
-  pont.addListener("connexion", ({ presente }) => { pontPresente = !!presente; if (pontPresente) envoyerEtatPont(); });
+  pont.addListener("connexion", ({ presente }) => { pontPresente = !!presente; if (pontPresente) etatPontOuverture(); else pontEtatA = 0; });
   pont.etat().then((x) => {
     lireNotifsPont(x);
     if (pontPresente !== undefined) return;
     pontPresente = !!x?.presente;
-    if (pontPresente) envoyerEtatPont();
+    if (pontPresente) etatPontOuverture();
   }).catch(() => {});
 }
 // Le numéro de version, en bas de page : pour vérifier que le téléphone a bien la dernière.

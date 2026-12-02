@@ -339,3 +339,42 @@ test("E. envoi du repos en échec : renvoyé une fois ; « remplacé par un plus
   assert.notEqual(b.json("pontPlanVu"), null);
   assert.notEqual(b.json("pontReposVu"), null);
 });
+
+// ── J. Le coût d'un lot de gestes, et l'état complet à l'ouverture de la montre
+
+test("J. un lot de gestes : le plan n'est calculé et envoyé qu'une fois, le repos aussi, la fin programmée une fois, à la fin du lot", async () => {
+  const b = await carnet();
+  b.evaluer(`{ const vrai = planMontre; globalThis.nPlans = 0; planMontre = () => { nPlans++; return vrai(); }; }`);
+  const t = MAINTENANT - 20000;
+  const g = (n, nom, s, plus) => ({ ...geste(n, nom, plus), ts: t + s * 1000 });
+  await recevoir(b, gesteAppui(N, appuiA(0, 100)), g(N + 1, "plus15", 1), g(N + 2, "pause", 2), g(N + 3, "reprendre", 4),
+    g(N + 4, "regler", 5, { nom: DC, k: 1, ech: false, champ: "c", v: 45 }), g(N + 5, "passer", 6), g(N + 6, "plus1", 7, { nom: TRI }));
+  assert.deepEqual(cles(b), ["repos", "plan"]);
+  assert.equal(b.json("nPlans"), 1);
+  assert.equal(b.pont.fins.length, 1);
+  // ce qui part est l'état d'après le lot : repos passé, dg du dernier geste, la série faite, la charge réglée
+  assert.deepEqual([dernier(b, "repos").r, dernier(b, "repos").dg, dernier(b, "repos").fait], [null, N + 6, ID0]);
+  assert.deepEqual(deplier(dernier(b, "plan"))[0].id, ID1);
+  assert.equal(deplier(dernier(b, "plan"))[0].c, 45);
+  assert.equal(b.pont.fins[0].fin, null);
+});
+
+test("J. ouverture de l'appli montre (événement connexion, puis son bonjour) : un seul état complet ; il repart après un départ, ou plus tard", async () => {
+  const b = await carnet();
+  b.pont.connexion(false); b.pont.vider();
+  b.pont.connexion(true);
+  await recevoir(b, { type: "bonjour" });
+  assert.deepEqual(cles(b), ["plan", "repos"]);
+  // elle part et revient aussitôt : son bonjour refait partir l'état (elle a pu tout oublier)
+  b.pont.connexion(false); b.pont.connexion(true); await recevoir(b, { type: "bonjour" });
+  assert.deepEqual(cles(b), ["plan", "repos", "plan", "repos"]);
+  // un bonjour redit plus tard (liaison retrouvée) : l'état repart, même inchangé
+  b.pont.vider(); b.evaluer("pontEtatA -= 6000");
+  await recevoir(b, { type: "bonjour" });
+  assert.deepEqual(cles(b), ["plan", "repos"]);
+  // retour à l'écran avec un bonjour dans la file : une seule fois aussi
+  b.pont.vider(); b.evaluer("pontEtatA -= 6000");
+  b.visibilite(false); b.pont.recevoir({ type: "bonjour" }); b.visibilite(true);
+  await b.attendre(); await b.attendre();
+  assert.deepEqual(cles(b), ["plan", "repos"]);
+});

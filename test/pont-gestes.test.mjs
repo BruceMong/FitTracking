@@ -223,6 +223,7 @@ test("bonjour : plan puis repos, forcés", async () => {
   const b = await carnet();
   b.evaluer("dessiner(); garder()");
   assert.equal(b.pont.envoyes.length, 0);   // rien de changé depuis le dernier envoi…
+  b.evaluer("pontEtatA -= 6000");           // … parti il y a plus de 5 s (dans les 5 s, ce bonjour est celui de l'ouverture)
   await recevoir(b, { type: "bonjour" });
   // … mais la montre qui s'ouvre a pu perdre ce qui est parti pendant qu'elle était fermée (SUCCESS sans lecture)
   assert.deepEqual(b.pont.envoyes.map((x) => x.cle), ["plan", "repos"]);
