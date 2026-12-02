@@ -112,3 +112,56 @@ test("K. le plan Bluetooth porte la prochaine cible de chaque exercice (t, paral
   m = dernier(b, "plan");
   assert.deepEqual([m.s[0], m.t[0], m.t.length], [[DC, 4, 4], "", 3]);
 });
+
+// ── A. Charge inconnue (première fois)
+
+const ctxPremiere = { ...ctxPush, historique: { [TRI]: ctxPush.historique[TRI], [ELE]: ctxPush.historique[ELE] } };   // DC jamais fait
+const premiereFois = (plus = {}) => ({ "carnet:ctx": ctxPremiere, "carnet:cle": "cle-essai", ...plus });
+
+test("A. messagePlan : q, les indices des étapes à charge inconnue, seulement s'il y en a", () => {
+  const et = (k, plus = {}) => ({ nom: DC, k, c: 0, r: 6, repos: 150, ech: false, u: null, pas: 2.5, ...plus });
+  const exos = { [DC]: { n: 4, ss: false, mode: "charge" } };
+  const m = messagePlan({ jour: JOUR, etapes: [et(0, { inc: true }), et(1, { inc: true }), et(2, { c: 40 })] }, exos, { v: 1, dg: 0 });
+  assert.deepEqual(m.q, [0, 1]);
+  assert.deepEqual(m.e[0], [0, 0, 0, 6, 150, 0]);   // la forme de e ne change pas
+  assert.equal("q" in messagePlan({ jour: JOUR, etapes: [et(0, { c: 40 })] }, exos, { v: 1, dg: 0 }), false);
+});
+
+test("A. première fois : les étapes de l'exercice portent inc (plan de la base) et q (plan compact), jusqu'à ce que la charge soit choisie", async () => {
+  const b = await carnet(premiereFois());
+  const e = b.json("planMontre().etapes");
+  assert.deepEqual(e.filter((x) => x.nom === DC).map((x) => [x.c, x.inc]), [[0, true], [0, true], [0, true], [0, true]]);
+  assert.ok(e.filter((x) => x.nom !== DC).every((x) => !("inc" in x)));
+  b.evaluer("envoyerPlanPont(true)");
+  assert.deepEqual(dernier(b, "plan").q, [0, 1, 2, 3]);
+  // la charge choisie (ici au poids du corps) : plus rien d'inconnu
+  await recevoir(b, geste(N, "regler", { nom: DC, k: 0, ech: false, champ: "c", v: 0 }));
+  assert.equal("q" in dernier(b, "plan"), false);
+  assert.ok(b.json("planMontre().etapes").every((x) => !("inc" in x)));
+});
+
+test("A. appui à 0 kg sur une charge encore inconnue : refusé comme « Série faite » au téléphone, l'état repart ; charge choisie, il est noté", async () => {
+  const b = await carnet(premiereFois());
+  espionToasts(b);
+  await recevoir(b, gesteAppui(N, appuiA(0, 0, { c: 0 })));
+  assert.deepEqual(series(b), []);
+  assert.equal(b.json("minu"), null);
+  assert.match(b.json("toasts").at(-1), /choisis d'abord la charge/);
+  assert.deepEqual(b.pont.envoyes.map((x) => x.cle), ["plan", "repos"]);
+  assert.deepEqual(dernier(b, "plan").q, [0, 1, 2, 3]);
+  // une charge donnée par la montre (elle l'a réglée de son côté), ou choisie au carnet : noté
+  await recevoir(b, gesteAppui(N + 1, appuiA(0, 10, { c: 30 })));
+  assert.deepEqual(series(b).map((s) => s.c), [30]);
+  const c = await carnet(premiereFois());
+  await recevoir(c, geste(N, "regler", { nom: DC, k: 0, ech: false, champ: "c", v: 0 }), gesteAppui(N + 1, appuiA(0, 10, { c: 0 })));
+  assert.deepEqual(series(c).map((s) => s.c), [0]);
+});
+
+test("A. par la base aussi : l'appui à 0 kg sur une charge inconnue n'est pas noté, le curseur avance et c'est dit", async () => {
+  const b = await chargerCarnet({ stockage: premiereFois(),
+    reponses: { carnet_montre_appuis: () => [{ id: 7, appui: appui(0, { c: 0 }) }] } });
+  await b.attendre();
+  assert.deepEqual(series(b), []);
+  assert.equal(b.stockage()["carnet:montre-appui"], 7);
+  assert.match(b.journalMontre().at(-1).quoi, /charge à choisir/);
+});

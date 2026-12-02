@@ -1604,11 +1604,16 @@ function suiteApres(nom, { e, L, k0, n }) {
   return { quoi: "repos", duree: reposDe(nom) };   // partenaire fini : l'exercice se finit seul, à son repos
 }
 
+// La série k de l'exercice se note avec une charge, et celle-ci n'est pas encore choisie (« ? », première fois).
+// La garde de « Série faite », et celle d'un appui de la montre arrivé à 0 kg (appliquerAppui).
+function chargeInconnue(nom, k) {
+  const { mode, L } = lignesDe(nom);
+  return mode === "charge" && L.find((x) => x.k === k)?.c === null;
+}
 // La prochaine série de l'exercice, faite : depuis la carte, la vue Exercice ou la montre.
 function validerSerie(nom) {
   // Première fois, charge pas encore choisie (« ? ») : rien n'est noté, la charge d'abord (vide = poids du corps).
-  const avant = lignesDe(nom);
-  if (avant.mode === "charge" && avant.L.find((x) => x.k === avant.k0)?.c === null) {
+  if (chargeInconnue(nom, lignesDe(nom).k0)) {
     toast("Choisis d'abord la charge (« pdc » pour le poids du corps)");
     return;
   }
@@ -2177,19 +2182,25 @@ async function relireMontre() {
 // l'état (noterSerie + suiteApres, les mêmes décisions que validerSerie), puis l'état est remis tel quel :
 // ni enregistrement, ni repos, ni vibration, ni message.
 // { jour, v, etapes: [{ id, nom, quoi, txt, repos, ech, k, c, r, u }] } ; v = doc.maj de la séance (ou null).
+// Charge inconnue (première fois, « ? » au carnet) : les séries de l'exercice portent `inc: true`, c restant 0 ;
+// sans cela la montre affichait « pdc » et un appui notait 0 kg, ce que « Série faite » refuse au téléphone
+// (chargeInconnue). Toutes ses séries, pas la première seule : la copie les « fait » à 0 kg l'une après l'autre.
 function planMontre() {
   const garde = { doc, saisie, minu, ouvert, choisie }, copie = (x) => JSON.parse(JSON.stringify(x ?? null));
   try {
     // La copie d'abord : seanceDuJour() crée la séance ou change son type (« repos ») en place.
     doc = copie(doc); seanceDuJour(); saisie = copie(saisie) || {}; minu = copie(minu); choisie = null;
-    const etapes = [];
+    const etapes = [], inconnues = new Set();
     for (let nom = exoGrand(), i = 0; nom && i < 100; nom = exoGrand(), i++) {
       const { l, ech, mode, pas } = aFaire(nom);
+      if (!ech && chargeInconnue(nom, l.k)) inconnues.add(nom);
+      const inc = !ech && inconnues.has(nom);
       const etape = { id: idSerie(nom), nom, quoi: quandSerie(nom) + (!ech && ssActif(nom) ? " · superset" : ""),
-                      txt: cibleTxt(nom), repos: 0, ech,
+                      txt: inc ? `${chargeTxt(null)} × ${l.r}` : cibleTxt(nom), repos: 0, ech,
                       k: ech ? (doc.exos.find((x) => x.nom === nom)?.ech?.length || 0) : l.k,
                       c: mode === "charge" ? l.c ?? 0 : 0, r: l.r, u: mode === "duree" ? "s" : null,
                       pas: mode === "charge" ? pas : 0 };
+      if (inc) etape.inc = true;
       // Après chaque geste, le type que sauver() recalculerait : une séance « autre » devient push dès sa
       // première série d'un exercice push, et exosAffiches (donc la suite) en dépend.
       if (ech) { noterEchauffement(nom); doc.type = typeReel(doc); etape.repos = 60; minu = { nom, mode: "repos", ech: true }; }
@@ -2271,7 +2282,7 @@ const appuiAnnule = (a) => lire(ANNULES, []).some((x) => x.id === a.id && x.ts =
 // l'heure du geste (ts). "invalide" : illisible (dg n'en sait rien) ; "doublon" : n déjà pris (le pont le rend
 // encore après un rechargement d'avant l'acquittement) ; "ignore" : sans objet (périmé, nom inconnu, ligne déjà
 // faite…) ; "applique". dg est gardé avant d'agir : un geste qui lève ne sera pas rejoué. Pas de toast, sauf
-// pour une annulation.
+// pour une annulation et pour un appui refusé faute de charge choisie.
 function appliquerGeste(brut) {
   const m = lireGeste(brut);
   if (!m) return "invalide";
@@ -2285,6 +2296,8 @@ function appliquerGeste(brut) {
       const v = appliquerAppui(m.a, autres, { duJourSur: true });
       // Un autre jour pas sûr ici (lecture du serveur ratée) : pris quand même, la route de la base le rattrapera.
       if (v === "attente") console.warn(`appui de la montre du ${m.a.jour} en attente : la base le rattrapera`);
+      // Charge à choisir : dit comme au téléphone, et l'état complet repart (la montre a déjà lancé son repos).
+      if (v === "charge") { toast(`${m.a.nom} : choisis d'abord la charge (« pdc » pour le poids du corps)`); envoyerEtatPont(); }
       if (v !== "noter") break;
       if (m.a.jour === jour) { sauver(); pontFait = m.a.id; reposDepuisAppli(m.a, { ts: m.ts, effort: true }); }
       else synchroniser();
@@ -2447,7 +2460,7 @@ function integrerAppuis() {
       if (!xs.length) return;
       await apresLecture();   // une lecture partie avant ou pendant la relève : on l'attend
       const autres = new Map();   // jour → séance d'un autre jour qui a reçu une série
-      let notees = 0, deja = 0, illisibles = 0, duJour = null, arret = false;
+      let notees = 0, deja = 0, illisibles = 0, sansCharge = 0, duJour = null, arret = false;
       // Une panne au milieu (appliquerAppui qui lève) ne perd rien : ce qui a été appliqué est sauvé (et
       // envoyé), et le curseur, écrit après chaque appui appliqué, s'arrête au dernier.
       try {
@@ -2458,16 +2471,19 @@ function integrerAppuis() {
           if (v === "noter") { notees++; if (x.appui.jour === jour) duJour = x.appui; }
           if (v === "deja-note") deja++;
           if (v === "invalide") illisibles++;
+          if (v === "charge") sansCharge++;
         }
       } finally {
         if (duJour) sauver();
         if (autres.size) synchroniser();
       }
       if (duJour) reposDepuisAppli(duJour);
-      if (notees || deja || illisibles) toast(`Montre : ${notees ? `${notees} ${notees > 1 ? "séries notées" : "série notée"}` : "aucune série notée"}`
+      if (notees || deja || illisibles || sansCharge) toast(`Montre : ${notees ? `${notees} ${notees > 1 ? "séries notées" : "série notée"}` : "aucune série notée"}`
         + (deja ? ` · ${deja} déjà ${deja > 1 ? "notées" : "notée"} au téléphone` : "")
-        + (illisibles ? ` · ${illisibles} ${illisibles > 1 ? "appuis illisibles" : "appui illisible"}` : ""));
+        + (illisibles ? ` · ${illisibles} ${illisibles > 1 ? "appuis illisibles" : "appui illisible"}` : "")
+        + (sansCharge ? ` · ${sansCharge} sans charge choisie : choisis-la d'abord (« pdc » pour le poids du corps)` : ""));
       dessiner();
+      if (sansCharge) envoyerEtatPont();   // la montre, qui a compté la série, est recalée (pont présent)
     } catch (e) {
       console.warn("appuis montre non lus", e.message);
     } finally { integration = null; }
@@ -2498,6 +2514,7 @@ function seancePourAppui(j, autres, duJourSur = false) {
 // été noté), ou "attente" si cette séance n'est pas sûre (rien n'est fait, ni journalisé : il sera relu). La
 // séance d'un autre jour est gardée dans `autres` le temps de l'intégration et écrite « à envoyer ». Pas de
 // repos pour elle. "annule" : l'appui a été annulé par la montre (même id et même ts), il ne revient pas.
+// "charge" : appui à 0 kg sur une charge pas encore choisie, pas noté (à l'appelant de le dire et de recaler la montre).
 function appliquerAppui(a, autres = new Map(), { duJourSur = false } = {}) {
   const quoi = `${a?.nom}, ${a?.quand}`;
   // Illisible : sans id, nom ou rang ; ou un jour, une charge, des répétitions qui ne se notent pas.
@@ -2512,6 +2529,12 @@ function appliquerAppui(a, autres = new Map(), { duJourSur = false } = {}) {
   if (v === "doublon") journaliserMontre(`appli montre : déjà intégré : ${quoi}`);
   if (v === "deja-note") journaliserMontre(`appli montre : déjà noté : ${quoi}`);
   if (v !== "noter") return v;
+  // Charge encore inconnue au carnet et appui à 0 kg (montre d'avant `inc`, ou plan reçu avant le réglage) : pas
+  // une série au poids du corps, mais une charge jamais choisie. Refusé comme « Série faite » au téléphone. Une
+  // charge donnée par la montre, ou « pdc » choisi d'un côté ou de l'autre (la ligne n'est plus « ? »), se note.
+  if (auJour && !a.ech && a.c === 0 && chargeInconnue(a.nom, a.k)) {
+    journaliserMontre(`appli montre : charge à choisir : ${quoi}`); return "charge";
+  }
   if (auJour) {
     // La saisie suit, comme après validerSerie / cocherEchauffement : la ligne prévue est consommée.
     const { e, n, st } = lignesDe(a.nom);

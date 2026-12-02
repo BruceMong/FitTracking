@@ -58,9 +58,11 @@ const MODES = { charge: 0, reps: 1, duree: 2 };
  *  ([[nom, active 0|1, partenaire]], menu de la montre ; à part de `s`, dont une montre d'avant le 2026-12-01 refuse
  *  toute ligne qui n'a pas trois éléments), et `fin: 1` (séance terminée), s'ils sont donnés. `t` : le texte de la
  *  prochaine cible de chaque exercice de `s` (même ordre, même longueur, "" s'il est fini), à part de `s` pour la
- *  même raison et seulement avec elle. */
+ *  même raison et seulement avec elle. `q` : les indices (dans `e`) des étapes à charge inconnue (`inc` de
+ *  planMontre : première fois, c vaut 0 mais n'est pas « pdc »), seulement s'il y en a : ni `e` ni `x` ne changent
+ *  de forme, une montre plus ancienne ignore le champ. */
 export function messagePlan(plan, exos, { v, dg, s, p, fin, t }) {
-  const x = [], rang = new Map(), e = [];
+  const x = [], rang = new Map(), e = [], q = [];
   for (const et of plan.etapes) {
     if (!rang.has(et.nom)) {
       const ex = exos[et.nom];
@@ -68,9 +70,11 @@ export function messagePlan(plan, exos, { v, dg, s, p, fin, t }) {
       rang.set(et.nom, x.length);
       x.push([et.nom, ex.n, et.pas ?? 0, ex.ss ? 1 : 0, MODES[ex.mode] ?? 0]);
     }
+    if (et.inc) q.push(e.length);
     e.push([rang.get(et.nom), et.k, et.c, et.r, et.repos, (et.ech ? 1 : 0) | (et.u === "s" ? 2 : 0)]);
   }
   const m = { type: "plan", v, dg, j: plan.jour, x, e };
+  if (q.length) m.q = q;
   if (s) m.s = s;
   if (s && t) m.t = t;
   if (p?.length) m.p = p;
