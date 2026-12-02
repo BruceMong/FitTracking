@@ -153,6 +153,27 @@ service worker) pour noter ses séries au téléphone, à la salle, même sans r
   « Clé du carnet » (`collerCle`, 16 caractères au moins, le serveur juge). La route v1 (`carnet_montre_publier` au
   format verbeux, `carnet_montre_appuis`) reste : c'est elle qui sert hors APK et quand le pont est absent.
 - Tests : `TZ=Europe/Paris node --test test/*.test.mjs`
+- **Audit du 2026-12-02 (v59)**, régressions dans `test/audit-2026-12.test.mjs` :
+  - *Cache d'abord* : le service worker sert l'appli depuis son cache (ouverture immédiate quand la salle capte mal) ; une
+    nouvelle version arrive par `sw.js`, installée en entier (`cache: "reload"`) puis rechargée. **Chaque publication change
+    `VERSION`**, sinon elle n'arrive pas ; « Mettre à jour », si rien de neuf ne s'annonce, fait reprendre les fichiers de l'appli par le
+    service worker (`rafraichir`), sans jamais vider le cache. Les photos des fiches sont reprises de l'ancien cache à
+    l'installation : une photo changée change de nom.
+  - *Mémoire du téléphone* : les séances lues une fois par écriture (`seancesLues`), celles de plus de 120 jours déjà envoyées
+    purgées au démarrage, les photos en attente dans IndexedDB (`carnet-photos`) et non plus dans le `localStorage` ; une
+    séance qui ne s'écrit pas est dite (« mémoire pleine ») et part quand même à la base. Appels à la base abandonnés après
+    15 s (60 s pour une photo) ; au retour à l'écran, pas de relecture si la dernière a moins d'une minute.
+  - *Saisie* : un réaffichage de fond (`dessiner(true)` : lecture du serveur, photo envoyée) ne réécrit pas la page sous un
+    champ en cours de saisie, un geste la réécrit toujours ; le poids tapé survit à un réaffichage, se valide
+    par Entrée, une valeur illisible est refusée sans rien effacer.
+  - *Séance* : le type proposé suit le serveur tant que rien n'est noté ni choisi ; le bilan ne compare pas un exercice en
+    cours ; « Fin de séance » aussi dans le menu ⋯ ; sous-titre de la vue Exercice : séries faites sur prévues, durée, et ce
+    qui n'est pas encore enregistré ; « la dernière fois » avec ses réserves (`30×6@2`) ; une ligne d'info coupée se déplie
+    au toucher ; première fois : « Sans charge : au poids du corps » ; toast en haut dans la vue Exercice, fermé au toucher.
+  - *Santé et Progrès* : repas **sans photo** (la description seule, `texte: true`, estimée par `carnet-sync`), retrait d'un
+    repas annulable, photo de suivi depuis la galerie (plus de `capture` forcé) ; courbes de la balance à partir de trois
+    pesées ; calendrier du premier jour connu (12 à 26 semaines), un jour coloré touché ouvre sa séance en lecture seule
+    (`htmlJour`) ; tirer / pousser jugé sur le rapport affiché.
 - **Série ratée** : sous la cible, la question de la réserve dit « 4 sur 6 » et 0 devient « échec ». La réserve dit si
   c'était l'échec ou un arrêt avant : à l'échec loin de la cible, la charge baisse (cf. Cible) ; sinon elle reste et la
   série la plus faible vise +1.
