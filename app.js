@@ -24,7 +24,8 @@ const JOURS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "s
 const $ = (s) => document.querySelector(s);
 const lire = (k, defaut = null) => { try { return JSON.parse(localStorage.getItem(k)) ?? defaut; } catch { return defaut; } };
 const ecrire = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
-const aujourdhui = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
+const jourDeTs = (ms) => { const d = new Date(ms); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };   // le jour (heure du téléphone) d'un instant
+const aujourdhui = () => jourDeTs(Date.now());
 const kg = (c) => (c === 0 ? "pdc" : c == null ? "?" : String(c).replace(".", ","));
 const chargeTxt = (c) => (c === 0 ? "pdc" : `${kg(c)} kg`);   // « pdc », jamais « pdc kg »
 const jj = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
@@ -176,9 +177,15 @@ const ssOn = new Set(lire(SS_ON, []));
 try { localStorage.removeItem(`carnet:ss-off:${jour}`); } catch {}
 // Valeurs vues au dernier dessiner() : la saisie et les paires activées changent le plan de la montre.
 let saisieVue = JSON.stringify(saisie), ssOnVu = JSON.stringify([...ssOn]), exoGrandVu;
-// Les clés « du jour » (paires activées, saisie, appuis de la montre notés et annulés) : celles des jours passés partent.
-const PAR_JOUR = ["carnet:ss-on:", "carnet:ss-off:", "carnet:saisie:", "carnet:montre-notes:", "carnet:montre-annules:"];
-try { for (const k of Object.keys(localStorage)) if (PAR_JOUR.some((p) => k.startsWith(p) && k !== p + jour)) localStorage.removeItem(k); } catch {}
+// Les clés « du jour » (paires activées, saisie, appuis de la montre notés) : celles des jours passés partent.
+// Les appuis annulés restent 7 jours : la copie d'un appui annulé peut revenir par la base un autre jour que le
+// sien (lot de gestes lu le lendemain), et doit encore y trouver son annulation (appuiAnnule).
+const PAR_JOUR = ["carnet:ss-on:", "carnet:ss-off:", "carnet:saisie:", "carnet:montre-notes:"], ANNULES_DE = "carnet:montre-annules:";
+try {
+  const limite = jourDeTs(Date.parse(jour) - 7 * 864e5);
+  for (const k of Object.keys(localStorage))
+    if (PAR_JOUR.some((p) => k.startsWith(p) && k !== p + jour) || (k.startsWith(ANNULES_DE) && k.slice(ANNULES_DE.length) < limite)) localStorage.removeItem(k);
+} catch {}
 const ssActif = (nom) => { const p = partenaireSuperset(nom); return !!p && ssOn.has(clefSuperset(nom, p)); };
 function couperSuperset(a, b, off) {
   const k = clefSuperset(a, b);
@@ -2053,8 +2060,7 @@ let minu = lire("carnet:minuteur");   // {nom, quoi, cible, duree, fin, restant 
 // Un repos (ou une fin d'exercice) d'un autre jour n'a plus de sens : la vue Exercice montrerait la séance d'hier.
 {
   const t = minu ? minu.debut ?? (minu.fin ? minu.fin - (minu.duree || 0) * 1000 : null) : null;
-  const jourDe = (x) => { const d = new Date(x); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
-  if (minu && (t == null || jourDe(t) !== jour)) { minu = null; try { localStorage.removeItem("carnet:minuteur"); } catch {} }
+  if (minu && (t == null || jourDeTs(t) !== jour)) { minu = null; try { localStorage.removeItem("carnet:minuteur"); } catch {} }
 }
 let tic = null, sonne = false;
 // Les boutons ne sont réécrits que s'ils changent : réécrits à chaque tic (4 fois par seconde),
@@ -2274,9 +2280,11 @@ function pairesPont() {
 // L'état complet : le plan d'abord (la montre y cale ses étapes), puis le repos.
 function envoyerEtatPont() { envoyerPlanPont(true); envoyerReposPont(true); }
 
-// Les appuis de la montre notés aujourd'hui (id → ts de l'appui, en s) et ceux qu'elle a annulés ([{ id, ts }]).
-const NOTES = `carnet:montre-notes:${jour}`, ANNULES = `carnet:montre-annules:${jour}`;
-const appuiAnnule = (a) => lire(ANNULES, []).some((x) => x.id === a.id && x.ts === a.ts);
+// Les appuis de la montre notés aujourd'hui (id → ts de l'appui, en s) et ceux qu'elle a annulés ([{ id, ts }]),
+// gardés au jour de l'appui. `avant` (annulation d'un appui d'un autre jour, heure du geste en ms) : l'appui de cet
+// id fait avant elle est annulé même si son ts n'est pas connu ici (jamais reçu par le Bluetooth).
+const NOTES = `carnet:montre-notes:${jour}`, ANNULES = ANNULES_DE + jour;
+const appuiAnnule = (a) => lire(ANNULES_DE + a.jour, []).some((x) => x.id === a.id && (x.ts === a.ts || (x.avant != null && a.ts * 1000 <= x.avant)));
 
 // Un geste de la montre (forme : plan v2, « Messages »), appliqué avec les fonctions des boutons du téléphone, à
 // l'heure du geste (ts). "invalide" : illisible (dg n'en sait rien) ; "doublon" : n déjà pris (le pont le rend
@@ -2288,6 +2296,14 @@ function appliquerGeste(brut) {
   if (!m) return "invalide";
   if (m.n <= pontDg) return "doublon";
   pontDg = m.n; ecrire("carnet:montre-dg", pontDg);
+  // Un geste d'un jour passé (lot lu le lendemain, la page rechargée sur le nouveau jour) ne s'applique pas à la
+  // séance d'aujourd'hui : écarté, et acquitté avec le lot. Sauf l'appui, qui porte son jour et s'y range, et son
+  // annulation, rangée au jour de l'appui. Un geste « en avance » (page pas encore rechargée après minuit) est
+  // celui de la séance en cours : il s'applique.
+  if (m.g !== "appui" && m.g !== "annuler" && jourDeTs(m.ts) < jour) {
+    console.warn(`geste « ${m.g} » de la montre du ${jourDeTs(m.ts)} écarté : il n'est plus du jour`);
+    return "ignore";
+  }
   const connu = (nom) => exosAffiches(seanceDuJour()).includes(nom);   // avant lignesDe, qui créerait sa saisie
   let fait = false;
   switch (m.g) {
@@ -2303,10 +2319,14 @@ function appliquerGeste(brut) {
       else synchroniser();
       fait = true; break;
     }
-    case "annuler":
+    case "annuler": {
+      // Le jour de l'appui annulé est dans son id (« jour|nom|rang ») ; à défaut, celui du geste.
+      const j = /^(\d{4}-\d{2}-\d{2})\|/.exec(m.id)?.[1] ?? jourDeTs(m.ts);
+      if (j !== jour) { fait = annulerAppuiAutreJour(m.id, j, m.ts); break; }
       fait = dernierAppui(m.id) && annulerAppui(m.id);
       if (fait) toast("Montre : série annulée");
       break;
+    }
     case "plus15": case "moins15": fait = ajusterRepos(m.g === "plus15" ? 15 : -15); break;
     case "pause": fait = pauseRepos(m.ts); break;
     case "reprendre": fait = reprendreRepos(m.ts); break;
@@ -2522,7 +2542,7 @@ function appliquerAppui(a, autres = new Map(), { duJourSur = false } = {}) {
     journaliserMontre("appli montre : appui illisible"); return "invalide";
   }
   const auJour = a.jour === jour, k = `carnet:seance:${a.jour}`;
-  if (auJour && appuiAnnule(a)) { journaliserMontre(`appli montre : annulé : ${quoi}`); return "annule"; }
+  if (appuiAnnule(a)) { journaliserMontre(`appli montre : annulé : ${quoi}`); return "annule"; }
   const d = seancePourAppui(a.jour, autres, duJourSur);
   if (!d) return "attente";
   const v = verdictAppui(d, a);
@@ -2784,11 +2804,11 @@ function noterReserve(nom, i, e, { signaler = true } = {}) {
     toast(`${nom} : ${apres > x.c ? `${e === 4 ? "4+" : e} en réserve, un cran de plus` : "échec sous la cible, un cran de moins"} → ${kg(apres)} kg pour la suite`);
   return true;
 }
-// La ligne (série ou échauffement) de la séance du jour notée par l'appui id (marque m === id), ou null. La
+// La ligne (série ou échauffement) de la séance d (celle du jour, sauf autre) notée par l'appui id (marque m === id), ou null. La
 // dernière qui le porte : après une série retirée au téléphone, une ligne décalée garde l'id d'un rang que la
 // montre a refait depuis (verdictAppui), et c'est ce dernier appui que la montre annule ou corrige.
-function ligneDAppui(id) {
-  for (const e of seanceDuJour().exos) {
+function ligneDAppui(id, d = seanceDuJour()) {
+  for (const e of d.exos) {
     const ech = !e.series?.some((x) => x.m === id), l = ech ? e.ech : e.series, i = l?.findLastIndex((x) => x.m === id) ?? -1;
     if (i >= 0) return { e, ech, l, i };
   }
@@ -2797,9 +2817,28 @@ function ligneDAppui(id) {
 // L'appui id est le dernier noté de son exercice : aucune ligne marquée après lui (après un échauffement, aucune
 // série marquée). Une série notée ensuite au téléphone ne compte pas. La montre n'annule que son dernier geste ;
 // un appui plus ancien décalerait les rangs (et les id) de ceux qui l'ont suivi.
-function dernierAppui(id) {
-  const x = ligneDAppui(id);
+function dernierAppui(id, d = seanceDuJour()) {
+  const x = ligneDAppui(id, d);
   return !!x && !(x.ech ? [...x.l.slice(x.i + 1), ...(x.e.series || [])] : x.l.slice(x.i + 1)).some((y) => y.m);
+}
+// L'annulation d'un appui d'un autre jour j (lot de gestes lu le lendemain), faite à l'heure `quand` (ms) : elle
+// est gardée dans les annulés de ce jour-là, pour que la copie de l'appui rendue par la base n'y soit pas notée ;
+// et la série, si l'appui du même lot l'a déjà notée dans la séance de ce jour, en est retirée (séance réécrite « à
+// envoyer »). Même règle qu'aujourd'hui : seulement le dernier appui de son exercice. Rien ne touche la séance du
+// jour, ni son repos. Rend true si une série a été retirée.
+function annulerAppuiAutreJour(id, j, quand) {
+  const d = seancePourAppui(j, new Map()), x = d ? ligneDAppui(id, d) : null;
+  if (x && !dernierAppui(id, d)) return false;
+  ecrire(ANNULES_DE + j, [...lire(ANNULES_DE + j, []), { id, ts: x ? x.l[x.i].mt ?? null : null, avant: quand }]);
+  if (!x) return false;
+  x.l.splice(x.i, 1);
+  if (x.ech && !x.e.ech.length) delete x.e.ech;
+  if (!x.e.series.length && !x.e.ech?.length && !x.e.note && !x.e.hp) d.exos = d.exos.filter((z) => z !== x.e);
+  d.type = typeReel(d); d.maj = new Date().toISOString();
+  ecrire(`carnet:seance:${j}`, { doc: d, sale: true });
+  journaliserMontre(`appli montre : ${x.e.nom} annulée (${j})`);
+  synchroniser();
+  return true;
 }
 // Un appui de l'appli montre annulé : la série (ou l'échauffement) qu'il a notée est retirée de la séance du
 // jour, les réglages des lignes suivantes décalés comme retirerSerie, l'exercice resté vide retiré, et le repos

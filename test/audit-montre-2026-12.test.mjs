@@ -165,3 +165,62 @@ test("A. par la base aussi : l'appui à 0 kg sur une charge inconnue n'est pas n
   assert.equal(b.stockage()["carnet:montre-appui"], 7);
   assert.match(b.journalMontre().at(-1).quoi, /charge à choisir/);
 });
+
+// ── C. Gestes sans jour : un lot lu le lendemain
+
+const HIER = "2026-11-08", TS_HIER = Date.parse("2026-11-08T18:00:00+01:00");
+const appuiHier = (plus = {}) => appui(0, { id: `${HIER}|${DC}|0`, jour: HIER, t: "18:00:00", ts: TS_HIER / 1000, ...plus });
+const seanceHier = (b) => b.stockage()[`carnet:seance:${HIER}`]?.doc ?? null;
+
+test("C. gestes de la veille lus aujourd'hui (fin, régler, + une série, échauffement, superset, choisir, réserve, repos) : écartés, acquittés, avertis", async () => {
+  const b = await carnet();
+  b.evaluer(`globalThis.avertis = []; globalThis.console = { ...console, warn: (...a) => avertis.push(a.join(" ")) };`);
+  b.evaluer(`validerSerie(${q(DC)})`);   // une série et un repos d'aujourd'hui, que rien ne doit toucher
+  const avant = b.json("[doc, saisie, minu, [...ssOn], choixSuivant()]");
+  const hier = (n, g, plus) => ({ ...geste(n, g, plus), ts: TS_HIER });
+  await recevoir(b, hier(N, "fin"), hier(N + 1, "regler", { nom: TRI, k: 0, ech: false, champ: "c", v: 30 }), hier(N + 2, "plus1", { nom: TRI }),
+    hier(N + 3, "echauf", { nom: TRI }), hier(N + 4, "superset", { nom: TRI, on: false }), hier(N + 5, "choisir", { nom: ELE }),
+    hier(N + 6, "reserve", { nom: DC, k: 0, e: 1 }), hier(N + 7, "plus15"), hier(N + 8, "pause"), hier(N + 9, "passer"));
+  assert.deepEqual(b.json("[doc, saisie, minu, [...ssOn], choixSuivant()]"), avant);
+  assert.equal(b.json("pontDg"), N + 9);
+  assert.deepEqual(b.pont.acquis, [10]);
+  assert.equal(b.json("avertis").length, 10);
+  assert.match(b.json("avertis")[0], /« fin ».*2026-11-08/);
+  // le même geste, d'aujourd'hui, s'applique
+  await recevoir(b, geste(N + 10, "plus1", { nom: TRI }));
+  assert.equal(b.json(`lignesDe(${q(TRI)}).st.extra`), 1);
+});
+
+test("C. appui de la veille puis son annulation, lus aujourd'hui : la série quitte la séance de la veille, et sa copie par la base n'y revient pas", async () => {
+  const etat = { appuis: [] };
+  const b = await carnet(avecCle(), { reponses: { carnet_montre_appuis: () => etat.appuis } });
+  await recevoir(b, gesteAppui(N, appuiHier()));
+  assert.equal(seanceHier(b).exos[0].series.length, 1);
+  await recevoir(b, { ...geste(N + 1, "annuler", { id: appuiHier().id }), ts: TS_HIER + 20000 });
+  assert.deepEqual(seanceHier(b).exos, []);
+  assert.deepEqual(b.appels.filter((x) => x.fonction === "carnet_ecrire" && x.corps.p_jour === HIER).at(-1).corps.p_doc.exos, []);   // renvoyée
+  assert.deepEqual(b.stockage()[`carnet:montre-annules:${HIER}`], [{ id: appuiHier().id, ts: TS_HIER / 1000, avant: TS_HIER + 20000 }]);
+  assert.deepEqual(b.json("seanceDuJour().exos"), []);   // rien n'a touché aujourd'hui
+  etat.appuis = [{ id: 1, appui: appuiHier() }];
+  await b.evaluer("integrerAppuis()"); await b.attendre();
+  assert.deepEqual(seanceHier(b).exos, []);
+  assert.equal(b.stockage()["carnet:montre-appui"], 1);
+  // la série refaite après l'annulation (même id, plus tard) est notée
+  etat.appuis = [{ id: 2, appui: appuiHier({ ts: TS_HIER / 1000 + 60 }) }];
+  await b.evaluer("integrerAppuis()"); await b.attendre();
+  assert.equal(seanceHier(b).exos[0].series.length, 1);
+});
+
+test("C. annulation de la veille dont l'appui n'est jamais passé par le Bluetooth : gardée au jour de l'appui, la copie de la base n'est pas notée, même après un rechargement", async () => {
+  const b = await carnet();
+  await recevoir(b, { ...geste(N, "annuler", { id: appuiHier().id }), ts: TS_HIER + 20000 });
+  assert.deepEqual(b.stockage()[`carnet:montre-annules:${HIER}`], [{ id: appuiHier().id, ts: null, avant: TS_HIER + 20000 }]);
+  // la page rechargée : les annulés de la veille sont encore là (7 jours), plus ceux d'avant
+  const c = await carnet({ ...b.stockage(), "carnet:montre-annules:2026-11-01": [{ id: "x", ts: 1 }] },
+    { reponses: { carnet_montre_appuis: () => [{ id: 1, appui: appuiHier() }] } });
+  await c.attendre();
+  assert.equal(seanceHier(c), null);
+  assert.equal(c.stockage()["carnet:montre-appui"], 1);
+  assert.equal(c.stockage()["carnet:montre-annules:2026-11-01"], undefined);
+  assert.ok(c.stockage()[`carnet:montre-annules:${HIER}`]);
+});

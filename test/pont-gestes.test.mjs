@@ -339,13 +339,15 @@ test("appui annulé rendu plus tard par la base : pas noté ; la série refaite 
     [{ id: ID0, ts: appui(0).ts }, { id: ID0, ts: refaite.ts }]);
 });
 
-test("les annulations des jours passés sont effacées, comme les autres clés du jour", async () => {
+test("les annulations de plus de 7 jours sont effacées (celles de la veille servent encore), les autres clés du jour dès le lendemain", async () => {
   const b = await chargerCarnet({ stockage: avecCle({
+    "carnet:montre-annules:2026-11-01": [{ id: `2026-11-01|${DC}|0`, ts: 1 }],
     "carnet:montre-annules:2026-11-08": [{ id: `2026-11-08|${DC}|0`, ts: 1 }],
     "carnet:montre-notes:2026-11-08": { [`2026-11-08|${DC}|0`]: 1 },
     "carnet:montre-annules:2026-11-09": [{ id: ID0, ts: 1 }] }), pont: {} });
   const s = b.stockage();
-  assert.equal(s["carnet:montre-annules:2026-11-08"], undefined);
+  assert.equal(s["carnet:montre-annules:2026-11-01"], undefined);
+  assert.deepEqual(s["carnet:montre-annules:2026-11-08"], [{ id: `2026-11-08|${DC}|0`, ts: 1 }]);
   assert.equal(s["carnet:montre-notes:2026-11-08"], undefined);
   assert.deepEqual(s["carnet:montre-annules:2026-11-09"], [{ id: ID0, ts: 1 }]);
 });
