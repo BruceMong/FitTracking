@@ -183,6 +183,9 @@ test("règle : la consigne tenue après une hausse (11, 11, 11 à 1 en réserve)
   const bas = b.json(`cible({ jour: "2026-11-08", series: [[24.5, 12], [24.5, 9], [24.5, 6]], rir: [0, 0, 0] }, ${q(TRI)})`);
   assert.equal(bas.sens, "baisse");
   assert.match(bas.texte, /12 faites à 0 en réserve puis 6 : 3×12 hors de portée → trop lourd/);
+  // une seule série à la charge haute, les autres allégées en cours d'exercice : elle baisse
+  const seule = b.json(`cible({ jour: "2026-11-08", series: [[24.5, 12], [22, 10], [22, 9]], rir: [0, 1, 1] }, ${q(TRI)})`);
+  assert.equal(seule.sens, "baisse");
 });
 
 test("bilan : à charge égale, les séries à cette charge, plafonnées au schéma ; un record n'est jamais « moins »", async () => {

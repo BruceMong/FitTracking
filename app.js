@@ -336,7 +336,9 @@ function cible(der, nom) {
   // Toutes les séries à cette charge tiennent le bas de la fourchette (ce que la hausse d'avant demandait, « vise
   // 3×11-12 ») : on ne baisse pas, la série la plus faible gagne une répétition. Sans cela, suivre la consigne à la
   // lettre (11, 11, 11 à 1 en réserve après un cran) faisait redescendre, puis remonter, sans fin. Même règle au PC.
-  else if (k <= -1 && Math.min(...aHaut) >= reprise(R)) k = 0;
+  // Seulement si le nombre de séries y est : une seule série à cette charge, les autres plus légères, c'est une
+  // charge qu'il a fallu baisser en cours d'exercice, et elle baisse.
+  else if (k <= -1 && aHaut.length >= S && Math.min(...aHaut) >= reprise(R)) k = 0;
   else if (k <= -1) { const bas = Math.min(...aHaut);
     pourquoi = bas >= meilleure[0] ? `${meilleure[0]} faites à ${meilleure[1]} en réserve pour ${R} visées`
       : `${meilleure[0]} faites à ${meilleure[1]} en réserve puis ${bas} : ${S}×${R} hors de portée`; }
