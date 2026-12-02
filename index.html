@@ -221,6 +221,8 @@
     color: var(--doux); font: italic 600 13px/1 Georgia, serif; padding: 0; }
   .info::after { content: ""; position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; transform: translate(-50%, -50%); }
   #fiche { padding: 12px; }
+  /* « Fermer » reste en vue au bas d'une fiche longue. */
+  #fermer-fiche { position: sticky; bottom: -12px; display: block; width: 100%; text-align: left; background: var(--carte); padding: 12px 0; }
   /* Séance : avancement, récupération, étiquettes, séries prévues, réserve */
   .avance { margin: 10px 0 2px; }
   .recup { margin: 8px 0 0; }

@@ -756,6 +756,9 @@ function dessinerPage() {
   } else if (p === "repos") {
     h += `<div class="carte conseil"><b>Repos selon la rotation</b>Posture et étirements sur le tapis.</div>`;
   }
+  // Séance terminée : dit en haut de la Liste (la carte du bas, sous tous les exercices, ne se voyait qu'en défilant).
+  if (s.fin) h += `<div class="carte fin-seance"><b>Séance terminée</b> <span class="sous">à ${new Date(s.fin).toTimeString().slice(0, 5)} · le bilan est en bas de page</span>
+    <div class="actions"><button data-reprendre>Reprendre</button></div></div>`;
   if (s.excuse) h += `<div class="carte conseil"><b>Jour excusé : ${esc(s.excuse.tag)}</b>Ne compte pas comme un jour manqué.</div>`;
   h += `<div class="types">${TYPES.map((t) => `<div class="type"><button data-type="${t}" class="${t === s.type ? "choisi" : ""}">${t}</button>${t === p ? `<span class="type-du-jour">du jour</span>` : ""}</div>`).join("")}</div>`;
   const { faites: faitesTot, prevues, duree } = avancement(s);
@@ -808,8 +811,7 @@ function dessinerPage() {
   }
   if (faitesTot) h += `<p class="sous astuce">Glisser une série faite : vers la gauche pour la retirer, vers la droite pour la recopier.</p>`;
   h += `<button class="lien" id="ajouter">+ Ajouter un exercice</button>`;
-  if (s.fin) h += `<div class="carte fin-seance"><b>Séance terminée</b> <span class="sous">à ${new Date(s.fin).toTimeString().slice(0, 5)}</span>
-    <div class="actions"><button data-reprendre>Reprendre</button></div></div>`;
+  if (s.fin) h += "";   // dit en haut de la Liste
   else if (finAConfirmer) h += `<div class="carte fin-seance"><b>Fin de séance ?</b><div class="sous">Les séries pas faites ne seront pas notées.</div>
     <div class="actions"><button data-fin-non>Annuler</button><button data-fin-oui>Terminer</button></div></div>`;
   else h += `<button class="fin-seance-bouton" data-fin-seance>Fin de séance</button>`;
@@ -1749,6 +1751,9 @@ document.addEventListener("click", (ev) => {
     if (nm && ouvrirCarte(nm)) { choisie = null; dessiner(); }
     return;
   }
+  // Un bouton de la page touché pendant qu'un de ses champs a le clavier : le champ est quitté, pour que la page
+  // (qui ne se réécrit pas sous un champ en cours, dessinerPage) montre l'effet du bouton.
+  { const a = document.activeElement; if ((a?.tagName === "INPUT" || a?.tagName === "TEXTAREA") && $("#app").contains(a) === true) a.blur(); }
   const carte = t.closest("[data-exo]");
   const nom = carte?.dataset.exo;
   const s = seanceDuJour();
@@ -1953,9 +1958,11 @@ async function photoRetirer(p) {
 async function reprendrePhotos() {
   if (!PHOTOS_IDB) return;
   try {
-    const vieilles = lire("carnet:photos", []);
-    for (const p of vieilles) await photosReq("readwrite", (st) => st.add(p));
-    if (vieilles.length) localStorage.removeItem("carnet:photos");
+    // Une par une, l'ancienne file raccourcie à mesure : interrompue, la reprise ne double aucune photo.
+    for (let vieilles = lire("carnet:photos", []); vieilles.length; vieilles = vieilles.slice(1)) {
+      await photosReq("readwrite", (st) => st.add(vieilles[0]));
+      if (vieilles.length > 1) ecrire("carnet:photos", vieilles.slice(1)); else localStorage.removeItem("carnet:photos");
+    }
     nPhotos = await photosReq("readonly", (st) => st.count());
     if (nPhotos) { dessiner(); envoyerPhotos(); }
   } catch (e) { console.warn("file des photos illisible", e?.message); }

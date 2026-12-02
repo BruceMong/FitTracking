@@ -142,9 +142,21 @@ const IMAGES = [
 
 self.addEventListener("install", (e) => {
   // cache: "reload" : chaque fichier est redemandé au serveur, sans passer par la copie HTTP du navigateur (10 min
-  // sur GitHub Pages) : la version installée est entière et à jour, jamais un mélange.
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll([...FICHIERS, ...IMAGES].map((u) => new Request(u, { cache: "reload" }))))
-    .then(() => self.skipWaiting()));
+  // sur GitHub Pages) : la version installée est entière et à jour, jamais un mélange. Les photos des fiches, elles,
+  // sont reprises du cache de la version d'avant quand elles y sont (~1 Mo de moins à chaque publication, et une
+  // installation qui aboutit même sur un réseau faible) : une photo changée doit donc changer de nom.
+  e.waitUntil((async () => {
+    const c = await caches.open(VERSION);
+    const anciens = (await caches.keys()).filter((k) => k.startsWith("fittracking-") && k !== VERSION);
+    const aPrendre = [...FICHIERS];
+    for (const img of IMAGES) {
+      let r = null;
+      for (const k of anciens) if ((r = await (await caches.open(k)).match(img))) break;
+      if (r) await c.put(img, r); else aPrendre.push(img);
+    }
+    await c.addAll(aPrendre.map((u) => new Request(u, { cache: "reload" })));
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener("activate", (e) => {
