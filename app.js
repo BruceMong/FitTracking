@@ -4206,14 +4206,48 @@ if (pont) {
   }).catch(() => {});
 }
 // Le numéro de version, en bas de page : pour vérifier que le téléphone a bien la dernière.
-const lireVersion = () => caches?.keys?.().then((ks) => { const v = ks.find((k) => k.startsWith("fittracking-")); if (v) $("#version").textContent = `FitTracking ${v.slice(12)}`; }).catch(() => {});
+const lireVersion = () => caches?.keys?.().then((ks) => {
+  const v = ks.find((k) => k.startsWith("fittracking-"));
+  const t = [v ? `FitTracking ${v.slice(12)}` : "", apkInstallee?.code ? `APK ${apkInstallee.code}` : ""].filter(Boolean).join(" · ");
+  if (t) $("#version").textContent = t;
+}).catch(() => {});
 lireVersion();
 navigator.serviceWorker?.ready?.then?.(() => setTimeout(lireVersion, 2000));   // premier lancement : le cache n'existait pas encore
 // Forcer la mise à jour : le carnet resté ouvert en fond garde la version chargée à son ouverture. On
 // demande la dernière au serveur puis on recharge (tout est déjà enregistré sur le téléphone, minuteur
 // compris) ; une nouvelle version recharge d'elle-même par controllerchange. Hors ligne : le cache.
+// Dans l'APK : la partie native (pont de la montre, service) se met à jour depuis l'appli, comme le carnet. La
+// dernière APK publiée est décrite par apk.json (GitHub Pages) : { code, url } ; plus récente que celle installée
+// (versionApk), le plugin la télécharge et la confie à l'installeur d'Android, qui demande confirmation (majApk).
+// Une APK d'avant le 2026-12-03 n'a pas ces méthodes : elle se met à jour une dernière fois par l'USB.
+const APK_JSON = "https://brucemong.github.io/FitTracking/apk.json";
+let apkInstallee = null, apkPubliee = null;
+async function lireApk() {
+  if (typeof pont?.versionApk !== "function") return;
+  try {
+    apkInstallee = await pont.versionApk();
+    lireVersion();
+    const r = await fetch(APK_JSON, { cache: "no-store" });
+    if (r.ok) apkPubliee = await r.json();
+    if (apkAJour() === false) toast("Nouvelle version de l'appli Android : « Mettre à jour », en bas de page");
+  } catch (e) { console.warn("version de l'APK non lue", e?.message); }
+}
+// true : à jour ; false : une plus récente est publiée ; null : inconnu (hors APK, hors ligne).
+const apkAJour = () => (apkInstallee?.code && apkPubliee?.code ? !(apkPubliee.code > apkInstallee.code) : null);
+// Lance l'installation de l'APK publiée ; rend true si Android a pris la main.
+async function majApk() {
+  if (apkAJour() !== false || typeof pont?.majApk !== "function") return false;
+  toast("Téléchargement de l'appli Android… Android demandera de confirmer l'installation.");
+  const r = await pont.majApk({ url: apkPubliee.url }).catch((e) => ({ ok: false, raison: e?.message }));
+  if (!r?.ok) toast(`Mise à jour de l'appli impossible : ${r?.raison || "raison inconnue"}`);
+  return !!r?.ok;
+}
 $("#maj").addEventListener("click", async (ev) => {
-  ev.currentTarget.textContent = "mise à jour…"; ev.currentTarget.disabled = true;
+  const bouton = ev.currentTarget;
+  bouton.textContent = "mise à jour…"; bouton.disabled = true;
+  // L'APK d'abord : une fois installée, l'appli se relance d'elle-même avec le carnet à jour.
+  if (apkAJour() === null) await lireApk();
+  if (await majApk()) { bouton.textContent = "confirme l'installation"; setTimeout(() => { bouton.textContent = "Mettre à jour"; bouton.disabled = false; }, 20000); return; }
   // Le service worker sert le cache d'abord : si aucune nouvelle version ne s'annonce (sw.js inchangé), il reprend
   // lui-même chaque fichier de l'appli au serveur et ne remplace son cache que si tous sont arrivés (rafraichir, sw.js).
   // Le cache n'est jamais vidé : réseau qui flanche, l'appli se rouvre comme avant.
@@ -4234,3 +4268,4 @@ dessiner();
 reprendrePhotos();
 if (cle) charger();
 recevoirPont();   // après charger : la réception attend sa lecture du serveur
+lireApk();

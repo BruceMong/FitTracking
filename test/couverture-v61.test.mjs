@@ -89,3 +89,19 @@ test("copie retirée faute de place, rechargement hors ligne, nouvelle série : 
   assert.ok(envois.length && envois.every((n) => n === 4), `envois : ${envois}`);
   assert.equal(b.stockage()[`carnet:base-devant:${JOUR}`], undefined);
 });
+
+// Mise à jour de l'APK depuis l'appli (v63).
+test("APK : plus récente publiée, « Mettre à jour » la confie au plugin ; à jour ou hors APK, rien", async () => {
+  const b = await carnet();
+  assert.equal(b.json("apkAJour()"), null);   // l'APK du banc n'a pas versionApk : inconnu, rien ne part
+  assert.equal(await b.evaluer("majApk()"), false);
+  b.evaluer(`globalThis.demande = null; pont.majApk = async (o) => { demande = o; return { ok: true }; };
+    apkInstallee = { code: 2, nom: "2" }; apkPubliee = { code: 3, url: "https://github.com/BruceMong/FitTracking/releases/download/apk-3/carnet.apk" }`);
+  assert.equal(b.json("apkAJour()"), false);
+  assert.equal(await b.evaluer("majApk()"), true);
+  assert.equal(b.json("demande.url"), "https://github.com/BruceMong/FitTracking/releases/download/apk-3/carnet.apk");
+  b.evaluer(`demande = null; apkPubliee = { code: 2, url: "x" }`);
+  assert.equal(b.json("apkAJour()"), true);
+  assert.equal(await b.evaluer("majApk()"), false);
+  assert.equal(b.json("demande"), null);
+});

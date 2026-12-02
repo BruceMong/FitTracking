@@ -159,6 +159,11 @@ service worker) pour noter ses séries au téléphone, à la salle, même sans r
   « Clé du carnet » (`collerCle`, 16 caractères au moins, le serveur juge). La route v1 (`carnet_montre_publier` au
   format verbeux, `carnet_montre_appuis`) reste : c'est elle qui sert hors APK et quand le pont est absent.
 - Tests : `TZ=Europe/Paris node --test test/*.test.mjs`
+- **Mise à jour de l'APK depuis l'appli (v63, 2026-12-03)** : `apk.json` ({ code, url }, servi par GitHub Pages) décrit la
+  dernière APK publiée dans les releases du dépôt ; dans l'APK, « Mettre à jour » la compare à celle installée
+  (`pont.versionApk()`) et, si elle est plus récente, la fait télécharger et installer par le plugin (`pont.majApk`, Android
+  demande confirmation). Le numéro de l'APK s'affiche à côté de la version. Publier une APK : `outils/apk-publier.sh`
+  du dépôt montre-carnet (construit, crée la release, met `apk.json` à jour ici).
 - **Correctif v62 (2026-12-02)** : la séance du jour s'écrit coûte que coûte (`ecrireSeance` : si la place manque, le cache des
   séances du serveur, les vieilles séances déjà envoyées, l'historique du matin puis le contexte du PC partent d'abord ; le
   serveur les redonne). Si même cela ne suffit pas et que la copie doit être retirée, le jour est marqué (`carnet:base-devant`) :
