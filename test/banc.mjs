@@ -98,6 +98,7 @@ const copier = (x) => (x === undefined ? undefined : JSON.parse(JSON.stringify(x
 // `recevoir(message)` met un message de la montre en file (seq à partir de 1) et prévient les écouteurs
 // `messages` ; `connexion(presente)` change la présence et prévient les écouteurs `connexion`.
 // `etatDiffere` : etat() (lent dans l'APK, ~8 s) ne répond qu'à `rendreEtat()`, avec la présence de l'appel.
+// `statuts` : les statuts rendus par les prochains envoyer(), dans l'ordre (vide : SUCCESS).
 // Réglables en cours de test, sur `pont` : `finOk` (réponse de programmerFin : false = service arrêté),
 // `notifications` (celle d'etat()), `presenteFin` (celle de presence() ; null : suit `presente`), `presenceRejet`
 // (presence() rejetée), `presenceBloquee` (presence() ne répond qu'à `rendrePresence()`). `presence: false` : pas de presence()
@@ -106,7 +107,7 @@ function fauxPont({ presente = true, messages = [], etatDiffere = false, presenc
   const ecouteurs = { messages: [], connexion: [] };
   let seq = 0, file = [], rendre = null, rendreP = null;
   const pont = {
-    envoyes: [], fins: [], acquis: [], appels: [],
+    envoyes: [], fins: [], acquis: [], appels: [], statuts: [],
     finOk: true, notifications, presenteFin: null, presenceRejet: false, presenceBloquee: false,
     recevoir(message) {
       file.push({ seq: ++seq, message: copier(message) });
@@ -132,7 +133,8 @@ function fauxPont({ presente = true, messages = [], etatDiffere = false, presenc
       pont.appels.push("envoyer");
       if (!o?.message) return Promise.resolve({ ok: false, statut: "MESSAGE_INVALIDE" });
       pont.envoyes.push({ message: copier(o.message), cle: o.cle ?? null });
-      return Promise.resolve({ ok: true, statut: "SUCCESS" });
+      const statut = pont.statuts.shift() ?? "SUCCESS";
+      return Promise.resolve({ ok: statut === "SUCCESS", statut });
     },
     async prendreMessages() {
       pont.appels.push("prendreMessages");

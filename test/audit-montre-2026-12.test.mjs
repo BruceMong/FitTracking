@@ -303,3 +303,39 @@ test("I. dans l'APK, la relève des appuis par la base attend le lot Bluetooth :
   b.lancerMinuteurs(); await seconde;
   assert.equal(series(b).length, 2);
 });
+
+// ── E. Un envoi `plan` ou `repos` qui échoue
+
+const ECHEC = "FAILURE_DEVICE_NOT_CONNECTED";
+const cles = (b) => b.pont.envoyes.map((x) => x.cle);
+
+test("E. envoi du plan en échec : renvoyé une fois ; encore en échec, pas de boucle, mais le plan n'est plus tenu pour vu", async () => {
+  const b = await carnet();
+  b.evaluer(`globalThis.console = { ...console, warn() {} }`);
+  b.pont.statuts.push(ECHEC);
+  b.evaluer("envoyerPlanPont(true)"); await b.attendre();
+  assert.deepEqual(cles(b), ["plan", "plan"]);
+  assert.ok(b.pont.envoyes[1].message.v > b.pont.envoyes[0].message.v);
+  b.evaluer("dessiner()"); await b.attendre();
+  assert.equal(b.pont.envoyes.length, 2);   // le second est passé : rien à renvoyer
+  b.pont.vider(); b.pont.statuts.push(ECHEC, ECHEC);
+  b.evaluer("envoyerPlanPont(true)"); await b.attendre();
+  assert.deepEqual(cles(b), ["plan", "plan"]);
+  assert.equal(b.json("pontPlanVu"), null);
+  b.evaluer("dessiner()"); await b.attendre();   // le prochain envoi, même inchangé, repart
+  assert.deepEqual(cles(b), ["plan", "plan", "plan"]);
+});
+
+test("E. envoi du repos en échec : renvoyé une fois ; « remplacé par un plus récent » n'est pas un échec", async () => {
+  const b = await carnet();
+  b.evaluer(`globalThis.console = { ...console, warn() {} }`);
+  b.pont.statuts.push(ECHEC);
+  b.evaluer(`lancerRepos(${q(DC)}, "repos", "")`); await b.attendre();
+  assert.deepEqual(cles(b), ["repos", "repos"]);
+  assert.equal(b.pont.envoyes[1].message.r.fin, b.pont.envoyes[0].message.r.fin);
+  b.pont.vider(); b.pont.statuts.push("REMPLACE", "REMPLACE");
+  b.evaluer("envoyerEtatPont()"); await b.attendre();
+  assert.deepEqual(cles(b), ["plan", "repos"]);
+  assert.notEqual(b.json("pontPlanVu"), null);
+  assert.notEqual(b.json("pontReposVu"), null);
+});

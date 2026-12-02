@@ -2244,11 +2244,21 @@ function planMontre() {
 // et les deux, forcés, quand la montre se connecte. Rien ne part sans pont ni montre présente. Les appels au
 // plugin attendent d'eux-mêmes le retour de la page à l'écran : aucun minuteur ici.
 function versionPont() { pontV = versionSuivante(pontV, Date.now()); ecrire("carnet:montre-v", pontV); return pontV; }
-function envoyerPont(message, cleEnvoi) {
-  // `envoyer` ne rejette que PAGE_REFUSEE (page hors de l'APK) ; son statut ne dit pas « lu » : rien n'en dépend.
-  pont.envoyer({ message, cle: cleEnvoi }).catch(() => {});
+// `envoyer` ne rejette que PAGE_REFUSEE (page hors de l'APK) et rend { ok, statut } : SUCCESS (passé à la montre, ce
+// qui ne dit pas « lu »), REMPLACE (un message plus récent de la même clé a pris sa place avant son départ : rien à
+// refaire), ou un échec (FAILURE_… du kit Garmin, DELAI_DEPASSE, FILE_PLEINE). Un échec : ce qui était tenu pour vu
+// ne l'est plus (sans cela « rien de changé, rien de renvoyé » laissait la montre sur un état jamais reçu), et l'état
+// de cette clé, tel qu'il est maintenant, repart une fois (`essai`) ; encore en échec, on s'arrête là : le
+// prochain changement, ou le prochain dessin, le renverra. APK plus ancienne, sans statut : comme un succès.
+function envoyerPont(message, cleEnvoi, essai = false) {
+  pont.envoyer({ message, cle: cleEnvoi }).then((x) => {
+    if (x?.ok !== false || x.statut === "REMPLACE") return;
+    console.warn(`envoi du ${cleEnvoi} à la montre en échec (${x.statut})${essai ? "" : " : renvoyé une fois"}`);
+    if (cleEnvoi === "plan") pontPlanVu = null; else pontReposVu = null;
+    if (!essai) (cleEnvoi === "plan" ? envoyerPlanPont : envoyerReposPont)(true, true);
+  }).catch(() => {});
 }
-function envoyerReposPont(force = false) {
+function envoyerReposPont(force = false, essai = false) {
   if (!pont || !pontPresente) return;
   // La réserve déjà notée de la série demandée (doc, pas seanceDuJour() : aucun effet de bord ici).
   const ef = minu?.mode === "repos" ? minu.effort : null;
@@ -2256,7 +2266,7 @@ function envoyerReposPont(force = false) {
   const m = messageRepos(minu, { v: 0, dg: pontDg, fait: pontFait, e }), vu = JSON.stringify(m);
   if (!force && vu === pontReposVu) return;
   pontReposVu = vu; m.v = versionPont();
-  envoyerPont(m, "repos");
+  envoyerPont(m, "repos", essai);
 }
 // Pour chaque exercice du plan : nombre de séries (le N de quandSerie), superset actif, mesure.
 function exosPlan(plan) {
@@ -2268,13 +2278,13 @@ function exosPlan(plan) {
   }
   return exos;
 }
-function envoyerPlanPont(force = false) {
+function envoyerPlanPont(force = false, essai = false) {
   if (!pont || !pontPresente) return;
   const plan = planMontre(), s = seancePont(), p = pairesPont(), t = ciblesPont(), fin = !!doc?.fin;
   const k = clePlan(plan) + JSON.stringify([s, p, fin, t]);
   if (!force && k === pontPlanVu) return;
   pontPlanVu = k;
-  envoyerPont(messagePlan(plan, exosPlan(plan), { v: versionPont(), dg: pontDg, s, p, fin, t }), "plan");
+  envoyerPont(messagePlan(plan, exosPlan(plan), { v: versionPont(), dg: pontDg, s, p, fin, t }), "plan", essai);
   pontFait = null;
 }
 // La séance entière pour la liste de la montre : chaque exercice du jour, séries faites et prévues.
