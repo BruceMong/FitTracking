@@ -773,3 +773,30 @@ test("X. des appuis de la veille (push) lus aujourd'hui, rien de noté ni de cho
   await d.attendre(); await d.attendre();
   assert.equal(d.json("doc.type"), "pull");
 });
+
+// ── Y. Essai aléatoire : une série refaite après des retraits au téléphone ne passe pas devant une série plus ancienne
+
+test("Y. placeAppui : devant une série d'un rang plus grand seulement si elle a été faite APRÈS l'appui (appui perdu) ; un appui plus récent va à la fin", async () => {
+  const { placeAppui, noterAppui } = await import("../montre.js");
+  const l = (k, s) => ({ c: 42.5, r: 6, m: `${JOUR}|${DC}|${k}`, mt: appui(0).ts + s });
+  const d = () => ({ jour: JOUR, exos: [{ nom: DC, series: [l(0, 0), l(3, 540)] }] });   // les séries 2 et 3 retirées au téléphone
+  assert.equal(placeAppui(d(), appuiA(2, 700)), 2);    // la montre, recalée, refait « la 3e » : après tout le reste
+  assert.equal(verdictAppui(d(), appuiA(2, 700)), "noter");
+  assert.equal(placeAppui(d(), appuiA(2, 360)), 1);    // l'appui de 17:04, perdu puis rendu par la base : avant la série de 17:07
+  const x = d(); noterAppui(x, appuiA(2, 700));
+  assert.deepEqual(x.exos[0].series.map((s) => s.m), [ID0, ID3, ID2]);
+  // une ligne d'avant la mise à jour (sans heure) ne fait passer personne devant elle
+  assert.equal(placeAppui({ jour: JOUR, exos: [{ nom: DC, series: [l(0, 0), { c: 1, r: 1, m: ID3 }] }] }, appuiA(2, 360)), 2);
+});
+
+test("Y. quatre séries au poignet, deux retirées au téléphone, la montre refait la 3e : notée en dernier, sa réserve et sa correction avec elle", async () => {
+  const b = await carnet(avecCtxSansSs({ "carnet:cle": "cle-essai" }), { maintenant: "2026-11-09T17:20:00+01:00" });
+  await recevoir(b, ...[0, 1, 2, 3].map((k) => gesteAppui(N + k, appuiA(k, k * 180))));
+  b.evaluer(`retirerSerie(${q(DC)}, 1); retirerSerie(${q(DC)}, 1); arreterRepos(); ouvert = ${q(DC)}; dessiner()`);
+  assert.deepEqual(series(b).map((s) => s.m), [ID0, ID3]);
+  assert.equal(deplier(dernier(b, "plan"))[0].id, ID2);
+  const a = appuiA(2, 1200, { c: 40 });
+  await recevoir(b, gesteAppui(N + 4, a), { ...geste(N + 5, "reserve", { nom: DC, k: 2, e: 1 }), ts: a.ts * 1000 + 3000 },
+    { ...geste(N + 6, "regler", { nom: DC, k: 2, ech: false, champ: "r", v: 5 }), ts: a.ts * 1000 + 5000 });
+  assert.deepEqual(series(b).map((s) => [s.m, s.c, s.r, s.e ?? null]), [[ID0, 42.5, 6, null], [ID3, 42.5, 6, null], [ID2, 40, 5, 1]]);
+});
