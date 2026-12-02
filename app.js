@@ -233,7 +233,7 @@ let saisieVue = JSON.stringify(saisie), ssOnVu = JSON.stringify([...ssOn]), exoG
 // Les clés « du jour » (paires activées, saisie, appuis de la montre notés) : celles des jours passés partent.
 // Les appuis annulés restent 7 jours : la copie d'un appui annulé peut revenir par la base un autre jour que le
 // sien (lot de gestes lu le lendemain), et doit encore y trouver son annulation (appuiAnnule).
-const PAR_JOUR = ["carnet:ss-on:", "carnet:ss-off:", "carnet:saisie:", "carnet:montre-notes:", "carnet:sans-ech:"], ANNULES_DE = "carnet:montre-annules:";
+const PAR_JOUR = ["carnet:ss-on:", "carnet:ss-off:", "carnet:saisie:", "carnet:montre-notes:", "carnet:sans-ech:", "carnet:base-devant:"], ANNULES_DE = "carnet:montre-annules:";
 try {
   const limite = new Date(Date.parse(jour) - 7 * 864e5).toISOString().slice(0, 10);
   for (const k of Object.keys(localStorage))
@@ -671,7 +671,7 @@ function horodater(d) { d.maj = new Date(Math.max(Date.now(), (Date.parse(d.maj)
 function sauver() {
   doc.type = typeReel(doc);
   horodater(doc);
-  memoirePleine = !ecrire(`carnet:seance:${jour}`, { doc, sale: true });
+  memoirePleine = !ecrireSeance(`carnet:seance:${jour}`, { doc, sale: true });
   clearTimeout(envoi);
   envoi = setTimeout(synchroniser, 800);
   if (memoirePleine) direMemoirePleine(); else etat("attente", "à envoyer");
@@ -688,6 +688,34 @@ const ecrireOuDire = (k, v) => ecrire(k, v) || (direMemoirePleine(), false);
 // Mémoire pleine : la séance du jour, qui n'existe qu'en mémoire, est envoyée telle quelle, une fois par version
 // (majEnvoyee : son doc.maj). Rend false si l'envoi a raté.
 let majEnvoyee = null;
+// La séance du jour s'écrit coûte que coûte : si la place manque, ce que le serveur redonnera à la prochaine lecture
+// part d'abord (son cache des séances, les vieilles séances déjà envoyées, l'historique du matin, le contexte du PC :
+// plus de 250 ko pour une séance de 2 ko). Ce qui est en mémoire (ctx, distantes) reste jusqu'au rechargement. La
+// « mémoire pleine » ne reste donc possible que si même cela ne suffit pas.
+function ecrireSeance(k, v) {
+  if (ecrire(k, v)) return true;
+  const retirer = (x) => { try { localStorage.removeItem(x); } catch {} return ecrire(k, v); };
+  if (retirer("carnet:seances")) return true;
+  try { for (const x of Object.keys(localStorage)) if (x.startsWith("carnet:seance:") && x !== k && lire(x)?.sale === false) localStorage.removeItem(x); } catch {}
+  seancesLues = null;
+  return ecrire(k, v) || retirer("carnet:hist-avant") || retirer("carnet:ctx");
+}
+// La base a plus de séries du jour que le téléphone (sa copie, restée en arrière faute de place, a dû être retirée) :
+// marqué pour la journée. Si l'appli est rechargée et qu'une série est notée avant d'avoir relu la base, la séance
+// repartie de zéro est réunie à celle de la base à la lecture suivante, au lieu de l'écraser (lireServeur).
+const BASE_DEVANT = `carnet:base-devant:${jour}`;
+function reunirAvecBase(serveur) {
+  const cle1 = (x) => `${x.t}|${x.c}|${x.r}`;
+  for (const e of serveur.exos || []) {
+    const l = doc.exos.find((x) => x.nom === e.nom);
+    if (!l) { doc.exos.push(JSON.parse(JSON.stringify(e))); continue; }
+    for (const champ of ["series", "ech"]) {
+      const vus = new Set((e[champ] || []).map(cle1)), neuves = (l[champ] || []).filter((x) => !vus.has(cle1(x)));
+      if (e[champ]?.length || neuves.length) l[champ] = [...JSON.parse(JSON.stringify(e[champ] || [])), ...neuves];
+    }
+  }
+  for (const k of ["note", "poids", "fin", "hp"]) if (doc[k] == null || doc[k] === "") if (serveur[k] != null) doc[k] = serveur[k];
+}
 async function envoyerEnMemoire() {
   const maj = doc.maj;
   if (maj === majEnvoyee) return true;
@@ -698,8 +726,8 @@ async function envoyerEnMemoire() {
   // de l'écrire à jour (la place a pu revenir) ; sinon on la retire : le rechargement reprendra celle de la base.
   if (doc.maj === maj) {
     const k = `carnet:seance:${doc.jour}`;
-    if (ecrire(k, { doc, sale: false })) memoirePleine = false;
-    else { try { localStorage.removeItem(k); } catch {} seancesLues = null; }
+    if (ecrireSeance(k, { doc, sale: false })) { memoirePleine = false; try { localStorage.removeItem(BASE_DEVANT); } catch {} }
+    else { try { localStorage.removeItem(k); } catch {} seancesLues = null; ecrire(BASE_DEVANT, true); }
   }
   return true;
 }
@@ -713,7 +741,7 @@ async function synchroniser() {
   if (!cle) return;
   if (enCours) { relancer = true; return; }   // un envoi à la fois ; celui-ci repartira à la fin
   enCours = true;
-  let reste = 0, change = false;
+  let reste = 0, change = false, renvoyer = false;
   for (let i = 0; i < localStorage.length; i++) {
     const k = localStorage.key(i);
     if (!k?.startsWith("carnet:seance:")) continue;
@@ -725,7 +753,7 @@ async function synchroniser() {
     try {
       await api("carnet_ecrire", { p_jour: x.doc.jour, p_doc: x.doc });
       // Partie avant que la mémoire se remplisse, arrivée après : la séance en mémoire repartira derrière elle.
-      if (memoirePleine && x.doc.jour === doc?.jour) majEnvoyee = null;
+      if (majEnvoyee && x.doc.jour === doc?.jour && x.doc.maj !== doc.maj) { majEnvoyee = null; renvoyer = true; }
       // Une série ajoutée pendant l'envoi garde la séance « à envoyer ». Le document entier est comparé, pas son
       // maj : à la même milliseconde (lot de la montre), la copie envoyée, plus ancienne, écrasait la séance.
       const actuel = lire(k);
@@ -738,7 +766,7 @@ async function synchroniser() {
     }
   }
   // Après les copies écrites : la séance du jour restée en mémoire part en dernier, elle est la plus récente.
-  if (memoirePleine && doc && !(await envoyerEnMemoire())) reste++;
+  if (doc && (memoirePleine || renvoyer) && !(await envoyerEnMemoire())) reste++;
   enCours = false;
   if (change || relancer) { relancer = false; return synchroniser(); }
   if (nPhotos) envoyerPhotos();
@@ -770,6 +798,12 @@ async function lireServeur() {
     ecrire("carnet:seances", distantes);
     const serveur = distantes.find((s) => s.jour === jour);
     const local = lire(`carnet:seance:${jour}`);
+    // La base avait plus que le téléphone (BASE_DEVANT) et une séance est repartie ici entre-temps : réunies.
+    if (serveur && lire(BASE_DEVANT) && doc && doc !== serveur && doc.exos.some((e) => e.series?.length || e.ech?.length) && (doc.maj || "") > (serveur.maj || "")) {
+      reunirAvecBase(serveur);
+      try { localStorage.removeItem(BASE_DEVANT); } catch {}
+      sauver();
+    } else if (serveur && lire(BASE_DEVANT) && !local) { try { localStorage.removeItem(BASE_DEVANT); } catch {} }
     // La séance du jour saisie ailleurs (autre téléphone, navigateur) et rien d'en attente ici.
     if (serveur && !local?.sale && (!doc || (serveur.maj || "") > (doc.maj || ""))) {
       doc = serveur;
