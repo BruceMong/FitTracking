@@ -545,3 +545,137 @@ test("P. l'échec d'un plan (ou d'un repos) qui n'est plus le dernier envoyé es
   b.evaluer("envoyerPlanPont(true); envoyerPlanPont(true)"); await b.attendre();
   assert.deepEqual(cles(b), ["plan", "plan", "plan"]);
 });
+
+// ── Q. Un geste « appui » perdu au milieu (téléphone hors de portée), rendu ensuite par la base
+
+const ID2 = `${JOUR}|${DC}|2`, ID3 = `${JOUR}|${DC}|3`;
+
+test("Q. verdictAppui / noterAppui : la série manquante au milieu (les suivantes déjà notées par la montre) se note, à son rang", async () => {
+  const { noterAppui } = await import("../montre.js");
+  const l = (k, s) => ({ c: 42.5, r: 6, m: `${JOUR}|${DC}|${k}`, mt: appui(k).ts + s });
+  const d = { jour: JOUR, exos: [{ nom: DC, series: [l(0, 0), l(1, 180), l(3, 540)] }] };
+  const a2 = appuiA(2, 360, { c: 40 });
+  assert.equal(verdictAppui(d, a2), "noter");
+  noterAppui(d, a2);
+  assert.deepEqual(d.exos[0].series.map((s) => s.m), [ID0, ID1, ID2, ID3]);
+  assert.equal(verdictAppui(d, a2), "doublon");
+  // un rang occupé par une série notée au téléphone (sans marque) reste « déjà noté »
+  const t = { jour: JOUR, exos: [{ nom: DC, series: [{ c: 1, r: 1 }, { c: 1, r: 1 }, l(3, 540)] }] };
+  assert.equal(verdictAppui(t, appuiA(1, 180)), "deja-note");
+});
+
+test("Q. lot 1, 2, 4 (l'appui 3 perdu), corrections de la 4e, puis la base rend la 3e : quatre séries dans l'ordre, la correction et la réserve sur la 4e", async () => {
+  const etat = { appuis: [] };
+  const b = await carnet(avecCtxSansSs({ "carnet:cle": "cle-essai" }), { maintenant: "2026-11-09T17:15:00+01:00", reponses: { carnet_montre_appuis: () => etat.appuis } });
+  const as = [appuiA(0, 0), appuiA(1, 180), appuiA(2, 360), appuiA(3, 540)], t = (i, s) => (as[i].ts + s) * 1000;
+  await recevoir(b, gesteAppui(N, as[0]), { ...geste(N + 1, "reserve", { nom: DC, k: 0, e: 2 }), ts: t(0, 5) },
+    gesteAppui(N + 2, as[1]),
+    // la réserve de la 3e arrive sans son appui : elle ne va sur aucune autre série
+    { ...geste(N + 5, "reserve", { nom: DC, k: 2, e: 1 }), ts: t(2, 5) },
+    gesteAppui(N + 6, as[3]), { ...geste(N + 7, "regler", { nom: DC, k: 3, ech: false, champ: "c", v: 45 }), ts: t(3, 5) },
+    { ...geste(N + 8, "reserve", { nom: DC, k: 3, e: 0 }), ts: t(3, 8) });
+  assert.deepEqual(series(b).map((s) => [s.m, s.c, s.e ?? null]), [[ID0, 42.5, 2], [ID1, 42.5, null], [ID3, 45, 0]]);
+  assert.deepEqual(b.json(`saisie[${q(DC)}].edits`), {});   // la correction n'a pas réglé une ligne prévue
+  etat.appuis = as.map((appui, i) => ({ id: i + 1, appui }));
+  await b.evaluer("integrerAppuis()"); await b.attendre();
+  assert.deepEqual(series(b).map((s) => [s.m, s.c, s.e ?? null, s.t]),
+    [[ID0, 42.5, 2, "16:58:00"], [ID1, 42.5, null, "16:58:00"], [ID2, 42.5, null, "16:58:00"], [ID3, 45, 0, "16:58:00"]]);
+  assert.equal(b.json(`lignesDe(${q(DC)}).L.filter((l) => !l.fait).length`), 0);
+  assert.equal(b.stockage()["carnet:montre-appui"], 4);
+  // la réserve en attente (celle de la 4e) suit sa série, passée du rang 2 au rang 3
+  assert.equal(b.json("minu?.effort?.i ?? 3"), 3);
+});
+
+// ── S. Lot d'un autre jour : un seul envoi, et une copie plus ancienne n'écrase pas la séance
+
+const envoisHier = (b) => b.appels.filter((x) => x.fonction === "carnet_ecrire" && x.corps.p_jour === HIER).map((x) => x.corps.p_doc.exos.map((e) => e.series.length));
+const appuisHier = (n) => Array.from({ length: n }, (_, k) => appuiHier({ id: `${HIER}|${DC}|${k}`, k, ts: TS_HIER / 1000 + k * 180 }));
+
+test("S. quatre appuis de la veille dans un lot (même milliseconde) : la séance écrite et envoyée a ses quatre séries, en un envoi", async () => {
+  const b = await carnet();
+  await recevoir(b, ...appuisHier(4).map((a, i) => gesteAppui(N + i, a)));
+  await b.attendre();
+  assert.equal(seanceHier(b).exos[0].series.length, 4);
+  assert.equal(b.stockage()[`carnet:seance:${HIER}`].sale, false);
+  assert.deepEqual(envoisHier(b), [[4]]);
+});
+
+test("S. lot [appui, annuler] de la veille : la séance envoyée et gardée est celle d'après l'annulation", async () => {
+  const b = await carnet();
+  const [a] = appuisHier(1);
+  await recevoir(b, gesteAppui(N, a), { ...geste(N + 1, "annuler", { id: a.id }), ts: TS_HIER + 20000 });
+  await b.attendre(); b.lancerMinuteurs(); await b.attendre();
+  assert.deepEqual(seanceHier(b).exos, []);
+  assert.deepEqual(envoisHier(b).at(-1), []);
+});
+
+test("S. une séance modifiée pendant son envoi, dans la même milliseconde, reste « à envoyer » et repart", async () => {
+  let rendre;
+  const b = await carnet(avecCle(), { reponses: { carnet_ecrire: () => new Promise((ok) => { rendre = () => ok("2026-11-09T16:00:00Z"); }) } });
+  b.evaluer(`validerSerie(${q(DC)}); arreterRepos(); synchroniser()`); await b.attendre();   // l'envoi est en vol
+  b.evaluer(`validerSerie(${q(DC)})`);                                                         // même instant (horloge figée)
+  const majs = b.appels.filter((x) => x.fonction === "carnet_ecrire").map((x) => x.corps.p_doc.maj);
+  assert.notEqual(b.json("doc.maj"), majs[0]);   // maj strictement croissant
+  rendre(); await b.attendre(); rendre(); await b.attendre();
+  assert.deepEqual(b.appels.filter((x) => x.fonction === "carnet_ecrire").map((x) => x.corps.p_doc.exos[0].series.length), [1, 2]);
+  assert.equal(b.stockage()[`carnet:seance:${JOUR}`].doc.exos[0].series.length, 2);
+});
+
+// ── R. Lot lu le lendemain : la charge corrigée au poignet et les réserves de la veille
+
+test("R. régler (une série faite) et réserve de la veille, lus aujourd'hui : appliqués à la séance de la veille, par la marque ; le reste est écarté", async () => {
+  const b = await carnet();
+  b.evaluer(`globalThis.console = { ...console, warn() {} }`);
+  const [a0, a1] = appuisHier(2), h = (n, g, s, plus) => ({ ...geste(n, g, plus), ts: TS_HIER + s * 1000, j: HIER });
+  await recevoir(b, gesteAppui(N, a0), h(N + 1, "reserve", 5, { nom: DC, k: 0, e: 2 }), gesteAppui(N + 2, a1),
+    h(N + 3, "regler", 185, { nom: DC, k: 1, ech: false, champ: "c", v: 45 }), h(N + 4, "reserve", 188, { nom: DC, k: 1, e: 1 }),
+    h(N + 5, "regler", 190, { nom: DC, k: 2, ech: false, champ: "c", v: 50 }),   // une ligne prévue de la veille : sans objet
+    h(N + 6, "reserve", 195, { nom: TRI, k: 0, e: 3 }), h(N + 7, "plus1", 200, { nom: DC }), h(N + 8, "fin", 300));
+  await b.attendre();
+  assert.deepEqual(seanceHier(b).exos.map((e) => [e.nom, e.series.map((s) => [s.c, s.r, s.e ?? null])]), [[DC, [[42.5, 6, 2], [45, 6, 1]]]]);
+  assert.equal("fin" in seanceHier(b), false);
+  assert.deepEqual(b.appels.filter((x) => x.fonction === "carnet_ecrire" && x.corps.p_jour === HIER).map((x) => x.corps.p_doc.exos[0].series.map((s) => [s.c, s.e])),
+    [[[42.5, 2], [45, 1]]]);
+  assert.deepEqual(b.json("[doc.exos, saisie, doc.fin ?? null]"), [[], b.json("saisie"), null]);   // aujourd'hui : rien
+  assert.equal(b.json(`lignesDe(${q(DC)}).st.extra`), 0);
+  assert.deepEqual(b.pont.acquis, [9]);
+});
+
+// ── T. Mémoire pleine pendant un lot : rien n'est tenu pour acquis tant que la séance n'est ni écrite ni envoyée
+
+test("T. mémoire pleine et pas de réseau : le lot n'est pas acquitté, ni le dernier geste ni le curseur de la base gardés ; relancée, l'appli retrouve tout ; le réseau revenu, tout est acquitté", async () => {
+  const etat = { appuis: [], reseau: false };
+  const reponses = { carnet_montre_appuis: (c) => etat.appuis.filter((x) => x.id > (c?.p_depuis ?? 0)),
+    carnet_ecrire: () => { if (!etat.reseau) throw { status: 503, message: "hors ligne" }; return "2026-11-09T16:00:00Z"; } };
+  const b = await carnet(avecCle(), { reponses });
+  b.evaluer(`globalThis.console = { ...console, warn() {} }`);
+  espionToasts(b);
+  const avant = b.stockage();
+  memoirePleinePour(b, "carnet:seance:");
+  const a = appuiA(0, 100);
+  const lot = [gesteAppui(N, a), { ...geste(N + 1, "regler", { nom: DC, k: 0, ech: false, champ: "c", v: 45 }), ts: MAINTENANT - 15000 },
+    { ...geste(N + 2, "reserve", { nom: DC, k: 0, e: 2 }), ts: MAINTENANT - 12000 }];
+  await recevoir(b, ...lot);
+  assert.deepEqual(series(b).map((s) => [s.c, s.e]), [[45, 2]]);   // en mémoire vive seulement
+  assert.equal(b.stockage()[`carnet:seance:${JOUR}`], undefined);
+  assert.deepEqual(b.pont.acquis, []);
+  assert.equal(b.stockage()["carnet:montre-dg"] ?? 0, 0);
+  // la relève par la base, de même : la série (déjà là) n'avance pas le curseur tant qu'elle n'est gardée nulle part
+  const a1 = appuiA(1, 110);
+  etat.appuis = [{ id: 1, appui: a }, { id: 2, appui: a1 }];
+  await b.evaluer("integrerAppuis()"); await b.attendre();
+  assert.equal(series(b).length, 2);
+  assert.equal(b.stockage()["carnet:montre-appui"] ?? 0, 0);
+  // l'appli tuée là : la file du pont (non acquittée) et la base rendent tout
+  const c = await carnet(avant, { reponses, pont: { messages: lot } });
+  await c.attendre();
+  assert.deepEqual(series(c).map((s) => [s.c, s.e ?? null]), [[45, 2], [42.5, null]]);
+  // ou bien le réseau revient : la séance part, le lot est acquitté, le geste et le curseur gardés
+  etat.reseau = true;
+  await b.evaluer("synchroniser()"); await b.attendre(); await b.attendre();
+  assert.deepEqual(b.pont.acquis, [3]);
+  assert.equal(b.stockage()["carnet:montre-dg"], N + 2);
+  await b.evaluer("integrerAppuis()"); await b.attendre();
+  assert.equal(b.stockage()["carnet:montre-appui"], 2);
+  assert.equal(series(b).length, 2);
+});
