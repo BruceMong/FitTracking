@@ -4,12 +4,17 @@
 const lignes = (d) => (d?.exos || []).flatMap((e) => [...(e.series || []), ...(e.ech || [])]);
 
 // "invalide" | "doublon" | "deja-note" | "noter"
+// Doublon : le même appui reçu deux fois (Bluetooth puis base), reconnu à son id ET à son heure (mt, le ts de
+// l'appui gardé sur la ligne). L'id seul ne suffit pas : il vaut le rang (« jour|nom|1 »), et une série retirée au
+// téléphone décale les suivantes sans changer leur marque ; l'appui suivant, sur le rang redevenu libre, porte
+// alors l'id d'une ligne qui existe encore, et il était refusé indéfiniment. Une ligne d'avant le 2026-12-02,
+// sans mt, garde l'ancienne règle (l'id suffit) tant que le rang visé est occupé.
 export function verdictAppui(d, a) {
   if (!a?.id || !a.nom || !a.jour || !Number.isInteger(a.k) || a.k < 0) return "invalide";
-  if (lignes(d).some((s) => s.m === a.id)) return "doublon";
   const e = d?.exos?.find((x) => x.nom === a.nom);
-  const faites = (a.ech ? e?.ech : e?.series)?.length || 0;
-  return faites >= a.k + 1 ? "deja-note" : "noter";
+  const occupe = ((a.ech ? e?.ech : e?.series)?.length || 0) >= a.k + 1;
+  if (lignes(d).some((s) => s.m === a.id && (s.mt == null ? occupe : s.mt === a.ts))) return "doublon";
+  return occupe ? "deja-note" : "noter";
 }
 
 // Ajoute la série de l'appui à la séance `d` (créée au besoin) et la rend. Un jour excusé ne l'est plus.
@@ -20,6 +25,7 @@ export function noterAppui(d, a) {
   if (a.u === "s") s.u = "s";
   s.t = a.t;
   s.m = a.id;
+  if (a.ts != null) s.mt = a.ts;   // l'heure de l'appui : avec l'id, ce qui le distingue d'un autre du même rang
   if (a.ech) (e.ech ||= []).push(s); else e.series.push(s);
   if (d.excuse) d.excuse = null;
   return s;

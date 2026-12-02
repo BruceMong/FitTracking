@@ -15,7 +15,7 @@ const banc = (stockage, as) => chargerCarnet({
 test("un appui est noté tel que fait, à son heure", async () => {
   const b = await banc({}, [appui(0, { c: 40, r: 5 })]); await b.attendre();
   assert.deepEqual(b.json("seanceDuJour().exos.find((e) => e.nom === " + q(DC) + ").series"),
-    [{ c: 40, r: 5, t: "16:58:00", m: "2026-11-09|Développé couché guidé|0" }]);
+    [{ c: 40, r: 5, t: "16:58:00", m: "2026-11-09|Développé couché guidé|0", mt: appui(0).ts }]);
   assert.equal(b.stockage()["carnet:montre-appui"], 7);
   assert.deepEqual(b.appels.find((x) => x.fonction === "carnet_montre_appuis").corps.p_depuis, 0);
   assert.ok(b.stockage()["carnet:seance:2026-11-09"].sale);
@@ -51,7 +51,7 @@ test("reprise après le dernier id lu, appuis appliqués dans l'ordre", async ()
 test("échauffement de la montre : ligne é notée, saisie suivie", async () => {
   const sai = { "carnet:saisie:2026-11-09": { [DC]: { edits: { 0: { c: 45, r: 6 } }, extra: 0, ech: 1, echEdits: {} } } };
   const b = await banc(sai, [appui(0, { id: `2026-11-09|${DC}|e0`, ech: true, c: 20, r: 10, quand: "échauffement" })]); await b.attendre();
-  assert.deepEqual(b.json("seanceDuJour().exos[0].ech"), [{ c: 20, r: 10, t: "16:58:00", m: `2026-11-09|${DC}|e0` }]);
+  assert.deepEqual(b.json("seanceDuJour().exos[0].ech"), [{ c: 20, r: 10, t: "16:58:00", m: `2026-11-09|${DC}|e0`, mt: appui(0).ts }]);
   assert.equal(b.json(`saisie[${q(DC)}].ech`), 0);
   assert.deepEqual(b.json(`saisie[${q(DC)}].edits`), { 0: { c: 45, r: 6 } });
 });
@@ -64,7 +64,7 @@ test("appui_d_un_autre_jour : séance de la veille, à envoyer, sans repos", asy
   const hier = appui(0, { id: `2026-11-08|${DC}|0`, jour: "2026-11-08", ts: Date.parse("2026-11-08T18:00:00+01:00") / 1000 });
   const b = await banc({}, [hier]); await b.attendre();
   const envoi = b.appels.find((x) => x.fonction === "carnet_ecrire" && x.corps.p_jour === "2026-11-08");
-  assert.deepEqual(envoi.corps.p_doc.exos[0].series, [{ c: 42.5, r: 6, t: "16:58:00", m: `2026-11-08|${DC}|0` }]);
+  assert.deepEqual(envoi.corps.p_doc.exos[0].series, [{ c: 42.5, r: 6, t: "16:58:00", m: `2026-11-08|${DC}|0`, mt: hier.ts }]);
   assert.equal(envoi.corps.p_doc.type, "push");
   assert.equal(b.stockage()["carnet:seance:2026-11-08"].doc.exos[0].series.length, 1);
   assert.equal(b.json("seanceDuJour().exos.length"), 0);

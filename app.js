@@ -422,9 +422,11 @@ function decaler(nom, depuis, d) {
 
 // Une ligne notée par un appui de la montre (marque m) et retirée au téléphone : l'appui rejoint les annulés du
 // jour, sinon sa copie passée par la base renoterait la série à la relève suivante.
+// L'heure gardée est celle de la ligne (mt) : deux lignes peuvent porter le même id (verdictAppui), NOTES n'a
+// que la dernière.
 function oublierAppuiMontre(ligne) {
   if (!pont || !ligne?.m) return;
-  ecrire(ANNULES, [...lire(ANNULES, []), { id: ligne.m, ts: lire(NOTES, {})[ligne.m] ?? null }]);
+  ecrire(ANNULES, [...lire(ANNULES, []), { id: ligne.m, ts: ligne.mt ?? lire(NOTES, {})[ligne.m] ?? null }]);
 }
 
 function retirerSerie(nom, i) {
@@ -2553,7 +2555,7 @@ function reposDepuisAppli(a, { ts, effort = false } = {}) {
   if (ts != null) { minu.debut = ts; reposDuLot = minu; }
   // Une fin déjà passée a sonné à la montre : pas une seconde fois ici (prolongé par +15, il sonnera à sa fin).
   if (effort && !a.ech && a.jour === jour) {
-    const { e, mode, ci } = lignesDe(a.nom), i = e?.series?.findIndex((x) => x.m === a.id) ?? -1;
+    const { e, mode, ci } = lignesDe(a.nom), i = e?.series?.findLastIndex((x) => x.m === a.id) ?? -1;
     if (mode === "charge" && i >= 0) minu.effort = { nom: a.nom, i, vise: ci?.rs?.[i] ?? ci?.r ?? schemaDe(a.nom).reps };
   }
   sonne = fin <= Date.now(); garder();
@@ -2751,10 +2753,12 @@ function noterReserve(nom, i, e, { signaler = true } = {}) {
     toast(`${nom} : ${apres > x.c ? `${e === 4 ? "4+" : e} en réserve, un cran de plus` : "échec sous la cible, un cran de moins"} → ${kg(apres)} kg pour la suite`);
   return true;
 }
-// La ligne (série ou échauffement) de la séance du jour notée par l'appui id (marque m === id), ou null.
+// La ligne (série ou échauffement) de la séance du jour notée par l'appui id (marque m === id), ou null. La
+// dernière qui le porte : après une série retirée au téléphone, une ligne décalée garde l'id d'un rang que la
+// montre a refait depuis (verdictAppui), et c'est ce dernier appui que la montre annule ou corrige.
 function ligneDAppui(id) {
   for (const e of seanceDuJour().exos) {
-    const ech = !e.series?.some((x) => x.m === id), l = ech ? e.ech : e.series, i = l?.findIndex((x) => x.m === id) ?? -1;
+    const ech = !e.series?.some((x) => x.m === id), l = ech ? e.ech : e.series, i = l?.findLastIndex((x) => x.m === id) ?? -1;
     if (i >= 0) return { e, ech, l, i };
   }
   return null;
@@ -2780,8 +2784,8 @@ function annulerAppui(id) {
   if (!x) return false;
   const s = seanceDuJour(), { e, ech, l, i } = x;
   if (pontFait === id) pontFait = null;
-  if (pont) ecrire(ANNULES, [...lire(ANNULES, []), { id, ts: lire(NOTES, {})[id] ?? null }]);
   const [ligne] = l.splice(i, 1);
+  if (pont) ecrire(ANNULES, [...lire(ANNULES, []), { id, ts: ligne.mt ?? lire(NOTES, {})[id] ?? null }]);
   let effort = false;
   const { st, n } = lignesDe(e.nom);
   if (ech) { st.echEdits = {}; st.ech++; if (!e.ech.length) delete e.ech; }   // comme le × d'un échauffement

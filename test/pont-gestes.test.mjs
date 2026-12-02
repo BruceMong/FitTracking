@@ -28,7 +28,7 @@ const espionToasts = (b) => b.evaluer("globalThis.toasts = []; toast = (t) => to
 test("appui de la montre : série telle que faite, repos calé sur l'heure du geste, réserve demandée", async () => {
   const b = await chargerCarnet({ stockage: avecCle(), pont: {} }); b.pont.vider();
   b.pont.recevoir(geste(N, "appui", { a: appui(0, { c: 45, r: 5 }) })); await b.attendre();
-  assert.deepEqual(b.json(`seanceDuJour().exos[0].series`), [{ c: 45, r: 5, t: "16:58:00", m: ID0 }]);
+  assert.deepEqual(b.json(`seanceDuJour().exos[0].series`), [{ c: 45, r: 5, t: "16:58:00", m: ID0, mt: appui(0).ts }]);
   assert.deepEqual(b.json(`[minu.fin, minu.debut, minu.appui, minu.appli]`), [TS + 150000, TS, ID0, true]);
   assert.deepEqual(b.json("minu.effort"), { nom: DC, i: 0, vise: 6 });
   const r = b.pont.envoyes.filter((x) => x.cle === "repos").at(-1).message;
@@ -332,7 +332,7 @@ test("appui annulé rendu plus tard par la base : pas noté ; la série refaite 
   const refaite = appui(0, { t: "16:59:40", ts: appui(0).ts + 100 });
   etat.appuis = [{ id: 2, appui: refaite, recu: "2026-11-09T15:59:41Z" }];
   await b.evaluer("integrerAppuis()"); await b.attendre();
-  assert.deepEqual(series(b), [{ c: 42.5, r: 6, t: "16:59:40", m: ID0 }]);
+  assert.deepEqual(series(b), [{ c: 42.5, r: 6, t: "16:59:40", m: ID0, mt: refaite.ts }]);
   // annulée à son tour, c'est son ts qui est gardé
   await recevoir(b, geste(N + 2, "annuler", { id: ID0 }));
   assert.deepEqual(b.stockage()["carnet:montre-annules:2026-11-09"],

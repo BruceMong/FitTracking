@@ -11,9 +11,9 @@ test("verdict : appui illisible", () => {
   for (const x of [{}, { ...a, id: "" }, { ...a, nom: undefined }, { ...a, k: -1 }, { ...a, k: 1.5 }])
     assert.equal(verdictAppui(seance([]), x), "invalide");
 });
-test("verdict : id déjà porté par une série du jour, même d'un autre exercice ou en échauffement", () => {
-  assert.equal(verdictAppui(seance([{ nom: "Autre", series: [{ c: 1, r: 1, m: ID }] }]), a), "doublon");
-  assert.equal(verdictAppui(seance([{ nom: a.nom, series: [], ech: [{ c: 1, r: 1, m: ID }] }]), a), "doublon");
+test("verdict : le même appui (id et heure) déjà porté par une ligne du jour, même d'un autre exercice ou en échauffement", () => {
+  assert.equal(verdictAppui(seance([{ nom: "Autre", series: [{ c: 1, r: 1, m: ID, mt: a.ts }] }]), a), "doublon");
+  assert.equal(verdictAppui(seance([{ nom: a.nom, series: [], ech: [{ c: 1, r: 1, m: ID, mt: a.ts }] }]), a), "doublon");
 });
 test("verdict : rang déjà occupé au téléphone", () => {
   assert.equal(verdictAppui(seance([{ nom: a.nom, series: [{ c: 42.5, r: 6 }] }]), a), "deja-note");
@@ -27,15 +27,15 @@ test("verdict : à noter (séance absente, rang libre, rang au-delà)", () => {
 test("noterAppui : la série telle que faite, à l'heure de l'appui", () => {
   const d = seance([]);
   noterAppui(d, a);
-  assert.deepEqual(d.exos, [{ nom: a.nom, series: [{ c: 40, r: 5, t: "16:58:00", m: ID }] }]);
+  assert.deepEqual(d.exos, [{ nom: a.nom, series: [{ c: 40, r: 5, t: "16:58:00", m: ID, mt: a.ts }] }]);
 });
 test("noterAppui : échauffement, tenue, jour excusé", () => {
   const d = { ...seance([]), excuse: { tag: "fatigue", texte: "" } };
   noterAppui(d, { ...a, id: "x|e0", ech: true, c: 20, r: 10 });
-  assert.deepEqual(d.exos[0], { nom: a.nom, series: [], ech: [{ c: 20, r: 10, t: "16:58:00", m: "x|e0" }] });
+  assert.deepEqual(d.exos[0], { nom: a.nom, series: [], ech: [{ c: 20, r: 10, t: "16:58:00", m: "x|e0", mt: a.ts }] });
   assert.equal(d.excuse, null);
   noterAppui(d, { ...a, id: "y|0", nom: "Gainage", c: 0, r: 45, u: "s" });
-  assert.deepEqual(d.exos[1].series, [{ c: 0, r: 45, u: "s", t: "16:58:00", m: "y|0" }]);
+  assert.deepEqual(d.exos[1].series, [{ c: 0, r: 45, u: "s", t: "16:58:00", m: "y|0", mt: a.ts }]);
 });
 test("finReposAppui : fin calée sur l'appui, ou rien", () => {
   assert.equal(finReposAppui(a, 1794329900000), 1794330030000);
