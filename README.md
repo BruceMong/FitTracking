@@ -116,7 +116,7 @@ service worker) pour noter ses séries au téléphone, à la salle, même sans r
   fois), garde de rang (« déjà noté » si la série existe), heure de la série = heure de l'appui. Depuis le 2026-12-02
   la garde `m` va avec l'heure de l'appui, gardée sur la ligne (`mt`) : un appui est un doublon s'il a le même id **et**
   la même heure ; une série retirée au téléphone avant la dernière ne bloque plus le rang suivant de la montre (les
-  lignes d'avant, sans `mt`, gardent l'ancienne règle tant que le rang est occupé). **Charge inconnue** (première
+  lignes d'avant, sans `mt`, gardent l'ancienne règle : l'id seul). **Charge inconnue** (première
   fois, « ? » au carnet) : les étapes de l'exercice portent `inc: true` dans le plan publié (`c` reste 0), et un appui
   arrivé à 0 kg sur une ligne encore « ? » est refusé comme « Série faite » au téléphone (dit par un toast, journalisé
   « charge à choisir ») ; une charge donnée par la montre, ou « pdc » choisi, se note. Le repos du téléphone
@@ -147,7 +147,8 @@ service worker) pour noter ses séries au téléphone, à la salle, même sans r
   pour vu et repart une fois. Superset coupé et fin de séance venus de la montre sont datés du geste (un repos déjà
   fini n'est pas lancé) ; en superset, la première série de la paire validée au poignet pose la question de la
   réserve, et le repos d'un échauffement validé à la montre ramène à la série du même exercice. Au retour à l'écran,
-  la relève par la base (`carnet_montre_appuis`) passe derrière le lot Bluetooth (5 s au plus). Geste `rouvrir`
+  la relève par la base (`carnet_montre_appuis`) passe derrière le lot Bluetooth (5 s au plus). Chaque geste peut porter `j`,
+  le jour du plan de la montre : la garde de jour juge sur lui (minuit), sur l'heure du geste sinon. Geste `rouvrir`
   (sans champ) : le « Reprendre » de la Liste depuis l'écran de fin de la montre, ignoré si la séance n'est pas terminée.
   **Coller la clé** : sans lien `#cle=` à scanner, l'accueil de l'APK a un champ
   « Clé du carnet » (`collerCle`, 16 caractères au moins, le serveur juge). La route v1 (`carnet_montre_publier` au

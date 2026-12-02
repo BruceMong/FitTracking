@@ -504,7 +504,7 @@ function decaler(nom, depuis, d) {
 // que la dernière.
 function oublierAppuiMontre(ligne) {
   if (!pont || !ligne?.m) return;
-  ecrire(ANNULES, [...lire(ANNULES, []), { id: ligne.m, ts: ligne.mt ?? lire(NOTES, {})[ligne.m] ?? null }]);
+  ecrireOuDire(ANNULES, [...lire(ANNULES, []), { id: ligne.m, ts: ligne.mt ?? lire(NOTES, {})[ligne.m] ?? null }]);
 }
 
 // Un échauffement fait retiré (d = -1) : les réglages des échauffements prévus suivent leur rang.
@@ -640,6 +640,9 @@ function direMemoirePleine() {
   etat("erreur", "mémoire pleine");
   if (!pleinDit) { pleinDit = true; toast("Mémoire du téléphone pleine : la séance n'est gardée que tant que l'appli reste ouverte. Capte du réseau pour l'envoyer."); }
 }
+// Une écriture qui compte hors de la séance du jour (séance d'un autre jour, appuis annulés, dernier geste de la
+// montre) : rend false et le dit si elle n'a pas tenu, pour que l'appelant ne tienne rien pour noté.
+const ecrireOuDire = (k, v) => ecrire(k, v) || (direMemoirePleine(), false);
 // Mémoire pleine : la séance du jour, qui n'existe qu'en mémoire, est envoyée telle quelle, une fois par version
 // (majEnvoyee : son doc.maj). Rend false si l'envoi a raté.
 let majEnvoyee = null;
@@ -2532,9 +2535,13 @@ function versionPont() { pontV = versionSuivante(pontV, Date.now()); ecrire("car
 // ne l'est plus (sans cela « rien de changé, rien de renvoyé » laissait la montre sur un état jamais reçu), et l'état
 // de cette clé, tel qu'il est maintenant, repart une fois (`essai`) ; encore en échec, on s'arrête là : le
 // prochain changement, ou le prochain dessin, le renverra. APK plus ancienne, sans statut : comme un succès.
+// L'échec d'un message qui n'est plus le dernier envoyé pour sa clé (pontDernier, sa version v) est ignoré : il
+// arrive parfois tard (DELAI_DEPASSE), un plus récent est déjà parti, et l'oublier ferait partir un troisième plan.
+const pontDernier = {};
 function envoyerPont(message, cleEnvoi, essai = false) {
+  pontDernier[cleEnvoi] = message.v;
   pont.envoyer({ message, cle: cleEnvoi }).then((x) => {
-    if (x?.ok !== false || x.statut === "REMPLACE") return;
+    if (x?.ok !== false || x.statut === "REMPLACE" || pontDernier[cleEnvoi] !== message.v) return;
     console.warn(`envoi du ${cleEnvoi} à la montre en échec (${x.statut})${essai ? "" : " : renvoyé une fois"}`);
     if (cleEnvoi === "plan") pontPlanVu = null; else pontReposVu = null;
     if (!essai) (cleEnvoi === "plan" ? envoyerPlanPont : envoyerReposPont)(true, true);
@@ -2613,7 +2620,7 @@ function appliquerGeste(brut) {
   const m = lireGeste(brut);
   if (!m) return "invalide";
   if (m.n <= pontDg) return "doublon";
-  pontDg = m.n; ecrire("carnet:montre-dg", pontDg);
+  pontDg = m.n; ecrireOuDire("carnet:montre-dg", pontDg);   // pas écrit : rejoué après un rechargement, c'est dit
   // Un geste d'un jour passé (lot lu le lendemain, la page rechargée sur le nouveau jour) ne s'applique pas à la
   // séance d'aujourd'hui : écarté, et acquitté avec le lot. Sauf l'appui, qui porte son jour et s'y range, et son
   // annulation, rangée au jour de l'appui. Le jour du geste est celui du plan de la montre (j) quand elle le
@@ -2884,7 +2891,7 @@ function seancePourAppui(j, autres, duJourSur = false) {
 // Un appui appliqué à la séance de son jour (seancePourAppui) ; rend le verdict de la garde ("noter" s'il a
 // été noté), ou "attente" si cette séance n'est pas sûre (rien n'est fait, ni journalisé : il sera relu). La
 // séance d'un autre jour est gardée dans `autres` le temps de l'intégration et écrite « à envoyer ». Pas de
-// repos pour elle. "annule" : l'appui a été annulé par la montre (même id et même ts), il ne revient pas.
+// repos pour elle (si elle ne s'écrit pas, mémoire pleine : "attente" aussi, et c'est dit). "annule" : l'appui a été annulé par la montre (même id et même ts), il ne revient pas.
 // "charge" : appui à 0 kg sur une charge pas encore choisie, pas noté (à l'appelant de le dire et de recaler la montre).
 function appliquerAppui(a, autres = new Map(), { duJourSur = false } = {}) {
   const quoi = `${a?.nom}, ${a?.quand}`;
@@ -2917,14 +2924,23 @@ function appliquerAppui(a, autres = new Map(), { duJourSur = false } = {}) {
       delete st.edits[a.k];
     }
   }
-  noterAppui(d, a);
+  const ligne = noterAppui(d, a);
   if (auJour && !a.ech && ssActif(a.nom)) {
     const part = partenaireSuperset(a.nom), e = d.exos.find((x) => x.nom === a.nom), pExo = d.exos.find((x) => x.nom === part);
     e.ss = clefSuperset(a.nom, part); if (pExo) pExo.ss = e.ss;
   }
   if (!auJour) {
     d.type = typeReel(d); d.maj = new Date().toISOString();
-    autres.set(a.jour, d); ecrire(k, { doc: d, sale: true });
+    // Mémoire pleine : la séance de ce jour-là n'existe qu'ici, le temps de l'intégration. La série est retirée et
+    // l'appui attend (curseur arrêté, rien de journalisé « notée ») : il sera relu quand l'écriture tiendra.
+    if (!ecrireOuDire(k, { doc: d, sale: true })) {
+      const e = d.exos.find((x) => x.nom === a.nom);
+      for (const l of [e.series, e.ech]) if (l?.includes(ligne)) l.splice(l.indexOf(ligne), 1);
+      if (e.ech && !e.ech.length) delete e.ech;
+      if (!e.series.length && !e.ech && !e.note && !e.hp) d.exos = d.exos.filter((x) => x !== e);
+      return "attente";
+    }
+    autres.set(a.jour, d);
   }
   if (auJour && pont) ecrire(NOTES, { ...lire(NOTES, {}), [a.id]: a.ts });   // le ts, pour une annulation
   journaliserMontre(`appli montre : ${quoi} notée`);
@@ -3196,13 +3212,13 @@ function dernierAppui(id, d = seanceDuJour()) {
 function annulerAppuiAutreJour(id, j, quand) {
   const d = seancePourAppui(j, new Map()), x = d ? ligneDAppui(id, d) : null;
   if (x && !dernierAppui(id, d)) return false;
-  ecrire(ANNULES_DE + j, [...lire(ANNULES_DE + j, []), { id, ts: x ? x.l[x.i].mt ?? null : null, avant: quand }]);
+  ecrireOuDire(ANNULES_DE + j, [...lire(ANNULES_DE + j, []), { id, ts: x ? x.l[x.i].mt ?? null : null, avant: quand }]);
   if (!x) return false;
   x.l.splice(x.i, 1);
   if (x.ech && !x.e.ech.length) delete x.e.ech;
   if (!x.e.series.length && !x.e.ech?.length && !x.e.note && !x.e.hp) d.exos = d.exos.filter((z) => z !== x.e);
   d.type = typeReel(d); d.maj = new Date().toISOString();
-  ecrire(`carnet:seance:${j}`, { doc: d, sale: true });
+  if (!ecrireOuDire(`carnet:seance:${j}`, { doc: d, sale: true })) return false;   // pas réécrite : rien d'annulé, et c'est dit
   journaliserMontre(`appli montre : ${x.e.nom} annulée (${j})`);
   synchroniser();
   return true;
@@ -3222,7 +3238,7 @@ function annulerAppui(id) {
   const s = seanceDuJour(), { e, ech, l, i } = x;
   if (pontFait === id) pontFait = null;
   const [ligne] = l.splice(i, 1);
-  if (pont) ecrire(ANNULES, [...lire(ANNULES, []), { id, ts: ligne.mt ?? lire(NOTES, {})[id] ?? null }]);
+  if (pont) ecrireOuDire(ANNULES, [...lire(ANNULES, []), { id, ts: ligne.mt ?? lire(NOTES, {})[id] ?? null }]);
   let effort = false;
   const { st, n } = lignesDe(e.nom);
   // L'échauffement annulé redevient prévu, à son rang, tel qu'il était ; ceux prévus après lui gardent leurs valeurs.

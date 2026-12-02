@@ -8,13 +8,13 @@ const lignes = (d) => (d?.exos || []).flatMap((e) => [...(e.series || []), ...(e
 // l'appui gardé sur la ligne). L'id seul ne suffit pas : il vaut le rang (« jour|nom|1 »), et une série retirée au
 // téléphone décale les suivantes sans changer leur marque ; l'appui suivant, sur le rang redevenu libre, porte
 // alors l'id d'une ligne qui existe encore, et il était refusé indéfiniment. Une ligne d'avant le 2026-12-02,
-// sans mt, garde l'ancienne règle (l'id suffit) tant que le rang visé est occupé.
+// sans mt, garde l'ancienne règle (l'id suffit, où qu'elle soit) : son heure n'est pas connue, et le jour de la
+// mise à jour la copie de son appui rendue par la base, sur un rang libre, aurait été notée en double.
 export function verdictAppui(d, a) {
   if (!a?.id || !a.nom || !a.jour || !Number.isInteger(a.k) || a.k < 0) return "invalide";
+  if (lignes(d).some((s) => s.m === a.id && (s.mt == null || s.mt === a.ts))) return "doublon";
   const e = d?.exos?.find((x) => x.nom === a.nom);
-  const occupe = ((a.ech ? e?.ech : e?.series)?.length || 0) >= a.k + 1;
-  if (lignes(d).some((s) => s.m === a.id && (s.mt == null ? occupe : s.mt === a.ts))) return "doublon";
-  return occupe ? "deja-note" : "noter";
+  return ((a.ech ? e?.ech : e?.series)?.length || 0) >= a.k + 1 ? "deja-note" : "noter";
 }
 
 // Ajoute la série de l'appui à la séance `d` (créée au besoin) et la rend. Un jour excusé ne l'est plus.

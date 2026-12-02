@@ -32,9 +32,20 @@ test("B. verdictAppui : doublon sur (id, heure) ; une ligne décalée qui porte 
   // la série du rang 1, notée par l'appui de 17:00, est passée au rang 0 (la première a été retirée)
   assert.equal(verdictAppui(d({ c: 42.5, r: 6, m: ID1, mt: a.ts }), a), "doublon");            // le même appui, par la base
   assert.equal(verdictAppui(d({ c: 42.5, r: 6, m: ID1, mt: a.ts }), { ...a, ts: a.ts + 90 }), "noter");   // un nouvel appui
-  // ligne d'avant (sans heure) : l'id suffit si le rang est occupé, sinon il est libre
-  assert.equal(verdictAppui(d({ c: 42.5, r: 6, m: ID1 }), a), "noter");
   assert.equal(verdictAppui({ jour: JOUR, exos: [{ nom: DC, series: [{ c: 1, r: 1 }, { c: 1, r: 1, m: ID1 }] }] }, a), "doublon");
+});
+
+// ── N. Ligne notée avant la mise à jour (marque m, sans heure mt)
+
+test("N. ligne d'avant la mise à jour (m sans mt) : l'id seul fait le doublon, même décalée sur un rang libre (sa copie par la base n'est pas notée en double)", async () => {
+  const a = appuiA(1, 120);
+  // la série du rang 1, notée par la version d'avant, puis la première retirée : elle est au rang 0, le rang 1 est libre
+  assert.equal(verdictAppui({ jour: JOUR, exos: [{ nom: DC, series: [{ c: 42.5, r: 6, m: ID1 }] }] }, a), "doublon");
+  // le jour de la mise à jour : séance du matin notée par le Bluetooth (sans mt), la base rend les mêmes appuis
+  const deja = { [`carnet:seance:${JOUR}`]: { doc: { jour: JOUR, type: "push", note: "", exos: [{ nom: DC, series: [{ c: 42.5, r: 6, t: "16:58:00", m: ID1 }] }] }, sale: false } };
+  const b = await chargerCarnet({ stockage: avecCle(deja), reponses: { carnet_montre_appuis: () => [{ id: 1, appui: appui(1) }] } });
+  await b.attendre();
+  assert.equal(series(b).length, 1);
 });
 
 test("B. série retirée au téléphone avant la dernière : l'appui suivant de la montre est noté, sa copie par la base non, et annuler vise la bonne ligne", async () => {
@@ -457,4 +468,80 @@ test("M. page rechargée à 00:06, geste fin de 00:05 fait sur le plan de la vei
   const { j, ...sansJ } = fin;
   await recevoir(c, sansJ);
   assert.equal(c.json("doc.fin"), fin.ts);
+});
+
+// ── O. Mémoire du téléphone pleine : une écriture qui ne tient pas est dite, et rien n'est tenu pour noté
+
+// localStorage refuse les clés qui commencent par l'un des préfixes (QuotaExceededError).
+const memoirePleinePour = (b, ...prefixes) => b.evaluer(`{ const vrai = localStorage.setItem.bind(localStorage);
+  localStorage.setItem = (k, v) => { if (${q(prefixes)}.some((p) => k.startsWith(p))) throw new Error("QuotaExceededError"); vrai(k, v); }; }`);
+
+test("O. appui d'un autre jour dont la séance ne s'écrit pas : pas noté, en attente (curseur arrêté), mémoire pleine dite", async () => {
+  const etat = { appuis: [] };
+  const b = await carnet(avecCle(), { reponses: { carnet_montre_appuis: () => etat.appuis } });
+  memoirePleinePour(b, `carnet:seance:${HIER}`);
+  etat.appuis = [{ id: 5, appui: appuiHier() }];
+  await b.evaluer("integrerAppuis()"); await b.attendre();
+  assert.equal(seanceHier(b), null);
+  assert.equal(b.stockage()["carnet:montre-appui"] ?? 0, 0);
+  assert.equal(b.json("etatVu.texte"), "mémoire pleine");
+  assert.ok(!(b.journalMontre() || []).some((x) => /notée/.test(x.quoi)));
+  assert.equal(b.appels.some((x) => x.fonction === "carnet_ecrire" && x.corps.p_jour === HIER), false);
+  // par le Bluetooth aussi : rien de noté
+  assert.equal(b.json(`appliquerAppui(${q(appuiHier())})`), "attente");
+});
+
+test("O. annulation d'un appui d'un autre jour, séance qui ne se réécrit pas : la série n'est pas dite annulée, mémoire pleine dite", async () => {
+  const b = await carnet();
+  await recevoir(b, gesteAppui(N, appuiHier()));
+  memoirePleinePour(b, `carnet:seance:${HIER}`);
+  assert.equal(b.json(`annulerAppuiAutreJour(${q(appuiHier().id)}, ${q(HIER)}, ${TS_HIER + 20000})`), false);
+  await b.attendre();
+  assert.equal(seanceHier(b).exos[0].series.length, 1);
+  assert.equal(b.json("etatVu.texte"), "mémoire pleine");
+  assert.ok(!b.journalMontre().some((x) => /annulée/.test(x.quoi)));
+});
+
+test("O. appuis annulés ou dernier geste qui ne s'écrivent pas : mémoire pleine dite (toast), le geste s'applique quand même", async () => {
+  const plein = (b) => b.json("toasts").some((t) => /Mémoire du téléphone pleine/.test(t));
+  const redire = (b) => b.evaluer("pleinDit = false; toasts.length = 0");
+  const b = await carnet();
+  espionToasts(b);
+  await recevoir(b, gesteAppui(N, appuiA(0, 100)));
+  // le numéro du dernier geste
+  memoirePleinePour(b, "carnet:montre-dg");
+  await recevoir(b, { ...geste(N + 1, "plus15"), ts: MAINTENANT - 5000 });
+  assert.deepEqual([b.json("pontDg"), b.json("minu.duree"), plein(b)], [N + 1, 165, true]);
+  // l'annulation de la montre
+  redire(b); memoirePleinePour(b, "carnet:montre-annules:");
+  assert.equal(b.json(`annulerAppui(${q(ID0)})`), true);
+  assert.deepEqual([series(b), plein(b)], [[], true]);
+  // une série de la montre retirée au téléphone, et l'annulation d'un appui d'un autre jour
+  const c = await carnet();
+  espionToasts(c);
+  await recevoir(c, gesteAppui(N, appuiA(0, 100)));
+  memoirePleinePour(c, "carnet:montre-annules:");
+  c.evaluer(`retirerSerie(${q(DC)}, 0)`);
+  assert.equal(plein(c), true);
+  redire(c); c.evaluer(`annulerAppuiAutreJour("${HIER}|x|0", ${q(HIER)}, 1)`);
+  assert.equal(plein(c), true);
+});
+
+// ── P. Échec tardif d'un envoi déjà dépassé
+
+test("P. l'échec d'un plan (ou d'un repos) qui n'est plus le dernier envoyé est ignoré : ni oubli du vu, ni renvoi", async () => {
+  const b = await carnet();
+  b.evaluer(`globalThis.console = { ...console, warn() {} }`);
+  b.pont.statuts.push(ECHEC, "SUCCESS");   // le premier échoue alors que le second, plus récent, est déjà parti
+  b.evaluer("envoyerPlanPont(true); envoyerPlanPont(true)"); await b.attendre();
+  assert.deepEqual(cles(b), ["plan", "plan"]);
+  assert.notEqual(b.json("pontPlanVu"), null);
+  b.pont.vider(); b.pont.statuts.push(ECHEC, "SUCCESS");
+  b.evaluer("envoyerReposPont(true); envoyerReposPont(true)"); await b.attendre();
+  assert.deepEqual(cles(b), ["repos", "repos"]);
+  assert.notEqual(b.json("pontReposVu"), null);
+  // le dernier envoyé qui échoue repart toujours une fois
+  b.pont.vider(); b.pont.statuts.push("SUCCESS", ECHEC);
+  b.evaluer("envoyerPlanPont(true); envoyerPlanPont(true)"); await b.attendre();
+  assert.deepEqual(cles(b), ["plan", "plan", "plan"]);
 });
