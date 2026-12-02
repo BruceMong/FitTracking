@@ -250,3 +250,26 @@ test("G. fin de séance par la montre : l'heure de fin est celle du geste", asyn
   b.evaluer("reprendreSeance(); terminerSeance()");
   assert.equal(b.json("doc.fin"), MAINTENANT);   // au téléphone : maintenant
 });
+
+// ── H. Superset : la réserve de la première série de la paire validée au poignet
+
+test("H. superset, première série de la paire validée à la montre (sans repos) : l'enchaînement est à l'écran avec la question de la réserve, comme au téléphone", async () => {
+  const b = await carnet();
+  const tri = { id: `${JOUR}|${TRI}|0`, nom: TRI, jour: JOUR, quand: "série 1/3 · superset", ech: false, k: 0, c: 20, r: 12, t: "16:59:30",
+    ts: MAINTENANT / 1000 - 30, repos: 0 };
+  await recevoir(b, gesteAppui(N, tri));
+  assert.deepEqual(b.json("[minu.mode, minu.nom, minu.ssFrom, minu.debut, minu.appui]"), ["superset", ELE, TRI, tri.ts * 1000, tri.id]);
+  assert.deepEqual(b.json("minu.effort"), { nom: TRI, i: 0, vise: 12 });
+  assert.equal(b.json("exoGrand()"), ELE);
+  assert.equal(deplier(dernier(b, "plan"))[0].nom, ELE);
+  // la réserve répondue à la montre se note ; l'appui du partenaire lance le repos de la paire, avec sa propre question
+  await recevoir(b, { ...geste(N + 1, "reserve", { nom: TRI, k: 0, e: 2 }), ts: tri.ts * 1000 + 5000 });
+  assert.equal(series(b, TRI)[0].e, 2);
+  const ele = { ...tri, id: `${JOUR}|${ELE}|0`, nom: ELE, c: 8, r: 9, ts: tri.ts + 20, repos: 120 };
+  await recevoir(b, gesteAppui(N + 2, ele));
+  assert.deepEqual(b.json("[minu.mode, minu.effort.nom]"), ["repos", ELE]);
+  // annulé avant la série du partenaire : l'enchaînement tombe avec la série
+  const c = await carnet();
+  await recevoir(c, gesteAppui(N, tri), { ...geste(N + 1, "annuler", { id: tri.id }), ts: tri.ts * 1000 + 5000 });
+  assert.deepEqual(c.json("[minu, seanceDuJour().exos]"), [null, []]);
+});

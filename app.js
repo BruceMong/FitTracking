@@ -1594,6 +1594,13 @@ function noterSerie(nom, t = new Date().toTimeString().slice(0, 8)) {
   return { e, L, k0, n, mode, ci };
 }
 
+// Superset actif : le partenaire de `nom`, s'il a une série de retard sur lui et n'est pas fini (il s'enchaîne sans
+// repos), sinon null. Jugé sur la séance telle qu'elle est, la série de `nom` déjà notée.
+function partenaireEnRetard(nom) {
+  if (!ssActif(nom)) return null;
+  const s = seanceDuJour(), part = partenaireSuperset(nom), n = (x) => s.exos.find((e) => e.nom === x)?.series?.length || 0;
+  return n(part) < schemaDe(part).series && n(part) < n(nom) ? part : null;
+}
 // Ce qui suit la série que noterSerie vient de noter, sans aucun effet :
 // - { quoi: "superset", part } : le partenaire est encore en retard, on l'enchaîne sans repos ;
 // - { quoi: "fin", autre } : l'exercice est fini ; autre : un autre exercice affiché a encore des séries ;
@@ -1606,7 +1613,7 @@ function suiteApres(nom, { e, L, k0, n }) {
   const pExo = part ? s.exos.find((x) => x.nom === part) : null;
   const selfFini = e.series.length >= n && !L.some((x) => x.k > k0);
   const partFini = pExo ? pExo.series.length >= schemaDe(part).series : false;
-  if (ssOn && !partFini && (pExo?.series.length || 0) < e.series.length) return { quoi: "superset", part };
+  if (partenaireEnRetard(nom)) return { quoi: "superset", part };
   if (selfFini && (!ssOn || partFini)) return { quoi: "fin", autre: exosAffiches(s).some((x) => x !== nom && resteSeries(x)) };
   if (ssOn && !partFini) return { quoi: "repos", duree: 120, ss: true };
   return { quoi: "repos", duree: reposDe(nom) };   // partenaire fini : l'exercice se finit seul, à son repos
@@ -2597,6 +2604,16 @@ function reposDepuisAppli(a, { ts, effort = false } = {}) {
   ouvert = a.nom; exoChoisi = null;
   // Par le pont, la fin déjà passée n'est jugée qu'après le lot de gestes (recevoirUneFois, reposDuLot).
   const fin = ts == null ? finReposAppui(a, Date.now()) : a.repos ? ts + a.repos * 1000 : null;
+  // Première série d'une paire en superset validée au poignet (pas de repos, le partenaire s'enchaîne) : le même
+  // écran d'enchaînement qu'après « Série faite » au téléphone, daté du geste, et la question de la réserve avec
+  // lui (sans minuteur, elle n'était jamais posée ici pour cette série).
+  const part = !fin && effort && !a.ech && a.jour === jour ? partenaireEnRetard(a.nom) : null;
+  if (part) {
+    enchainerSuperset(part, a.nom);
+    minu.debut = ts; minu.appui = a.id;
+    poserEffort(a); garder();
+    return;
+  }
   if (!fin) {
     const avant = minu;
     minu = { nom: a.nom, mode: "repos", ech: !!a.ech }; ouvert = exoGrand(); minu = avant;
@@ -2610,11 +2627,13 @@ function reposDepuisAppli(a, { ts, effort = false } = {}) {
   if (a.ech) minu.ech = true;
   if (ts != null) { minu.debut = ts; reposDuLot = minu; }
   // Une fin déjà passée a sonné à la montre : pas une seconde fois ici (prolongé par +15, il sonnera à sa fin).
-  if (effort && !a.ech && a.jour === jour) {
-    const { e, mode, ci } = lignesDe(a.nom), i = e?.series?.findLastIndex((x) => x.m === a.id) ?? -1;
-    if (mode === "charge" && i >= 0) minu.effort = { nom: a.nom, i, vise: ci?.rs?.[i] ?? ci?.r ?? schemaDe(a.nom).reps };
-  }
+  if (effort && !a.ech && a.jour === jour) poserEffort(a);
   sonne = fin <= Date.now(); garder();
+}
+// La question de la réserve de la série notée par l'appui a, sur le minuteur en cours (séries avec charge seulement).
+function poserEffort(a) {
+  const { e, mode, ci } = lignesDe(a.nom), i = e?.series?.findLastIndex((x) => x.m === a.id) ?? -1;
+  if (mode === "charge" && i >= 0) minu.effort = { nom: a.nom, i, vise: ci?.rs?.[i] ?? ci?.r ?? schemaDe(a.nom).reps };
 }
 
 // Une ligne du journal de la carte « Valider depuis la montre » (même format que sw.js : 12 dernières). Les
