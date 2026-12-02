@@ -1,5 +1,5 @@
 -- Migration « appuis de la montre : un appui = un id ET une heure ».
--- Écrite le 2026-12-02. Appliquée en production le : (pas encore appliquée).
+-- Écrite le 2026-12-02. Appliquée en production le 2026-12-02 (migration « montre_appuis_ts », accord de Bruce ; 251 lignes avant et après).
 --
 -- Avant : montre_appuis n'acceptait qu'une ligne par `serie` (l'id de l'appui, « jour|exercice|rang »). Une série
 -- retirée puis refaite au poignet hors liaison porte le même id et une autre heure : `on conflict (serie) do nothing`
