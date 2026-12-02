@@ -24,12 +24,13 @@ const JOURS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "s
 const $ = (s) => document.querySelector(s);
 const lire = (k, defaut = null) => { try { return JSON.parse(localStorage.getItem(k)) ?? defaut; } catch { return defaut; } };
 // Rend false quand l'écriture n'a pas tenu (mémoire du navigateur pleine) : une séance qui ne s'écrit pas est dite
-// (memoirePleine, lue par sauver et synchroniser), jamais annoncée « enregistrée ».
+// (memoirePleine, lue par synchroniser), jamais annoncée « enregistrée ». Seul sauver() pose ou lève memoirePleine :
+// c'est « la séance du jour, telle qu'elle est en mémoire, n'est pas écrite ». Une autre écriture de séance qui tient
+// (l'ancienne copie réécrite après son envoi, la séance d'un autre jour) ne dit rien de celle-là.
 let memoirePleine = false, seancesLues = null;
 const ecrire = (k, v) => {
   if (k.startsWith("carnet:seance")) seancesLues = null;
-  try { localStorage.setItem(k, JSON.stringify(v)); if (k.startsWith("carnet:seance:")) memoirePleine = false; return true; }
-  catch { if (k.startsWith("carnet:seance:")) memoirePleine = true; return false; }
+  try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; }
 };
 const aujourdhui = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
 const kg = (c) => (c === 0 ? "pdc" : c == null ? "?" : String(c).replace(".", ","));
@@ -554,10 +555,10 @@ function typeReel(d) {
 function sauver() {
   doc.type = typeReel(doc);
   doc.maj = new Date().toISOString();
-  const tenu = ecrire(`carnet:seance:${jour}`, { doc, sale: true });
+  memoirePleine = !ecrire(`carnet:seance:${jour}`, { doc, sale: true });
   clearTimeout(envoi);
   envoi = setTimeout(synchroniser, 800);
-  if (tenu) etat("attente", "à envoyer"); else direMemoirePleine();
+  if (memoirePleine) direMemoirePleine(); else etat("attente", "à envoyer");
 }
 // La séance n'a pas pu être écrite sur le téléphone : elle part quand même à la base (envoyerEnMemoire), et c'est dit.
 let pleinDit = false;
@@ -565,13 +566,17 @@ function direMemoirePleine() {
   etat("erreur", "mémoire pleine");
   if (!pleinDit) { pleinDit = true; toast("Mémoire du téléphone pleine : la séance n'est gardée que tant que l'appli reste ouverte. Capte du réseau pour l'envoyer."); }
 }
-// Mémoire pleine : la séance du jour, qui n'existe qu'en mémoire, est envoyée telle quelle.
+// Mémoire pleine : la séance du jour, qui n'existe qu'en mémoire, est envoyée telle quelle, une fois par version
+// (majEnvoyee : son doc.maj). Rend false si l'envoi a raté.
+let majEnvoyee = null;
 async function envoyerEnMemoire() {
-  try { await api("carnet_ecrire", { p_jour: doc.jour, p_doc: doc }); etat("attente", "envoyé, mais mémoire pleine"); return true; }
-  catch { direMemoirePleine(); return false; }
+  const maj = doc.maj;
+  if (maj === majEnvoyee) return true;
+  try { await api("carnet_ecrire", { p_jour: doc.jour, p_doc: doc }); majEnvoyee = maj; return true; }
+  catch { return false; }
 }
 
-let enCours = false, relancer = false;
+let enCours = false, relancer = false, reessai = 0;
 async function synchroniser() {
   if (!cle) return;
   if (enCours) { relancer = true; return; }   // un envoi à la fois ; celui-ci repartira à la fin
@@ -593,11 +598,15 @@ async function synchroniser() {
       if (e.code === "28000") { etat("erreur", "clé refusée"); enCours = false; return; }
     }
   }
-  if (memoirePleine && doc) { await envoyerEnMemoire(); enCours = false; if (relancer) { relancer = false; return synchroniser(); } setTimeout(synchroniser, 30000); return; }
+  // Après les copies écrites : la séance du jour restée en mémoire part en dernier, elle est la plus récente.
+  if (memoirePleine && doc && !(await envoyerEnMemoire())) reste++;
   enCours = false;
   if (change || relancer) { relancer = false; return synchroniser(); }
   if (nPhotos) envoyerPhotos();
-  if (reste) { etat("attente", navigator.onLine ? "réessai…" : "hors ligne · gardé ici"); setTimeout(synchroniser, 30000); }
+  // Un seul réessai en attente à la fois (chaque appel en empilait un de plus).
+  clearTimeout(reessai);
+  if (reste) { etat(memoirePleine ? "erreur" : "attente", memoirePleine ? "mémoire pleine, pas envoyé" : navigator.onLine ? "réessai…" : "hors ligne · gardé ici"); reessai = setTimeout(synchroniser, 30000); }
+  else if (memoirePleine) { etat("attente", "envoyé, mais mémoire pleine"); publierPlan(); }
   else { etat("ok", "enregistré ✓"); publierPlan(); }   // rien en attente : le plan suit la séance
 }
 
@@ -609,13 +618,13 @@ let chargement = Promise.resolve(), luServeur = false, luA = 0;
 async function charger(leger = false) {
   if (!(leger && luServeur && Date.now() - luA < 60000)) await (chargement = lireServeur());
   reveil++;
-  synchroniser(); dessiner();
+  synchroniser(); dessiner(true);
   // Les appuis de l'appli montre d'abord : le plan publié (forcé) les a déjà retirés.
   integrerAppuis().then(() => publierPlan(true));
 }
 async function lireServeur() {
   try {
-    const r = await api("carnet_lire");
+    const r = await api("carnet_lire", {}, 45000);   // ~200 ko : plus long à lire qu'un envoi
     if (r?.contexte) { ctx = r.contexte; ecrire("carnet:ctx", ctx); }
     distantes = r?.seances || [];
     ecrire("carnet:seances", distantes);
@@ -628,7 +637,7 @@ async function lireServeur() {
     }
     // Le type proposé à l'ouverture venait du cache du téléphone : tant que rien n'est noté ni choisi, il suit
     // la rotation telle que le serveur la connaît (séance racontée au PC, premier lancement).
-    if (typeAuto && doc && !doc.exos.length && !local) { const t = prochaine(); doc.type = t === "repos" ? "autre" : t; }
+    if (typeAuto && doc && !doc.exos.length && !local && !serveur) { const t = prochaine(); doc.type = t === "repos" ? "autre" : t; }
     luServeur = true; luA = Date.now();
     etat("ok", ctx?.genere ? `PC vu ${ctx.genere.slice(8, 10)}/${ctx.genere.slice(5, 7)} ${ctx.genere.slice(11, 16)}` : "");
   } catch (e) {
@@ -652,9 +661,13 @@ function etat(classe, texte) {
 const etatTon = () => (etatVu.classe === "erreur" ? "rouge" : "jaune");
 const etatCourt = () => (etatVu.classe === "attente" || etatVu.classe === "erreur" ? ` · ${etatVu.texte}` : "");
 // La fin du sous-titre de la vue Exercice : où en est la séance, et ce qui n'est pas encore enregistré.
-function suiviGrand(s) {
+// En série, l'en-tête porte aussi ‹ › ☰ ⋯ et son sous-titre est coupé à deux lignes : le suivi y serait tronqué
+// (« 1/23… »), il passe en première ligne des infos (ligne : true), celle qui reste quand la fenêtre rétrécit.
+function suiviGrand(s, ligne = false) {
   const { faites, prevues, duree } = avancement(s);
-  return `${faites ? ` · ${faites}/${prevues} séries${duree ? ` · ${duree}` : ""}` : ""}<span id="g-etat" class="${etatTon()}">${esc(etatCourt())}</span>`;
+  const txt = faites ? `${faites}/${prevues} séries${duree ? ` · ${duree}` : ""}` : "";
+  const et = `<span id="g-etat" class="${etatTon()}">${esc(etatCourt())}</span>`;
+  return ligne ? `<div class="g-suivi">${txt ? `séance : ${txt}` : ""}${et}</div>` : `${txt ? ` · ${txt}` : ""}${et}`;
 }
 
 // ───────────────────────────────────────── l'écran
@@ -688,7 +701,10 @@ function exosAffiches(d) {
   return prevus;
 }
 
-function dessiner() {
+// fond : un réaffichage qui ne vient pas d'un geste (lecture du serveur, photo envoyée). Lui seul attend qu'un champ
+// en cours de saisie soit quitté ; un geste (bouton, série glissée, montre) redessine toujours, sinon la Liste restait
+// périmée sous un champ gardé actif clavier fermé, et un second glissement visait la mauvaise série.
+function dessiner(fond = false) {
   // Point commun à tous les gestes : la saisie du jour est gardée, et un changement (saisie, paire de
   // superset activée, exercice proposé ensuite : « suiv », « go », une carte ouverte) republie le plan pour
   // la montre 1,5 s plus tard.
@@ -703,7 +719,7 @@ function dessiner() {
   grandVu = vueExercice();
   if (grandVu) { ecranAllume(); if (!history.state?.exercice) history.pushState({ exercice: 1 }, ""); }
   else if (verrou && !minu && (onglet !== "seance" || doc?.fin)) verrou.release?.().catch?.(() => {});   // hors séance, l'écran peut s'éteindre
-  dessinerPage(); majGrand(true); majRepos(); majFeuille();
+  dessinerPage(fond === true); majGrand(true); majRepos(); majFeuille();
   envoyerPlanPont();
 }
 
@@ -727,10 +743,10 @@ function avancement(s) {
   return { faites, prevues, duree };
 }
 
-function dessinerPage() {
+function dessinerPage(fond = false) {
   const app = $("#app");
   const actif = document.activeElement;
-  if (cle && pageOnglet === onglet && (actif?.tagName === "INPUT" || actif?.tagName === "TEXTAREA") && app.contains(actif) === true) {
+  if (fond && cle && pageOnglet === onglet && (actif?.tagName === "INPUT" || actif?.tagName === "TEXTAREA") && app.contains(actif) === true) {
     pageEnAttente = true; return;
   }
   pageEnAttente = false; pageOnglet = onglet; clearTimeout(pageTard);
@@ -1934,9 +1950,12 @@ function photosReq(mode, action) {
     r.onupgradeneeded = () => r.result.createObjectStore("file", { keyPath: "id", autoIncrement: true });
     r.onsuccess = () => ok((pdb = r.result)); r.onerror = () => ko(r.error);
   });
+  // Résolue à la fin de la transaction, pas au succès de la requête : un refus à la validation (quota) doit lever,
+  // sinon la photo était comptée sans être gardée.
   return ouvrir.then((db) => new Promise((ok, ko) => {
-    const req = action(db.transaction("file", mode).objectStore("file"));
-    req.onsuccess = () => ok(req.result); req.onerror = () => ko(req.error);
+    db.onclose = () => { pdb = null; };
+    const tx = db.transaction("file", mode), req = action(tx.objectStore("file"));
+    tx.oncomplete = () => ok(req.result); tx.onerror = tx.onabort = () => ko(tx.error || req.error);
   }));
 }
 async function photoAjouter(p) {
@@ -1964,7 +1983,7 @@ async function reprendrePhotos() {
       if (vieilles.length > 1) ecrire("carnet:photos", vieilles.slice(1)); else localStorage.removeItem("carnet:photos");
     }
     nPhotos = await photosReq("readonly", (st) => st.count());
-    if (nPhotos) { dessiner(); envoyerPhotos(); }
+    if (nPhotos) { dessiner(true); envoyerPhotos(); }
   } catch (e) { console.warn("file des photos illisible", e?.message); }
 }
 
@@ -1984,12 +2003,12 @@ async function envoyerPhotos() {
     }
   } catch (e) { console.warn("envoi des photos", e?.message); }
   finally { envoiPhotos = false; }
-  dessiner();
+  dessiner(true);
 }
 
 document.addEventListener("focusout", (ev) => {
   // 300 ms : le bouton touché pour quitter le champ reçoit son clic (et redessine lui-même) avant.
-  if (pageEnAttente) { clearTimeout(pageTard); pageTard = setTimeout(() => { if (pageEnAttente) dessiner(); }, 300); }
+  if (pageEnAttente) { clearTimeout(pageTard); pageTard = setTimeout(() => { if (pageEnAttente) dessiner(true); }, 300); }
 });
 document.addEventListener("keydown", (ev) => {
   if (ev.key === "Enter" && ev.target?.id === "poids") { ev.target.blur(); noterPoids(); dessiner(); }
@@ -3224,8 +3243,8 @@ function corpsGrand(etat) {
     const fl = (g, c) => (autre && !ss ? `<button class="g-fleche" data-g="${g}" aria-label="${g === "prec" ? "Exercice précédent" : "Exercice suivant"}">${c}</button>` : "");
     const groupe = groupeDe(nom), infos = infosGrand(nom, s);
     return `<div class="g-tete">${fl("prec", "‹")}<div class="g-titre"><b>${esc(nom)}</b>
-        <span>${ss ? "⚡ superset, sans repos · " : ""}exercice ${tous.indexOf(nom) + 1} sur ${tous.length}${groupe ? ` · ${esc(groupe)}` : ""}${fini ? " · terminé ✓" : ""}${suiviGrand(s)}</span></div>${fl("suiv", "›")}${outils}</div>
-      <div class="g-infos">${infos}</div>
+        <span>${ss ? "⚡ superset, sans repos · " : ""}exercice ${tous.indexOf(nom) + 1} sur ${tous.length}${groupe ? ` · ${esc(groupe)}` : ""}${fini ? " · terminé ✓" : ""}</span></div>${fl("suiv", "›")}${outils}</div>
+      <div class="g-infos">${suiviGrand(s, true)}${infos}</div>
       ${pastillesGrand(nom)}
       ${fini ? `<div class="g-milieu"></div>
       <div class="g-actions">${autre ? `<button class="g-second" data-g="suiv">Exercice suivant ›</button>` : ""}
@@ -3692,15 +3711,19 @@ caches?.keys?.().then((ks) => { const v = ks.find((k) => k.startsWith("fittracki
 // compris) ; une nouvelle version recharge d'elle-même par controllerchange. Hors ligne : le cache.
 $("#maj").addEventListener("click", async (ev) => {
   ev.currentTarget.textContent = "mise à jour…"; ev.currentTarget.disabled = true;
-  // Le service worker sert le cache d'abord : si aucune nouvelle version ne s'annonce (sw.js inchangé), le cache de
-  // l'appli est vidé pour que le rechargement reprenne chaque fichier au serveur. Hors ligne, on ne vide rien.
+  // Le service worker sert le cache d'abord : si aucune nouvelle version ne s'annonce (sw.js inchangé), il reprend
+  // lui-même chaque fichier de l'appli au serveur et ne remplace son cache que si tous sont arrivés (rafraichir, sw.js).
+  // Le cache n'est jamais vidé : réseau qui flanche, l'appli se rouvre comme avant.
   try {
     const reg = await navigator.serviceWorker?.getRegistration();
     await reg?.update();
-    if (navigator.onLine && reg && !reg.installing && !reg.waiting) {
-      await reg.unregister();   // le rechargement le réinstalle : tout le cache (fiches comprises) est repris au serveur
-      for (const k of await caches.keys()) if (k.startsWith("fittracking-")) await caches.delete(k);
-    }
+    const sw = navigator.serviceWorker?.controller;
+    if (sw && reg && !reg.installing && !reg.waiting) await new Promise((ok) => {
+      const fini = (e) => { if (e.data && "rafraichi" in e.data) { navigator.serviceWorker.removeEventListener("message", fini); ok(); } };
+      navigator.serviceWorker.addEventListener("message", fini);
+      setTimeout(ok, 15000);
+      sw.postMessage({ rafraichir: true });
+    });
   } catch {}
   location.reload();
 });

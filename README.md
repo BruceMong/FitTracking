@@ -137,12 +137,15 @@ service worker) pour noter ses séries au téléphone, à la salle, même sans r
 - **Audit du 2026-12-02 (v59)**, régressions dans `test/audit-2026-12.test.mjs` :
   - *Cache d'abord* : le service worker sert l'appli depuis son cache (ouverture immédiate quand la salle capte mal) ; une
     nouvelle version arrive par `sw.js`, installée en entier (`cache: "reload"`) puis rechargée. **Chaque publication change
-    `VERSION`**, sinon elle n'arrive pas ; « Mettre à jour » désinstalle le service worker et vide le cache si rien de neuf ne s'annonce.
+    `VERSION`**, sinon elle n'arrive pas ; « Mettre à jour », si rien de neuf ne s'annonce, fait reprendre les fichiers de l'appli par le
+    service worker (`rafraichir`), sans jamais vider le cache. Les photos des fiches sont reprises de l'ancien cache à
+    l'installation : une photo changée change de nom.
   - *Mémoire du téléphone* : les séances lues une fois par écriture (`seancesLues`), celles de plus de 120 jours déjà envoyées
     purgées au démarrage, les photos en attente dans IndexedDB (`carnet-photos`) et non plus dans le `localStorage` ; une
     séance qui ne s'écrit pas est dite (« mémoire pleine ») et part quand même à la base. Appels à la base abandonnés après
     15 s (60 s pour une photo) ; au retour à l'écran, pas de relecture si la dernière a moins d'une minute.
-  - *Saisie* : la page n'est pas réécrite sous un champ en cours de saisie ; le poids tapé survit à un réaffichage, se valide
+  - *Saisie* : un réaffichage de fond (`dessiner(true)` : lecture du serveur, photo envoyée) ne réécrit pas la page sous un
+    champ en cours de saisie, un geste la réécrit toujours ; le poids tapé survit à un réaffichage, se valide
     par Entrée, une valeur illisible est refusée sans rien effacer.
   - *Séance* : le type proposé suit le serveur tant que rien n'est noté ni choisi ; le bilan ne compare pas un exercice en
     cours ; « Fin de séance » aussi dans le menu ⋯ ; sous-titre de la vue Exercice : séries faites sur prévues, durée, et ce

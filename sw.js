@@ -209,6 +209,12 @@ self.addEventListener("message", (e) => {
       vibrate: [300, 150, 300], data: { test: true }, actions: [{ action: "serie", title: "Série faite" }] })));
     return;
   }
+  if (e.data?.rafraichir) {   // bouton « Mettre à jour » sans nouvelle version : les fichiers de l'appli repris au serveur
+    // addAll n'écrit rien si un seul fichier manque : le cache reste entier, l'ancien ou le nouveau.
+    e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FICHIERS.map((u) => new Request(u, { cache: "reload" }))))
+      .then(() => e.source?.postMessage({ rafraichi: true }), () => e.source?.postMessage({ rafraichi: false })));
+    return;
+  }
   if (e.data?.accuse) {   // la page a traité l'appui : confirmation sur la montre
     accuses.get(e.data.accuse)?.();
     e.waitUntil(Promise.all([journal(e.data.texte || "noté par le carnet"),

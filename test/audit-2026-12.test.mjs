@@ -138,3 +138,36 @@ test("menu ⋯ : « Fin de séance » mène à la confirmation de la Liste", asy
   assert.equal(b.json("finAConfirmer"), true);
   assert.equal(b.json("vue"), "liste");
 });
+
+// Relecture indépendante du 2026-12-02.
+test("mémoire pleine, une copie plus ancienne encore à envoyer : la séance en mémoire part aussi, jamais « enregistré ✓ »", async () => {
+  const b = await chargerCarnet({ stockage: avecCle() });
+  b.evaluer(`validerSerie(${q(DC)})`);   // série 1 : écrite, à envoyer
+  b.evaluer(`{ const vrai = localStorage.setItem.bind(localStorage), k0 = "carnet:seance:${JOUR}", max = localStorage.getItem(k0).length + 5;
+    localStorage.setItem = (k, v) => { if (k === k0 && String(v).length > max) throw new Error("QuotaExceededError"); vrai(k, v); }; }`);
+  b.evaluer(`validerSerie(${q(DC)})`);   // série 2 : refusée par le quota
+  assert.equal(b.json("memoirePleine"), true);
+  b.appels.length = 0;
+  await b.evaluer("synchroniser()");
+  const envois = b.appels.filter((a) => a.fonction === "carnet_ecrire").map((a) => a.corps.p_doc.exos[0].series.length);
+  assert.deepEqual(envois, [1, 2]);   // la copie écrite, puis la séance en mémoire
+  assert.equal(b.json("memoirePleine"), true);
+  assert.equal(b.json("etatVu.texte"), "envoyé, mais mémoire pleine");
+  b.appels.length = 0;
+  await b.evaluer("synchroniser()");   // rien de neuf : pas de renvoi
+  assert.equal(b.appels.filter((a) => a.fonction === "carnet_ecrire").length, 0);
+});
+
+test("un geste redessine toujours la page ; seul un réaffichage de fond attend la fin d'une saisie", async () => {
+  const b = await chargerCarnet({ stockage: avecCle(enCours([{ c: 42.5, r: 6, t: "16:00:00" }])) });
+  // un champ de la page a le clavier
+  b.evaluer(`allerListe(); dessiner(); globalThis.champ = { tagName: "TEXTAREA" }; document.activeElement = champ;
+    globalThis.vraiApp = $("#app"); globalThis.ecrits = 0;
+    document.querySelector = (sel) => (sel === "#app" ? { contains: (x) => x === champ, set innerHTML(v) { ecrits++; }, get innerHTML() { return ""; } } : vraiApp)`);
+  b.evaluer("dessiner(true)");
+  assert.equal(b.json("[ecrits, pageEnAttente]")[0], 0);
+  assert.equal(b.json("pageEnAttente"), true);
+  b.evaluer("dessiner()");
+  assert.equal(b.json("ecrits"), 1);
+  assert.equal(b.json("pageEnAttente"), false);
+});
