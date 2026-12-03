@@ -397,6 +397,20 @@
     border-radius: 12px; padding: 10px 14px; display: none; align-items: center; justify-content: space-between; gap: 10px; z-index: 40; font-size: 15px; }
   #toast.vu { display: flex; }
   #toast button { border: 0; background: none; color: var(--bleu); font-weight: 700; font-size: 15px; padding: 6px 0; }
+  /* Progrès : la liste des exercices (une ligne à toucher par exercice, ses courbes dessous quand elle est ouverte) */
+  .exo-aide { margin: 0 4px 8px; }
+  .exo-groupe { margin: 14px 4px 6px; font-size: 13px; font-weight: 600; color: var(--doux); text-transform: uppercase; letter-spacing: .04em; }
+  .exo-l { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 56px; margin: 6px 0; padding: 8px 12px; border: 0;
+    border-radius: 12px; background: var(--carte); color: var(--texte); font: inherit; text-align: left; }
+  .exo-l.ouvert { background: var(--carte2); }
+  .exo-nom { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .exo-nom b { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .exo-nom small { font-size: 12px; color: var(--doux); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .etincelle { width: 64px; height: 22px; flex: none; }
+  .exo-val { flex: none; min-width: 62px; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-variant-numeric: tabular-nums; }
+  .exo-val b { font-size: 15px; } .exo-val small { font-size: 12px; }
+  .exo-detail { margin: 0 0 14px 8px; padding-left: 8px; border-left: 2px solid var(--carte2); }
+  .exo-detail .carte { margin: 6px 0; }
   /* Progrès : silhouette et équilibre */
   .corps { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 10px; }
   .corps svg { width: 100%; height: auto; display: block; }

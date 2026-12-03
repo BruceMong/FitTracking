@@ -74,12 +74,16 @@ test("progrès : les résultats de la balance (dernière pesée, écarts, courbe
   const ctx = { ...ctxSante, pesees: [["2026-12-01", 84.25]],
     composition: [["2026-10-27", 27, 35, "07:40", 54, 5.2, 26.5], ["2026-11-15", 26.8, 35.2, "07:30", 54, 5.2, 26.4], ["2026-12-01", 26.3, 35.4, "07:22", 53.8, 5.2, 26.3]] };
   const b = await chargerCarnet({ stockage: { "carnet:ctx": ctx } });
+  // Repliée par défaut (les mêmes courbes sont dans Santé) : l'intertitre seul, puis la section ouverte.
+  assert.match(b.json("progres()"), /data-replie="p-corps" aria-expanded="false"/);
+  assert.doesNotMatch(b.json("progres()"), /<b>Balance<\/b>/);
+  b.evaluer(`basculerReplie("p-corps")`);
   const h = b.json("progres()");
   assert.match(h, /<b>Balance<\/b> <span class="sous">84,25 kg/);
   for (const t of ["<span>graisse</span><b>26,3 %", "<span>muscle</span><b>35,4 kg", "<h4>Masse grasse</h4>", "<h4>Muscle squelettique</h4>", "<h4>Poids</h4>"])
     assert.match(h, new RegExp(t));
   const sans = await chargerCarnet({ stockage: { "carnet:ctx": ctxSante } });
-  assert.doesNotMatch(sans.json("progres()"), /<b>Balance<\/b>/);
+  assert.doesNotMatch(sans.json("progres()"), /<b>Balance<\/b>|p-corps/);
 });
 
 test("repas : la dépense de la montre (dernier jour complet, moyenne, écart de la cible, bilan si le jour est noté)", async () => {

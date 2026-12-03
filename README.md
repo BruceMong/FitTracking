@@ -84,10 +84,19 @@ service worker) pour noter ses séries au téléphone, à la salle, même sans r
 - **Silhouette** (Progrès) : séries de la semaine par muscle ou récupération, sur les tracés de
   [MuscleMap](https://github.com/melihcolpan/MuscleMap) (licence MIT, reproduite en tête de `corps.js`). Et
   l'équilibre tirer / pousser sur 4 semaines (posture, épaule droite).
-- **Progrès** : calendrier des séances sur 26 semaines et série de semaines tenues (3 séances, un jour excusé compte),
-  séries par semaine, courbes de chaque exercice (1RM estimé, charge, et série par série : une ligne par numéro de série,
-  pour voir celle où l'on décroche), allure de course (la courbe de douleur à l'épaule est retirée depuis le 2026-11-12). Silhouette en trois modes : volume,
-  récupération, muscles négligés (jours depuis la dernière série). Santé : le poids en moyenne par semaine.
+- **Progrès** (réorganisé en v64, 2026-12-03 : c'était une seule longue page, les courbes d'exercice tout en bas derrière un menu déroulant) :
+  quatre tuiles en tête (semaines d'affilée, séances sur 30 jours, séries de la semaine face à la moyenne des 4 d'avant,
+  exercices en hausse), puis des sections repliables comme dans Santé (`section`, état gardé dans `carnet:replie`).
+  **Exercices** : une ligne par exercice, rangés par séance du programme puis « hors programme » : dernière séance, tendance
+  en miniature (10 séances), 1RM estimé de la meilleure série (répétitions au poids du corps) et écart avec la séance
+  d'il y a 4 semaines au moins (`suiviExo` ; sous 2 % : « = » ; « stagne » est le verdict du PC, `historique[nom].stagne`,
+  tant que le téléphone n'a pas de séance plus récente). Toucher une ligne ouvre dessous ses repères (dernière séance,
+  record, écart, cible de la prochaine fois) et ses courbes (1RM estimé, série par série : une ligne par numéro de série
+  pour voir celle où l'on décroche, charge la plus haute ; au poids du corps, la seule courbe série par série).
+  **Régularité** : calendrier des séances sur 26 semaines, série de semaines tenues (3 séances, un jour excusé compte),
+  séries par semaine. **Muscles** : silhouette en trois modes (volume, récupération, muscles négligés : jours depuis la
+  dernière série) et équilibre tirer / pousser. **Poids et balance**, **Course** (allure) : repliées par défaut, le poids
+  étant aussi dans Santé (la courbe de douleur à l'épaule est retirée depuis le 2026-11-12). Santé : le poids en moyenne par semaine.
 - Les courbes sont en SVG écrit à la main, sans bibliothèque, pour marcher hors ligne.
 - **Vue Exercice** (vue d'ouverture de la Séance ; c'était le « grand format » facultatif du 2026-11-06) : tout le menu de série en plein écran, pour le lire et le toucher dans
   une fenêtre réduite, à côté d'une autre appli. Reste active de repos en repos ; ☰ passe à la Liste, un toucher sur une carte

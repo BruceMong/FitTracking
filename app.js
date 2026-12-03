@@ -1211,50 +1211,38 @@ function serieSemaines(mj, courses, ex, lundi) {
   return { n, cette };
 }
 
-function progres() {
-  const mj = muscuParJour();
-  const courses = new Set((ctx?.courses || []).map((c) => c[0]));
-  // Calendrier : 26 semaines, du lundi au dimanche, une colonne par semaine. Un jour excusé (malade,
-  // voyage…) est hachuré : il ne compte pas comme manqué.
-  const ex = excuses();
-  const fin = new Date(jour);
-  const lundi = new Date(fin - ((fin.getDay() + 6) % 7) * 864e5);
-  // Du premier jour connu à cette semaine : 12 semaines au moins (cases assez grandes pour le doigt), 26 au plus.
-  const premier = [...Object.keys(mj), ...courses, ...Object.keys(ex)].sort()[0];
-  const nSem = Math.max(12, Math.min(26, premier ? Math.ceil((lundi - new Date(premier)) / (7 * 864e5)) + 1 : 12));
-  const debut = new Date(lundi - (nSem - 1) * 7 * 864e5);
-  let cases = "";
-  for (let d = new Date(debut); d <= new Date(lundi.getTime() + 6 * 864e5); d = new Date(d.getTime() + 864e5)) {
-    const iso = d.toISOString().slice(0, 10);
-    const t = mj[iso]?.type || (courses.has(iso) ? "course" : ex[iso] ? "excuse" : "");
-    cases += `<span class="${t} ${iso === jour ? "auj" : ""}" ${t ? `data-cal="${iso}"` : ""} title="${iso}${ex[iso] ? ` · ${esc(ex[iso][0])}` : ""}"></span>`;
-  }
-  const n30 = Object.keys(mj).filter((d) => (fin - new Date(d)) / 864e5 < 30).length;
-  const legs = Object.entries(mj).filter(([, x]) => x.type === "legs").map(([d]) => d).sort();
-  const jl = legs.length ? Math.round((fin - new Date(legs[legs.length - 1])) / 864e5) - Object.keys(ex).filter((d) => d > legs[legs.length - 1] && d <= jour).length : null;
-  const sr = serieSemaines(mj, courses, ex, lundi);
-  let h = `<div class="carte"><b>Régularité</b> <span class="sous">${n30} séances sur 30 jours${jl != null ? ` · jambes il y a ${jl} j` : ""}</span>
-    <div class="streak"><b>${sr.n}</b> semaine${sr.n > 1 ? "s" : ""} d'affilée à ${SEMAINE_TENUE} séances ou plus
-      <span class="sous">· cette semaine ${sr.cette}/${SEMAINE_TENUE}</span></div>
-    <div class="cal" style="margin-top:10px">${cases}</div>
-    <div class="legende"><span><i style="background:var(--bleu)"></i>push</span><span><i style="background:var(--violet)"></i>pull</span>
-      <span><i style="background:var(--vert)"></i>legs</span><span><i style="background:var(--jaune)"></i>course</span><span><i style="background:var(--doux)"></i>autre</span>
-      <span><i class="excuse"></i>excusé</span></div>
-    <div class="sous" style="margin-top:6px">Touche un jour coloré pour revoir sa séance.</div></div>`;
+// Un exercice dans Progrès : la valeur suivie de séance en séance (1RM estimé de la meilleure série, ou
+// répétitions de la meilleure série au poids du corps) et son écart avec la séance d'il y a 4 semaines au moins
+// (la première, quand l'historique est plus court). « Stagne » est le verdict du PC (trois séances sans progrès,
+// même règle que le panneau), tant qu'aucune séance plus récente n'est connue du téléphone.
+function suiviExo(nom, seances) {
+  const ss = seances.filter((p) => p[3]?.length).sort((x, y) => x[0].localeCompare(y[0]));
+  const pdc = ss.every((p) => p[3].every(([c]) => !c));
+  const val = (p) => (pdc ? Math.max(...p[3].map(([, r]) => r || 0)) : p[2] || Math.max(...p[3].map(([c, r]) => e1rm(c, r))));
+  const pts = ss.map((p) => [p[0], val(p)]).filter(([, v]) => v > 0);
+  if (!pts.length) return null;
+  const der = pts[pts.length - 1];
+  const ref = pts.filter(([d]) => (new Date(der[0]) - new Date(d)) / 864e5 >= 28).at(-1) || (pts.length > 1 ? pts[0] : null);
+  const d = ref ? der[1] - ref[1] : null, seuil = pdc ? 0.5 : der[1] * 0.02;   // sous 2 %, une répétition de plus ou de moins : pas une tendance
+  const hist = ctx?.historique?.[nom], aJour = !!hist && hist.jour >= ss[ss.length - 1][0];
+  const stagne = aJour && !!hist.stagne;
+  const sens = stagne ? "stagne" : d == null ? "" : d > seuil ? "hausse" : d < -seuil ? "baisse" : "stable";
+  return { pdc, pts, der, ref, d, sens, seances: ss, cible: aJour ? hist.cible || "" : "" };
+}
+const COUL_SENS = { hausse: "var(--vert)", baisse: "var(--rouge)", stagne: "var(--jaune)" };
+const valExo = (su, v) => (su.pdc ? `${Math.round(v)} reps` : `${virgule(v)} kg`);
 
-  // Séries par semaine, 12 semaines.
-  const sem = [];
-  for (let k = 11; k >= 0; k--) {
-    const de = new Date(lundi - k * 7 * 864e5), a = new Date(de.getTime() + 7 * 864e5);
-    const n = Object.entries(mj).filter(([d]) => new Date(d) >= de && new Date(d) < a).reduce((s, [, x]) => s + x.series, 0);
-    sem.push([de.toISOString().slice(0, 10), n]);
-  }
-  h += `<div class="carte graphe"><h4>Séries par semaine</h4>${barresSemaines(sem)}</div>`;
-  h += carteBalance();
-  h += carteCorps(lundi.toISOString().slice(0, 10));
-  h += carteEquilibre();
+// La tendance en miniature : les 10 dernières séances, sans axe.
+function etincelle(vals, coul) {
+  const v = vals.slice(-10);
+  if (v.length < 2) return `<span class="etincelle"></span>`;
+  const lo = Math.min(...v), hi = Math.max(...v), W = 64, H = 22;
+  const pts = v.map((x, i) => `${(2 + i / (v.length - 1) * (W - 4)).toFixed(1)},${(hi === lo ? H / 2 : 3 + (hi - x) / (hi - lo) * (H - 6)).toFixed(1)}`).join(" ");
+  return `<svg class="etincelle" viewBox="0 0 ${W} ${H}" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="${coul}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
+}
 
-  // Un exercice : 1RM estimé et charge la plus haute de chaque séance.
+// Les courbes de chaque exercice, complétées par les séances du téléphone (plus récentes que la dernière synchro du PC).
+function progresExos() {
   const prog = { ...(ctx?.progres || {}) };
   for (const s of toutesSeances()) for (const e of s.exos || []) {
     if (!e.series?.length) continue;
@@ -1264,22 +1252,129 @@ function progres() {
     const best = Math.max(...e.series.map((x) => e1rm(x.c, x.r)));
     l.push([s.jour, top, Math.round(best * 10) / 10, e.series.map((x) => [x.c, x.r])]);
   }
-  const noms = Object.keys(prog).sort((a, b) => prog[b].length - prog[a].length);
-  if (noms.length) {
-    if (!noms.includes(exoGraphe)) exoGraphe = noms[0];
-    const serie = prog[exoGraphe].slice().sort((a, b) => a[0].localeCompare(b[0]));
-    h += `<div class="carte graphe"><select id="choix-exo">${noms.map((n) => `<option ${n === exoGraphe ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></div>`;
-    h += courbe(`${exoGraphe} — 1RM estimé`, serie.map((p) => [p[0], p[2] || null]), { jours: 365, relier: 30, couleur: "var(--violet)", ajuster: true,
-      fmt: (v) => `${Math.round(v)} kg`, legende: "d'après la meilleure série" });
-    h += courbe(`${exoGraphe} — charge la plus haute`, serie.map((p) => [p[0], p[1]]), { jours: 365, relier: 30, ajuster: true,
-      fmt: (v) => `${String(Math.round(v * 2) / 2).replace(".", ",")} kg` });
-    h += courbeParSerie(exoGraphe, serie);
-  } else h += `<div class="carte sous">Les courbes de chaque exercice apparaîtront après tes premières séances.</div>`;
+  const suivis = {};
+  for (const [nom, l] of Object.entries(prog)) { const su = suiviExo(nom, l); if (su) suivis[nom] = su; }
+  return suivis;
+}
 
-  // La course : le reste du corps est dans l'onglet Santé.
+// L'exercice ouvert : ses repères (dernière séance, prochaine fois, record, écart) puis ses courbes.
+function detailExo(nom, su) {
+  const rec = ctx?.records?.[nom], der = su.seances[su.seances.length - 1];
+  const signe = (d) => `${d > 0 ? "+" : d < 0 ? "−" : "±"}${su.pdc ? Math.abs(Math.round(d)) : virgule(Math.abs(d))}`;
+  const lignes = [
+    `<div><span>Dernière séance · ${jj(der[0])}</span><b>${esc(formatSeries(der[3]))}</b></div>`,
+    rec?.charge ? `<div><span>Record</span><b>${kg(rec.charge)} kg${rec.e1rm ? ` <small class="sous">1RM estimé ${virgule(rec.e1rm)}</small>` : ""}</b></div>`
+      : rec?.reps ? `<div><span>Record</span><b>${rec.reps} reps</b></div>` : "",
+    su.ref ? `<div><span>Depuis le ${jj(su.ref[0])}</span><b class="${su.d > 0 ? "vert" : su.d < 0 ? "rouge" : ""}">${signe(su.d)} ${su.pdc ? "reps" : "kg de 1RM estimé"}</b></div>` : "",
+    `<div><span>Séances suivies</span><b>${su.seances.length}</b></div>`,
+  ].join("");
+  let h = `<div class="carte"><div class="lignes">${lignes}</div>${su.cible ? `<div class="sous" style="margin-top:6px">Prochaine fois → ${esc(su.cible)}</div>` : ""}
+    ${su.sens === "stagne" && !su.cible ? `<div class="sous jaune" style="margin-top:6px">Rien de gagné en 3 séances.</div>` : ""}</div>`;
+  if (!su.pdc) h += courbe(`${nom} — 1RM estimé`, su.seances.map((p) => [p[0], p[2] || null]), { jours: 365, relier: 30, couleur: "var(--violet)", ajuster: true,
+    fmt: (v) => `${Math.round(v)} kg`, legende: "d'après la meilleure série" });
+  h += courbeParSerie(nom, su.seances);
+  if (!su.pdc) h += courbe(`${nom} — charge la plus haute`, su.seances.map((p) => [p[0], p[1]]), { jours: 365, relier: 30, ajuster: true,
+    fmt: (v) => `${String(Math.round(v * 2) / 2).replace(".", ",")} kg` });
+  return `<div class="exo-detail">${h}</div>`;
+}
+
+// La liste des exercices : ceux du programme, séance par séance, puis les autres (en pause, remplacés) du plus
+// récent au plus ancien. Toucher une ligne ouvre ses courbes juste dessous, la retoucher les referme.
+function listeExos(suivis) {
+  const noms = Object.keys(suivis);
+  if (!noms.length) return `<div class="carte sous">Les courbes de chaque exercice apparaîtront après tes premières séances.</div>`;
+  const pause = new Set((ctx?.pause || []).map((x) => x.nom)), vus = new Set();
+  const ligne = (nom) => {
+    const su = suivis[nom], ouvert = nom === exoGraphe, der = su.seances[su.seances.length - 1];
+    const ecart = su.sens === "stagne" ? `<small class="jaune">stagne</small>`
+      : su.d == null ? `<small class="sous">1re séance</small>`
+      : `<small class="${{ hausse: "vert", baisse: "rouge" }[su.sens] || "sous"}">${su.sens === "hausse" ? "↑ +" : su.sens === "baisse" ? "↓ −" : "= "}${
+          su.sens === "stable" ? "" : su.pdc ? Math.abs(Math.round(su.d)) : virgule(Math.abs(su.d))}</small>`;
+    return `<button class="exo-l${ouvert ? " ouvert" : ""}" data-exo-graphe="${esc(nom)}" aria-expanded="${ouvert}">
+        <span class="exo-nom"><b>${esc(nom)}</b><small>${esc(formatSeries(der[3]))} · ${jj(der[0])}${pause.has(nom) ? " · en pause" : ""}</small></span>
+        ${etincelle(su.pts.map((p) => p[1]), COUL_SENS[su.sens] || "var(--doux)")}
+        <span class="exo-val"><b>${esc(valExo(su, su.der[1]))}</b>${ecart}</span></button>`
+      + (ouvert ? detailExo(nom, su) : "");
+  };
+  let h = `<div class="sous exo-aide">1RM estimé de la meilleure série (répétitions au poids du corps) et écart sur 4 semaines. Touche un exercice pour ses courbes.</div>`;
+  for (const [seance, liste] of Object.entries(ctx?.programme || {})) {
+    const ici = [...new Set(liste)].filter((n) => suivis[n] && !vus.has(n));
+    if (!ici.length) continue;
+    ici.forEach((n) => vus.add(n));
+    h += `<div class="exo-groupe">${esc(seance)}</div>` + ici.map(ligne).join("");
+  }
+  const reste = noms.filter((n) => !vus.has(n)).sort((a, b) => suivis[b].der[0].localeCompare(suivis[a].der[0]));
+  if (reste.length) h += (vus.size ? `<div class="exo-groupe">hors programme</div>` : "") + reste.map(ligne).join("");
+  return h;
+}
+
+function progres() {
+  const mj = muscuParJour();
+  const courses = new Set((ctx?.courses || []).map((c) => c[0]));
+  // Calendrier : 26 semaines, du lundi au dimanche, une colonne par semaine. Un jour excusé (malade,
+  // voyage…) est hachuré : il ne compte pas comme manqué.
+  const ex = excuses();
+  const fin = new Date(jour);
+  const lundi = new Date(fin - ((fin.getDay() + 6) % 7) * 864e5);
+  const n30 = Object.keys(mj).filter((d) => (fin - new Date(d)) / 864e5 < 30).length;
+  const legs = Object.entries(mj).filter(([, x]) => x.type === "legs").map(([d]) => d).sort();
+  const jl = legs.length ? Math.round((fin - new Date(legs[legs.length - 1])) / 864e5) - Object.keys(ex).filter((d) => d > legs[legs.length - 1] && d <= jour).length : null;
+  const sr = serieSemaines(mj, courses, ex, lundi);
+  // Séries par semaine, 12 semaines.
+  const sem = [];
+  for (let k = 11; k >= 0; k--) {
+    const de = new Date(lundi - k * 7 * 864e5), a = new Date(de.getTime() + 7 * 864e5);
+    const n = Object.entries(mj).filter(([d]) => new Date(d) >= de && new Date(d) < a).reduce((s, [, x]) => s + x.series, 0);
+    sem.push([de.toISOString().slice(0, 10), n]);
+  }
+  const suivis = progresExos();
+  if (exoGraphe && !suivis[exoGraphe]) exoGraphe = "";
+
+  // En tête, l'essentiel d'un coup d'œil : la régularité, le volume, et combien d'exercices montent.
+  const auProgramme = new Set(Object.values(ctx?.programme || {}).flat());
+  const comptes = { hausse: 0, baisse: 0, stagne: 0, stable: 0, "": 0 };
+  const retenus = Object.keys(suivis).filter((n) => !auProgramme.size || auProgramme.has(n));
+  for (const n of retenus) comptes[suivis[n].sens]++;
+  const moy4 = sem.slice(-5, -1).reduce((a, x) => a + x[1], 0) / 4;
+  let h = `<div class="tuiles">`
+    + tuile("Semaines d'affilée", sr.n, "", `cette semaine ${sr.cette}/${SEMAINE_TENUE}`, sr.cette >= SEMAINE_TENUE ? "vert" : "")
+    + tuile("Séances sur 30 jours", n30, "", jl != null ? `jambes il y a ${jl} j` : "")
+    + tuile("Séries cette semaine", sem[sem.length - 1][1], "", `moyenne des 4 d'avant : ${Math.round(moy4)}`)
+    + (retenus.length ? tuile("Exercices en hausse", comptes.hausse, ` / ${retenus.length}`,
+        [comptes.stagne ? `${comptes.stagne} stagne${comptes.stagne > 1 ? "nt" : ""}` : "", comptes.baisse ? `${comptes.baisse} en baisse` : ""].filter(Boolean).join(" · ") || "sur 4 semaines",
+        comptes.stagne || comptes.baisse ? "jaune" : "vert") : "")
+    + `</div>`;
+
+  h += section("p-exos", "Exercices", () => listeExos(suivis));
+
+  h += section("p-regul", "Régularité", () => {
+    // Du premier jour connu à cette semaine : 12 semaines au moins (cases assez grandes pour le doigt), 26 au plus.
+    const premier = [...Object.keys(mj), ...courses, ...Object.keys(ex)].sort()[0];
+    const nSem = Math.max(12, Math.min(26, premier ? Math.ceil((lundi - new Date(premier)) / (7 * 864e5)) + 1 : 12));
+    const debut = new Date(lundi - (nSem - 1) * 7 * 864e5);
+    let cases = "";
+    for (let d = new Date(debut); d <= new Date(lundi.getTime() + 6 * 864e5); d = new Date(d.getTime() + 864e5)) {
+      const iso = d.toISOString().slice(0, 10);
+      const t = mj[iso]?.type || (courses.has(iso) ? "course" : ex[iso] ? "excuse" : "");
+      cases += `<span class="${t} ${iso === jour ? "auj" : ""}" ${t ? `data-cal="${iso}"` : ""} title="${iso}${ex[iso] ? ` · ${esc(ex[iso][0])}` : ""}"></span>`;
+    }
+    return `<div class="carte"><div class="streak" style="margin-top:0"><b>${sr.n}</b> semaine${sr.n > 1 ? "s" : ""} d'affilée à ${SEMAINE_TENUE} séances ou plus
+        <span class="sous">· cette semaine ${sr.cette}/${SEMAINE_TENUE}</span></div>
+      <div class="cal" style="margin-top:10px">${cases}</div>
+      <div class="legende"><span><i style="background:var(--bleu)"></i>push</span><span><i style="background:var(--violet)"></i>pull</span>
+        <span><i style="background:var(--vert)"></i>legs</span><span><i style="background:var(--jaune)"></i>course</span><span><i style="background:var(--doux)"></i>autre</span>
+        <span><i class="excuse"></i>excusé</span></div>
+      <div class="sous" style="margin-top:6px">Touche un jour coloré pour revoir sa séance.</div></div>
+      <div class="carte graphe"><h4>Séries par semaine</h4>${barresSemaines(sem)}</div>`;
+  });
+
+  h += section("p-muscles", "Muscles", () => carteCorps(lundi.toISOString().slice(0, 10)) + carteEquilibre());
+
+  // Le poids et la balance sont aussi dans Santé (Courbes) : repliés ici, comme la course.
+  if (ctx?.composition?.length) h += section("p-corps", "Poids et balance", () => carteBalance());
   const cr = (ctx?.courses || []).map((c) => [c[0], c[2] / c[1]]);
-  if (cr.length) h += courbe("Course — allure", cr, { jours: 365, relier: 30, couleur: "var(--jaune)", ajuster: true,
-    fmt: (v) => `${Math.floor(v)}'${String(Math.round((v % 1) * 60)).padStart(2, "0")}`, legende: "min/km, plus bas = plus rapide" });
+  if (cr.length) h += section("p-course", "Course", () => courbe("Course — allure", cr, { jours: 365, relier: 30, couleur: "var(--jaune)", ajuster: true,
+    fmt: (v) => `${Math.floor(v)}'${String(Math.round((v % 1) * 60)).padStart(2, "0")}`, legende: "min/km, plus bas = plus rapide" }));
   if (ctx?.genere) h += `<p class="sous">Données du PC du ${jj(ctx.genere)} à ${ctx.genere.slice(11, 16)}.</p>`;
   return h;
 }
@@ -1448,7 +1543,7 @@ function journalDuJour() {
 // Un intertitre à toucher (chevron) suivi du corps, sauf quand la section est repliée. L'état de chaque
 // section est gardé dans carnet:replie ({ id: true|false }) ; sans choix, celui par défaut ci-dessous.
 // Le corps peut être une fonction : une section repliée ne construit pas ce qu'elle ne montre pas.
-const REPLIE_PAR_DEFAUT = { courbes: true, "rapport-tableau": true };
+const REPLIE_PAR_DEFAUT = { courbes: true, "rapport-tableau": true, "p-corps": true, "p-course": true };
 const estReplie = (id, defaut = REPLIE_PAR_DEFAUT[id] === true) => lire("carnet:replie", {})[id] ?? defaut;
 function basculerReplie(id) {
   ecrire("carnet:replie", { ...lire("carnet:replie", {}), [id]: !estReplie(id) });
@@ -2030,7 +2125,8 @@ document.addEventListener("click", (ev) => {
     // se prend au retardateur, puis se choisit ici).
     genrePhoto = t.dataset.photo; $("#fichier-photo").removeAttribute("capture"); $("#fichier-photo").click(); return;
   } else if (t.dataset.exoGraphe != null) {
-    return;
+    // Progrès : un exercice de la liste ouvre ses courbes, le même les referme.
+    exoGraphe = exoGraphe === t.dataset.exoGraphe ? "" : t.dataset.exoGraphe; ecrire("carnet:exo-graphe", exoGraphe);
   } else if (t.dataset.type) {
     if (!changerType(t.dataset.type)) return;
   } else if (t.dataset.mesure) {
@@ -2087,7 +2183,6 @@ document.addEventListener("click", (ev) => {
 });
 
 document.addEventListener("change", (ev) => {
-  if (ev.target.id === "choix-exo") { exoGraphe = ev.target.value; ecrire("carnet:exo-graphe", exoGraphe); dessiner(); }
   if (ev.target.dataset.champ) {
     // La charge ou les répétitions tapées (vue Exercice, feuille d'une série), validées par « OK » du clavier ou en
     // quittant le champ. Le champ est quitté (le clavier se ferme) ; le redessin attend la fin du geste en cours :
