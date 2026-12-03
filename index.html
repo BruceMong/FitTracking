@@ -609,6 +609,25 @@
     .g-chrono { font-size: min(34vw, 20vh); }
     #grand .g-lien { min-height: 32px; padding: 2px 10px; }
   }
+  /* Fenêtre courte et deux questions de réserve (paire de superset) : le chrono leur laisse la place, sans « Ensuite ». */
+  @media (max-height: 620px) {
+    #g-corps:has(.g-reserve + .g-reserve) .g-chrono { font-size: min(27vw, 9vh); }
+    #g-corps:has(.g-reserve + .g-reserve) .g-ensuite { display: none; }
+    #g-corps:has(.g-reserve + .g-reserve) .g-reserve span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 3px; }
+    #g-corps:has(.g-reserve + .g-reserve) .g-reserve button { height: 44px; }
+  }
+  /* Enchaînement d'un superset en fenêtre très courte : la question de la réserve prend la place des rappels
+     (dernière fois, cible), sinon « Série faite » passait sous la barre d'onglets. */
+  /* Fenêtre courte : un message (superset activé, autorégulation) passe sur le titre, pas sur le réglage ni la question. */
+  @media (max-height: 620px) { body:has(#grand.ouvert) #toast { top: calc(6px + env(safe-area-inset-top)); } }
+  @media (max-height: 520px) {
+    #g-corps:has(.g-zone.question):has([data-cocher]) .g-infos { display: none; }
+    /* … et la charge et les répétitions se règlent côte à côte, comme sous 430 px. */
+    #g-corps:has(.g-zone.question):has([data-cocher]) .g-milieu .g-ligne { flex-direction: row; flex-wrap: nowrap; }
+    #g-corps:has(.g-zone.question):has([data-cocher]) .g-milieu .g-pm { flex: 1 1 0; grid-template-columns: 48px minmax(0, 1fr) 48px; }
+    #g-corps:has(.g-zone.question):has([data-cocher]) .g-val input { font-size: clamp(20px, 6vw, 28px); }
+    #g-corps:has(.g-zone.question):has([data-cocher]) .g-pm button { height: 56px; }
+  }
   @media (max-height: 430px) {
     .g-reserve span, .g-reserve small, .g-val small, #grand .g-lien, .g-record, .g-memo, .g-suivi, .g-ensuite { display: none; }   /* « Ensuite » : coupé à mi-ligne par la réserve à cette hauteur */
     .g-titre span { font-size: 12px; }
@@ -641,6 +660,21 @@
     #grand .g-principal, #grand .g-go { min-height: 48px; font-size: 20px; }
     .g-chrono { font-size: min(32vw, 34vh); }
     #grand.fini .g-chrono { font-size: min(26vw, 30vh); }
+  }
+  /* Fenêtre courte, réglage de la série suivante à l'écran (repos répondu, repos terminé) : le chrono lui laisse la
+     place ; il passait sur les pastilles et sous le réglage. Après les règles par hauteur, pour les départager. */
+  @media (max-height: 620px) and (max-aspect-ratio: 4/3) {
+    #grand.fini .g-chrono { font-size: min(27vw, 16vh); }
+    #g-corps:has(.g-zone .g-ligne) .g-chrono { font-size: min(27vw, 11vh); }
+    #g-corps:has(.g-zone .g-ligne) .g-lien { display: none; }
+  }
+  @media (max-height: 430px) and (max-aspect-ratio: 4/3) {
+    #g-corps:has(.g-zone .g-ligne) .g-chrono { font-size: min(27vw, 9vh); }
+  }
+  /* … et la charge et les répétitions côte à côte, comme le réglage de la série en cours à cette hauteur. */
+  @media (max-height: 430px) and (min-width: 380px) and (max-aspect-ratio: 4/3) {
+    #grand .g-zone .g-ligne { flex-direction: row; flex-wrap: nowrap; }
+    .g-zone .g-pm { flex: 1 1 0; }
   }
   /* Fenêtre large et basse : le chrono à gauche, les commandes à droite. */
   @media (min-aspect-ratio: 4/3) and (max-height: 620px) {

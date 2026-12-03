@@ -174,6 +174,14 @@ service worker) pour noter ses séries au téléphone, à la salle, même sans r
   sur les pastilles et « + une série de X » sur la question, dès 800 px de haut) ; la cible de la vue Exercice tient sur deux
   lignes avant d'être coupée (« décharge : 45 kg, 4×6 sans forcer ») ; l'état d'envoi seul sur sa ligne n'a plus de « · »
   devant ; « pdc » n'a plus « kg » dessous ; les exercices en pause tiennent sur une ligne dépliable au bas de la Liste.
+- **Deuxième passe (v67, 2026-12-03)** : six états de la vue Exercice (série, repos avec question, repos répondu, exercice
+  terminé avec ou sans réponse, repos terminé) mesurés à 17 tailles de 320×625 à 430×932 et jusqu'à 320 px de haut, plus
+  l'enchaînement et le repos d'un superset : 33 chevauchements sur 84 avant la v66, 1 sur 102 après (4 px à 412×320). En
+  fenêtre courte (620 px et moins), le chrono rétrécit dès que le réglage de la série suivante est à l'écran, « + une série
+  de X » s'efface, charge et répétitions passent côte à côte sous 430 px ; deux questions de réserve (paire de superset)
+  tiennent sur une ligne chacune, sans « Ensuite » ; pendant l'enchaînement sous 520 px, la question prend la place des
+  rappels ; un message (toast) passe sur le titre au lieu du réglage. « Ensuite : **24,5 kg × 11** · Triceps poulie basse » :
+  la charge et les répétitions avant le nom, pour que la coupure tombe sur le nom.
 - **Mise à jour de l'APK depuis l'appli (v63, 2026-12-03)** : `apk.json` ({ code, url }, servi par GitHub Pages) décrit la
   dernière APK publiée dans les releases du dépôt ; dans l'APK, « Mettre à jour » la compare à celle installée
   (`pont.versionApk()`) et, si elle est plus récente, la fait télécharger et installer par le plugin (`pont.majApk`, Android

@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { chargerCarnet } from "./banc.mjs";
-import { DC, ctxPush, avecCtx, enCours } from "./fixtures.mjs";
+import { DC, TRI, ELE, ctxPush, avecCtx, enCours } from "./fixtures.mjs";
 
 const q = JSON.stringify;
 const avecCle = (plus = {}) => avecCtx({ "carnet:cle": "cle-essai", ...plus });
@@ -38,4 +38,13 @@ test("vue Exercice : l'état d'envoi seul sur sa ligne n'a pas de « · » devan
   assert.match(b.json(`reglageGrand(${q(DC)})`), /<small>kg<\/small>/);
   b.evaluer(`regler(${q(DC)}, aFaire(${q(DC)}).l.k, false, "c", 0)`);
   assert.match(b.json(`reglageGrand(${q(DC)})`), /placeholder="pdc"[^>]*><small><\/small>/);
+});
+
+test("repos : « Ensuite » donne la charge et les répétitions avant le nom de l'exercice (c'est le nom qui est coupé sur une ligne courte)", async () => {
+  // Paire de superset active (avecCtx) : après la série d'élévations, le repos annonce le triceps.
+  const b = await chargerCarnet({ stockage: avecCle() });
+  b.evaluer(`allerExercice(${q(TRI)}); dessiner(); validerSerie(${q(TRI)}); dessiner(); validerSerie(${q(ELE)}); dessiner()`);
+  assert.equal(b.json("minu.mode"), "repos");
+  const h = b.json(`corpsGrand("repos")`);
+  assert.match(h, /Ensuite : <b>20 kg × 12<\/b> · Triceps poulie basse/);
 });

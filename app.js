@@ -3889,7 +3889,8 @@ function corpsGrand(etat) {
   // L'exercice vient de finir : le titre annonce déjà le suivant, avec son réglage de machine.
   const change = nom && !resteSeries(minu.nom);
   const ensuite = !nom ? "Dernière série faite" : change ? `<span class="g-coche">✓</span> ${esc(minu.nom)} terminé`
-    : `Ensuite : ${memeExo ? "" : `${esc(nom)} · `}<b>${esc(cibleTxt(nom))}</b>`;
+    // La charge et les répétitions d'abord : sur une ligne trop courte, c'est le nom qui est coupé, pas « × 11 ».
+    : `Ensuite : <b>${esc(cibleTxt(nom))}</b>${memeExo ? "" : ` · ${esc(nom)}`}`;
   const etatRepos = etat === "fini" ? "repos terminé" : minu.restant != null ? "repos en pause" : "repos";
   const sous = change ? [`exercice suivant · ${cibleTxt(nom)}`, memo(nom)].filter(Boolean).join(" · ") : etatRepos;
   const tete = `<div class="g-tete"><div class="g-titre"><b>${esc(change ? nom : minu.nom)}</b><span>${esc(sous)}${suiviGrand(s)}</span></div>${outils}</div>
