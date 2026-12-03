@@ -18,13 +18,20 @@ test("santé : sections dans l'ordre, courbes repliées par défaut", async () =
   const b = await chargerCarnet({ stockage: avecSante() });
   const h = b.json("sante()");
   const ids = [...h.matchAll(/data-replie="([\w-]+)"/g)].map((m) => m[1]).filter((x) => x !== "rapport-tableau");
-  assert.deepEqual(ids, ["aujourdhui", "rapport", "nuit", "courbes", "objectifs"]);
+  assert.deepEqual(ids, ["aujourdhui", "repas", "nuit", "rapport", "corps", "objectifs", "courbes"]);
   assert.doesNotMatch(h, /class="carte graphe"/);
 });
-test("santé : poids et photos dans Aujourd'hui, plus de carte épaule (guérie, 2026-11-12)", async () => {
+test("santé : poids et photos dans leur section, qui dit ce qui est dû même repliée ; plus de carte épaule (guérie, 2026-11-12)", async () => {
   const b = await chargerCarnet({ stockage: avecSante() });
   const h = b.json("sante()");
   for (const t of ["<b>Poids</b>", "Photos de suivi"]) assert.match(h, new RegExp(t));
+  assert.match(h, /Poids et photos <small class="alerte du">pesée, photos à faire<\/small>/);
+  b.evaluer(`basculerReplie("corps")`);
+  const r = b.json("sante()");
+  assert.match(r, /pesée, photos à faire/);
+  assert.doesNotMatch(r, /data-poids-ok|Photos de suivi/);
+  const aJour = await chargerCarnet({ stockage: { "carnet:ctx": { ...ctxSante, pesees: [[JOUR, 80]], photo_derniere: JOUR } } });
+  assert.doesNotMatch(aJour.json("sante()"), /à faire/);
   assert.doesNotMatch(h, /Épaule droite|data-douleur/);
 });
 test("santé : une section dépliée le reste", async () => {
@@ -41,7 +48,7 @@ test("santé : une section ouverte se replie, et le tableau du rapport est repli
   b.evaluer(`basculerReplie("aujourdhui")`);
   const h = b.json("sante()");
   assert.equal(b.stockage()["carnet:replie"].aujourdhui, true);
-  assert.doesNotMatch(h, /data-poids-ok/);
+  assert.doesNotMatch(h, /data-ressenti/);
 });
 test("santé : le poids se note depuis l'onglet", async () => {
   const b = await chargerCarnet({ stockage: avecSante({ "carnet:cle": "cle-essai" }) });
@@ -97,4 +104,20 @@ test("repas : la dépense de la montre (dernier jour complet, moyenne, écart de
   assert.match(h, /Ta cible[^]*?<b>−200 kcal/);
   const sans = await chargerCarnet({ stockage: { "carnet:ctx": ctxSante } });
   assert.doesNotMatch(sans.json("carteRepas()"), /Dépense moyenne/);
+});
+
+test("santé : le résumé en tête (nuit, forme, coucher, routine), la routine avant le ressenti, pas de tuile sans mesure", async () => {
+  const ctx = { ...ctxSante,
+    jours: [{ j: "2026-11-08", sommeil: 400, score: 70, vfc: 45, vfc_bas: 40, vfc_haut: 49, bb: 62, fc: 55 }, { j: JOUR, pas: 3200 }],
+    sante: { ...ctxSante.sante, jour: JOUR, journal: { Fait: ["posture"] }, coucher_conseil: "22:45", dette: 300, nuits: 5, fc30: 54,
+      routine: [{ cle: "posture", titre: "posture" }, { cle: "pas", titre: "8 000 pas" }], ressenti: [] } };
+  const b = await chargerCarnet({ stockage: { "carnet:ctx": ctx } });
+  const h = b.json("sante()");
+  const tete = h.slice(0, h.indexOf("data-replie"));
+  for (const t of ["Nuit</div>\\s*<div class=\"t-val\">6h40", "hier · score 70<", "Body Battery</div>\\s*<div class=\"t-val\">62", "VFC 45 ms · hier",
+    "pastille rouge\"></i>Au lit ce soir</div>\\s*<div class=\"t-val\">22:45", "dette 5h00 sur 7 nuits", "Routine du jour</div>\\s*<div class=\"t-val\">1<small> / 2", "3[\\s\\u202f]200 / 8[\\s\\u202f]000 pas"])
+    assert.match(tete, new RegExp(t));
+  assert.ok(h.indexOf("<b>Routine du jour</b>") < h.indexOf("<b>Ressenti du jour</b>"));
+  assert.match(h, /FC au repos/);
+  assert.doesNotMatch(h, /SpO2|Respiration|Stress|14 jours, noté ici/);
 });

@@ -1625,21 +1625,19 @@ function cartePhotos() {
       <button data-photo="autre">Autre</button></div></div>`;
 }
 
+// La routine du jour : ce que le PC attend (ctx.sante.routine), ses cases faites (geste du téléphone ou constat du PC).
+function routineDuJour(j = journalDuJour()) {
+  const routine = ctx?.sante?.routine || [];
+  return { routine, faites: routine.filter((r) => j.Fait[r.cle] || r.auto).length };
+}
+
+// La journée : la routine d'abord (elle se coche au fil de la journée), puis le ressenti (noté une fois).
 function aujourdhuiSante() {
-  const S = ctx?.sante, j = journalDuJour();
-  const routine = S?.routine || [];
+  const j = journalDuJour(), { routine, faites } = routineDuJour(j);
   const ton = (v) => (v >= 4 ? "var(--vert)" : v === 3 ? "var(--jaune)" : "var(--rouge)");
-  let h = `<div class="carte"><b>Ressenti du jour</b> <span class="sous">de 1 à 5, 5 = au mieux</span><div class="notes">`;
-  for (const k of ["Énergie", "Humeur", "Peau"])
-    h += `<span class="r-nom">${k}</span><span class="cinq">${[1, 2, 3, 4, 5].map((n) => `<button data-ressenti="${k}" data-n="${n}"
-      class="${j[k] === n ? "choisi" : ""}" style="${j[k] === n ? `background:${ton(n)}` : ""}">${n}</button>`).join("")}</span>`;
-  h += `</div><textarea id="note-jour" placeholder="Note du jour : sommeil, forme, ce qui a compté…">${esc(j.Note)}</textarea>`;
-  // Hors routine : lu par le conseil du jour du PC (signaux de herdr-sante), compté dans le rapport du dimanche.
-  h += `<button class="case ${j.Fait.alcool ? "faite" : ""}" data-routine="alcool"><i>${j.Fait.alcool ? "✓" : ""}</i>
-    <span><b>Alcool hier soir</b><span class="sous">${j.Fait.alcool ? "compté dans le conseil du jour (à la prochaine synchro du PC)" : "à cocher si tu as bu : le conseil du jour en tient compte"}</span></span></button></div>`;
+  let h = "";
   if (routine.length) {
-    const n = routine.filter((r) => j.Fait[r.cle] || r.auto).length;
-    h += `<div class="carte"><b>Routine du jour</b> <span class="sous">${n}/${routine.length}</span>`
+    h += `<div class="carte"><b>Routine du jour</b> <span class="sous">${faites}/${routine.length}</span>`
       + routine.map((r) => { const ok = j.Fait[r.cle] || r.auto;
         const c = `<button class="case ${ok ? "faite" : ""}" data-routine="${esc(r.cle)}" ${r.auto ? "disabled" : ""}><i>${ok ? "✓" : ""}</i>
           <span><b>${esc(r.titre)}</b>${r.detail ? `<span class="sous">${esc(r.detail)}</span>` : ""}</span></button>`;
@@ -1647,8 +1645,15 @@ function aujourdhuiSante() {
         return SOINS[r.cle] ? `<div class="case-ligne">${c}<button class="info" data-soin="${esc(r.cle)}" aria-label="Comment faire">i</button></div>` : c; }).join("")
       + `</div>`;
   }
-  const s = seanceDuJour();
-  return h + cartePoids(s) + cartePhotos();
+  h += `<div class="carte"><b>Ressenti du jour</b> <span class="sous">de 1 à 5, 5 = au mieux</span><div class="notes">`;
+  for (const k of ["Énergie", "Humeur", "Peau"])
+    h += `<span class="r-nom">${k}</span><span class="cinq">${[1, 2, 3, 4, 5].map((n) => `<button data-ressenti="${k}" data-n="${n}"
+      class="${j[k] === n ? "choisi" : ""}" style="${j[k] === n ? `background:${ton(n)}` : ""}">${n}</button>`).join("")}</span>`;
+  h += `</div><textarea id="note-jour" placeholder="Note du jour : sommeil, forme, ce qui a compté…">${esc(j.Note)}</textarea>`;
+  // Hors routine : lu par le conseil du jour du PC (signaux de herdr-sante), compté dans le rapport du dimanche.
+  h += `<button class="case ${j.Fait.alcool ? "faite" : ""}" data-routine="alcool"><i>${j.Fait.alcool ? "✓" : ""}</i>
+    <span><b>Alcool hier soir</b><span class="sous">${j.Fait.alcool ? "compté dans le conseil du jour (à la prochaine synchro du PC)" : "à cocher si tu as bu : le conseil du jour en tient compte"}</span></span></button></div>`;
+  return h;
 }
 
 // ───────────────────────────────────────── repas photographiés
@@ -1810,10 +1815,21 @@ function sante() {
   let h = "";
 
   for (const a of S.alertes || []) h += `<div class="carte alerte-carte">${esc(a)}</div>`;
-  h += section("aujourdhui", "Aujourd'hui", () => aujourdhuiSante() + carteRepas());
-  const rapport = carteRapport();
-  if (rapport) h += section("rapport", "Rapport sport", rapport);
-  h += section("nuit", "Ta nuit et tes indicateurs", () => {
+
+  // En tête, la journée d'un coup d'œil : la dernière nuit, la forme, l'heure du coucher, ce qu'il reste à cocher.
+  { const n = dernier("sommeil"), bb = dernier("bb"), v = dernier("vfc"), { routine, faites } = routineDuJour();
+    const pas = J.find((x) => x.j === jour)?.pas;
+    h += `<div class="tuiles">`
+      + tuile("Nuit", n ? hm(n.sommeil) : null, "", n ? `${quand(n.j)}${n.score ? ` · score ${n.score}` : ` · cible ${hm(C.sommeil)}`}` : "pas de nuit récente",
+          !n ? "" : n.sommeil >= C.sommeil ? "vert" : n.sommeil < C.sommeil - 60 ? "rouge" : "jaune")
+      + tuile("Body Battery", bb?.bb, "", [v ? `VFC ${v.vfc} ms` : "", bb ? quand(bb.j) : ""].filter(Boolean).join(" · "), !bb ? "" : bb.bb < 40 ? "rouge" : bb.bb < 70 ? "jaune" : "vert")
+      + (S.coucher_conseil ? tuile("Au lit ce soir", esc(S.coucher_conseil), "", S.nuits ? `dette ${hm(S.dette)} sur 7 nuits` : "", !S.nuits ? "" : S.dette > 240 ? "rouge" : S.dette > 120 ? "jaune" : "vert") : "")
+      + (routine.length ? tuile("Routine du jour", faites, ` / ${routine.length}`, pas != null && C.pas ? `${pas.toLocaleString("fr-FR")} / ${C.pas.toLocaleString("fr-FR")} pas` : "", faites >= routine.length ? "vert" : "") : "")
+      + `</div>`; }
+
+  h += section("aujourdhui", "Aujourd'hui", () => aujourdhuiSante());
+  h += section("repas", "Repas", () => carteRepas());
+  h += section("nuit", "Nuit et indicateurs", () => {
     let h = "";
     // La dernière nuit connue : durée face à la cible, horaires, phases.
     const n = dernier("sommeil");
@@ -1835,14 +1851,16 @@ function sante() {
     const tonFc = !fc || !S.fc30 ? "" : fc.fc >= S.fc30 + 5 ? "rouge" : fc.fc > S.fc30 + 2 ? "jaune" : "vert";
     const tonBb = !bb ? "" : bb.bb < 40 ? "rouge" : bb.bb < 70 ? "jaune" : "vert";
     const tonSt = !st ? "" : st.stress > 50 ? "rouge" : st.stress > 25 ? "jaune" : "vert";
-    h += `<div class="tuiles">`
-      + tuile("VFC", v?.vfc, " ms", v ? (v.vfc_bas ? `habituel ${v.vfc_bas}–${v.vfc_haut}${v.j < jour ? ` · ${quand(v.j)}` : ""}` : quand(v.j)) : "", tonVfc)
-      + tuile("FC au repos", fc?.fc, " bpm", fc ? (S.fc30 ? `moyenne ${S.fc30} · ${quand(fc.j)}` : quand(fc.j)) : "", tonFc)
-      + tuile("Body Battery", bb?.bb, "", bb ? `max${bb.bb_min != null ? ` · min ${bb.bb_min}` : ""} · ${quand(bb.j)}` : "", tonBb)
-      + tuile("Stress", st?.stress, "", st ? `moyenne · ${quand(st.j)}` : "", tonSt)
-      + tuile("SpO2", sp ? Math.round(sp.spo2) : null, " %", sp ? `nuit · ${quand(sp.j)}` : "", sp ? (sp.spo2 < 92 ? "rouge" : "vert") : "")
-      + tuile("Respiration", rs ? Math.round(rs.resp) : null, " /min", rs ? `éveil · ${quand(rs.j)}` : "", "")
-      + `</div>`;
+    // Une mesure que la montre ne donne pas (SpO2 coupée, par exemple) n'a pas de tuile.
+    const tuiles = [
+      v && tuile("VFC", v.vfc, " ms", v.vfc_bas ? `habituel ${v.vfc_bas}–${v.vfc_haut}${v.j < jour ? ` · ${quand(v.j)}` : ""}` : quand(v.j), tonVfc),
+      fc && tuile("FC au repos", fc.fc, " bpm", S.fc30 ? `moyenne ${S.fc30} · ${quand(fc.j)}` : quand(fc.j), tonFc),
+      bb && tuile("Body Battery", bb.bb, "", `max${bb.bb_min != null ? ` · min ${bb.bb_min}` : ""} · ${quand(bb.j)}`, tonBb),
+      st && tuile("Stress", st.stress, "", `moyenne · ${quand(st.j)}`, tonSt),
+      sp && tuile("SpO2", Math.round(sp.spo2), " %", `nuit · ${quand(sp.j)}`, sp.spo2 < 92 ? "rouge" : "vert"),
+      rs && tuile("Respiration", Math.round(rs.resp), " /min", `éveil · ${quand(rs.j)}`, ""),
+    ].filter(Boolean);
+    if (tuiles.length) h += `<div class="tuiles">${tuiles.join("")}</div>`;
 
     // La semaine en cours.
     const auj = J.find((x) => x.j === jour);
@@ -1866,13 +1884,30 @@ function sante() {
     const res = Object.fromEntries((S.ressenti || []).map((x) => [x[0], x]));
     const jours14 = Array.from({ length: 14 }, (_, k) => new Date(new Date(jour) - (13 - k) * 864e5).toISOString().slice(0, 10));
     const coul = (x) => (x == null ? "" : `background:${["#ff453a", "#ff9f0a", "#ffd60a", "#a4e05a", "#30d158"][x - 1]}`);
-    h += `<div class="carte"><b>Ressenti</b> <span class="sous">14 jours, noté ici ou dans le panneau du PC</span><div class="ressenti">`
+    if (jours14.some((d) => res[d])) h += `<div class="carte"><b>Ressenti</b> <span class="sous">14 jours, noté ici ou dans le panneau du PC</span><div class="ressenti">`
       + [["Énergie", 1], ["Humeur", 2], ["Peau", 3]].map(([nom, i]) => {
         const vals = jours14.map((d) => res[d]?.[i] ?? null), notes = vals.filter((x) => x != null);
         return `<span class="r-nom">${nom}</span><span class="points">${vals.map((x) => `<i style="${coul(x)}"></i>`).join("")}</span>
           <span class="r-moy">${notes.length ? virgule(notes.reduce((a, b) => a + b, 0) / notes.length) : "–"}</span>`;
       }).join("") + `</div></div>`;
     return h;
+  });
+
+  const rapport = carteRapport();
+  if (rapport) h += section("rapport", "Rapport sport", rapport);
+
+  // Le corps : la pesée (une par semaine) et les photos de suivi (toutes les 4 semaines). L'intertitre dit ce qui est dû,
+  // pour le voir section repliée.
+  { const pes = pesees().at(-1), dp = ctx.photo_derniere, du = [];
+    if (!seanceDuJour().poids && (!pes || (new Date(jour) - new Date(pes[0])) / 864e5 > 7)) du.push("pesée");
+    if (!dp || (new Date(jour) - new Date(dp)) / 864e5 >= 28) du.push("photos");
+    h += section("corps", `Poids et photos${du.length ? ` <small class="alerte du">${du.join(", ")} à faire</small>` : ""}`, () => cartePoids(seanceDuJour()) + cartePhotos()); }
+
+  if (S.objectifs?.length) h += section("objectifs", "Objectifs", () => {
+    const obj = S.objectifs.map((x) => ({ ...x, ok: etatGeste("objectifs", x.texte, x.fait) }));
+    return `<div class="carte"><b>Objectifs</b> <span class="sous">${obj.filter((x) => x.ok).length}/${obj.length}</span>`
+      + obj.map((x) => `<button class="case ${x.ok ? "faite" : ""}" data-objectif="${esc(x.texte)}"><i>${x.ok ? "✓" : ""}</i>
+        <span><b>${esc(x.texte)}</b>${x.ok && x.le ? `<span class="sous">atteint le ${esc(x.le)}</span>` : ""}</span></button>`).join("") + `</div>`;
   });
 
   // Les tendances, sur la période choisie.
@@ -1897,13 +1932,6 @@ function sante() {
     h += courbe("Heure de coucher", pt("coucher"), { ...o, fmt: (v) => { const t = Math.round(v) + 1080; return `${String(Math.floor(t / 60) % 24).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`; },
       couleur: "var(--violet)", legende: "plus c'est plat, plus c'est régulier" });
     return h;
-  });
-
-  if (S.objectifs?.length) h += section("objectifs", "Objectifs", () => {
-    const obj = S.objectifs.map((x) => ({ ...x, ok: etatGeste("objectifs", x.texte, x.fait) }));
-    return `<div class="carte"><b>Objectifs</b> <span class="sous">${obj.filter((x) => x.ok).length}/${obj.length}</span>`
-      + obj.map((x) => `<button class="case ${x.ok ? "faite" : ""}" data-objectif="${esc(x.texte)}"><i>${x.ok ? "✓" : ""}</i>
-        <span><b>${esc(x.texte)}</b>${x.ok && x.le ? `<span class="sous">atteint le ${esc(x.le)}</span>` : ""}</span></button>`).join("") + `</div>`;
   });
   h += `<p class="sous">Montre synchronisée jusqu'au ${S.montre ? jj(S.montre) : "–"}${ctx.genere ? ` · PC vu le ${jj(ctx.genere)} à ${ctx.genere.slice(11, 16)}` : ""}.
     Repères tirés d'une montre de sport, pas un avis médical.</p>`;

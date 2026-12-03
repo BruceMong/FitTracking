@@ -18,7 +18,7 @@ service worker) pour noter ses séries au téléphone, à la salle, même sans r
   « contexte » : séance du jour selon la rotation push / pull / legs, dernière fois et cible de
   chaque exercice (double progression), conseil d'intensité tiré de la montre.
 
-- **Santé** (en sections repliables : Aujourd'hui avec le ressenti, le poids, les photos et le repas (la carte épaule droite est retirée depuis le 2026-11-12, guérie), puis rapport, objectifs et courbes, repliées par défaut) : les données de la montre et les calculs du panneau Santé du PC — alertes, dernière nuit
+- **Santé** (réordonné en v65, 2026-12-03 : quatre tuiles en tête — dernière nuit, Body Battery et VFC, heure du coucher et dette, routine du jour — puis les sections repliables dans l'ordre d'usage : Aujourd'hui (routine, puis ressenti), Repas, Nuit et indicateurs (une mesure absente n'a pas de tuile, le ressenti sur 14 jours n'apparaît que noté), Rapport sport, Poids et photos (l'intertitre dit « pesée, photos à faire » quand c'est dû, même replié), Objectifs, Courbes repliées par défaut ; la carte épaule droite est retirée depuis le 2026-11-12, guérie) : les données de la montre et les calculs du panneau Santé du PC — alertes, dernière nuit
   (durée, horaires, phases, score), VFC, FC au repos, Body Battery, stress, SpO2, respiration, semaine en
   cours (pas, séances, minutes intensives), dette et régularité du sommeil, ressenti noté, objectifs, et
   les courbes sur 30 ou 90 jours (poids, sommeil, VFC, FC, Body Battery, stress, pas, coucher).
