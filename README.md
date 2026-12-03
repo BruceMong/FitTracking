@@ -168,6 +168,12 @@ service worker) pour noter ses séries au téléphone, à la salle, même sans r
   « Clé du carnet » (`collerCle`, 16 caractères au moins, le serveur juge). La route v1 (`carnet_montre_publier` au
   format verbeux, `carnet_montre_appuis`) reste : c'est elle qui sert hors APK et quand le pont est absent.
 - Tests : `TZ=Europe/Paris node --test test/*.test.mjs`
+- **Relecture d'ergonomie de l'onglet Séance (v66, 2026-12-03)**, le vrai carnet piloté dans Chromium (base coupée) de 320×625 à
+  430×932 : « Fin de séance » (Liste et menu ⋯) n'est proposée qu'une fois une série ou un échauffement noté (`rienNote`) ; entre
+  621 et 860 px de haut, le chrono, la question de la réserve et le réglage se tassent pour tenir ensemble (le chrono passait
+  sur les pastilles et « + une série de X » sur la question, dès 800 px de haut) ; la cible de la vue Exercice tient sur deux
+  lignes avant d'être coupée (« décharge : 45 kg, 4×6 sans forcer ») ; l'état d'envoi seul sur sa ligne n'a plus de « · »
+  devant ; « pdc » n'a plus « kg » dessous ; les exercices en pause tiennent sur une ligne dépliable au bas de la Liste.
 - **Mise à jour de l'APK depuis l'appli (v63, 2026-12-03)** : `apk.json` ({ code, url }, servi par GitHub Pages) décrit la
   dernière APK publiée dans les releases du dépôt ; dans l'APK, « Mettre à jour » la compare à celle installée
   (`pont.versionApk()`) et, si elle est plus récente, la fait télécharger et installer par le plugin (`pont.majApk`, Android

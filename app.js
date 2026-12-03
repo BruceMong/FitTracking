@@ -830,17 +830,19 @@ function etat(classe, texte) {
   etatVu = { classe, texte };
   // La vue Exercice cache l'en-tête de la page : son sous-titre le répète tant que tout n'est pas enregistré.
   const g = document.getElementById("g-etat");
-  if (g?.dataset) { g.className = etatTon(); g.textContent = etatCourt(); }
+  if (g?.dataset) { g.className = etatTon(); g.textContent = etatCourt(!!g.dataset.seul); }
 }
 const etatTon = () => (etatVu.classe === "erreur" ? "rouge" : "jaune");
-const etatCourt = () => (etatVu.classe === "attente" || etatVu.classe === "erreur" ? ` · ${etatVu.texte}` : "");
+// seul : l'état est le seul texte de sa ligne (aucune série encore), sans « · » devant.
+const etatCourt = (seul = false) => (etatVu.classe === "attente" || etatVu.classe === "erreur" ? `${seul ? "" : " · "}${etatVu.texte}` : "");
 // La fin du sous-titre de la vue Exercice : où en est la séance, et ce qui n'est pas encore enregistré.
 // En série, l'en-tête porte aussi ‹ › ☰ ⋯ et son sous-titre est coupé à deux lignes : le suivi y serait tronqué
 // (« 1/23… »), il passe en première ligne des infos (ligne : true), celle qui reste quand la fenêtre rétrécit.
 function suiviGrand(s, ligne = false) {
   const { faites, prevues, duree } = avancement(s);
   const txt = faites ? `${faites}/${prevues} séries${duree ? ` · ${duree}` : ""}` : "";
-  const et = `<span id="g-etat" class="${etatTon()}">${esc(etatCourt())}</span>`;
+  const seul = ligne && !txt;
+  const et = `<span id="g-etat" class="${etatTon()}"${seul ? ' data-seul="1"' : ""}>${esc(etatCourt(seul))}</span>`;
   return ligne ? `<div class="g-suivi">${txt ? `séance : ${txt}` : ""}${et}</div>` : `${txt ? ` · ${txt}` : ""}${et}`;
 }
 
@@ -865,6 +867,9 @@ function exosDeLaListe(d) {
   return exosAffiches(d).filter((nom) => !finis.includes(nom));
 }
 function basculerFinis() { masquerFinis = !masquerFinis; ecrire("carnet:masquer-finis", masquerFinis); }
+
+// Rien de noté aujourd'hui (ni série ni échauffement) : il n'y a pas de séance à terminer.
+const rienNote = (s) => !s.exos.some((e) => e.series?.length || e.ech?.length);
 
 function exosAffiches(d) {
   // Un exercice remplacé (machine prise) cède sa place au remplaçant, tant qu'il n'a pas de série.
@@ -1006,7 +1011,7 @@ function dessinerPage(fond = false) {
   if (s.fin) h += "";   // dit en haut de la Liste
   else if (finAConfirmer) h += `<div class="carte fin-seance"><b>Fin de séance ?</b><div class="sous">Les séries pas faites ne seront pas notées.</div>
     <div class="actions"><button data-fin-non>Annuler</button><button data-fin-oui>Terminer</button></div></div>`;
-  else h += `<button class="fin-seance-bouton" data-fin-seance>Fin de séance</button>`;
+  else if (!rienNote(s)) h += `<button class="fin-seance-bouton" data-fin-seance>Fin de séance</button>`;   // rien de noté : rien à terminer
   h += bilan(s, duree);
   // La note générale : bilan de la séance, que Claude relit (seances.md, ligne « > »).
   h += `<div class="carte"><b>Note de séance</b> <span class="sous">ce que Claude relira pour tes bilans</span>
@@ -1021,7 +1026,9 @@ function dessinerPage(fond = false) {
       <div class="motifs">${MOTIFS.map((m) => `<button data-excuse="${m}" class="${ex?.tag === m ? "choisi" : ""}">${m}</button>`).join("")}</div>
       ${ex ? `<input id="excuse-texte" value="${esc(ex.texte || "")}" placeholder="Un mot (facultatif) : grippe, déplacement…">` : ""}</div>`;
   }
-  for (const x of ctx?.pause || []) h += `<p class="pause">⏸ ${esc(x.nom)} en pause : ${esc(x.raison)}</p>`;
+  // Les exercices en pause et leur raison (longue, et la même chaque jour) : une ligne, dépliée d'un toucher.
+  if (ctx?.pause?.length) h += `<details class="pause"><summary>⏸ En pause : ${ctx.pause.map((x) => esc(x.nom)).join(", ")}</summary>
+    ${ctx.pause.map((x) => `<p><b>${esc(x.nom)}</b> : ${esc(x.raison)}</p>`).join("")}</details>`;
   if (!ctx) h += `<p class="sous">Le PC n'a pas encore envoyé ton programme : il le fera à sa prochaine synchro.</p>`;
   app.innerHTML = h;
 }
@@ -3777,7 +3784,7 @@ function reglageGrand(nom) {
   const pm = (champ, unite, pasTxt) => `<div class="g-pm"><button data-pm="${champ}" data-d="-1" aria-label="moins ${pasTxt}">−</button>
     <span class="g-val">${champValeur(champ, l, mode)}<small>${unite}</small></span><button data-pm="${champ}" data-d="1" aria-label="plus ${pasTxt}">+</button></div>`;
   return `<div class="ls g-ligne" data-ligne="${l.k}" data-nom="${esc(nom)}" ${ech ? 'data-ech="1"' : ""}>
-    ${mode === "charge" ? pm("c", "kg", `${kg(pas)} kg`) : ""}${pm("r", mode === "duree" ? "s" : "rép.", mode === "duree" ? "5 secondes" : "une répétition")}</div>`;
+    ${mode === "charge" ? pm("c", l.c === 0 ? "" : "kg", `${kg(pas)} kg`) : ""}${pm("r", mode === "duree" ? "s" : "rép.", mode === "duree" ? "5 secondes" : "une répétition")}</div>`;
 }
 
 // Les pastilles des séries de l'exercice, échauffements d'abord : faite (fond vert, « 52×6 », « @2 » si la réserve
@@ -3976,7 +3983,7 @@ function feuilleSerie(nom, k, ech) {
   const pm = (champ, lib, unite, pasTxt) => `<div class="f-reglage"><span class="f-lib">${lib}</span><div class="f-pm">
     <button data-pm="${champ}" data-d="-1" aria-label="moins ${pasTxt}">−</button><span class="f-val">${champValeur(champ, l, mode)}<small>${unite}</small></span>
     <button data-pm="${champ}" data-d="1" aria-label="plus ${pasTxt}">+</button></div></div>`;
-  const reglages = (mode === "charge" ? pm("c", "Charge", "kg", `${kg(pas)} kg`) : "")
+  const reglages = (mode === "charge" ? pm("c", "Charge", l.c === 0 ? "" : "kg", `${kg(pas)} kg`) : "")
     + pm("r", mode === "duree" ? "Durée" : "Répétitions", mode === "duree" ? "s" : "rép.", mode === "duree" ? "5 secondes" : "une répétition");
   // La réserve et le retrait n'ont de sens que pour une série déjà faite (l'échauffement n'a pas de réserve).
   const reserve = l.fait && !ech && mode === "charge"
@@ -4005,7 +4012,7 @@ function menuExo(nom) {
     ${part ? ligne(`data-superset="${esc(nom)}"`, `Superset avec ${esc(part)}`, caseA(ssActif(nom))) : ""}
     ${mode !== "charge" ? ligne(`data-mesure="${mode === "duree" ? "reps" : "duree"}"`, mode === "duree" ? "Compter en répétitions" : "Compter en secondes") : ""}
     ${seanceDuJour().hp ? "" : ligne("data-hp", "Hors progression", caseA(!!e?.hp))}
-    ${seanceDuJour().fin ? "" : `<button class="f-ligne danger" data-f-fin>Fin de séance</button>`}</div>`;
+    ${seanceDuJour().fin || rienNote(seanceDuJour()) ? "" : `<button class="f-ligne danger" data-f-fin>Fin de séance</button>`}</div>`;
 }
 
 // Mémo et note : un champ dans la feuille, « OK » enregistre et revient au menu.

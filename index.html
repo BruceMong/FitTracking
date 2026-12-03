@@ -65,7 +65,11 @@
     background: var(--carte); color: var(--texte); font: inherit; padding: 10px; }
   /* Une note longue se lit en entier : la zone grandit avec son texte (jusqu'à 45 % de l'écran). */
   textarea { field-sizing: content; max-height: 45vh; }
-  .pause { color: var(--doux); font-size: 14px; }
+  .pause { color: var(--doux); font-size: 14px; margin: 14px 4px; }
+  .pause summary { min-height: 40px; display: flex; align-items: center; cursor: pointer; list-style: none; }
+  .pause summary::-webkit-details-marker { display: none; }
+  .pause summary::after { content: "▸"; margin-left: auto; padding-left: 8px; } .pause[open] summary::after { content: "▾"; }
+  .pause p { margin: 6px 0; }
   .astuce { font-size: 13px; margin: 2px 0 0; }
   .cal span[data-cal] { cursor: pointer; }
   .r-boutons { display: grid; grid-template-columns: 2fr 1fr; gap: 8px; }
@@ -520,6 +524,8 @@
   .g-infos > div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .g-info { color: #f2f2f7; opacity: 1; }
   .g-info.decharge { color: var(--jaune); }
+  /* La cible est la consigne de l'exercice : deux lignes avant de couper (« décharge : 45 kg, 4×6 sans forcer » tenait à moitié). */
+  .g-infos > div.g-info:not(.deplie) { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   /* Une pastille par série : faite (vert), prochaine (entourée), prévue (pointillés). */
   .g-pastilles { display: flex; flex-wrap: wrap; gap: 6px; }
   #grand .g-pastilles button { min-height: 44px; min-width: 56px; padding: 0 10px; border-radius: 12px; font-size: clamp(14px, 4vw, 16px);
@@ -579,6 +585,20 @@
     #grand.ouvert { animation: none; }
     #grand.fini { animation: none; background: var(--vert); color: #04130a; }
   }
+  /* Hauteur moyenne (petit téléphone, fenêtre partagée) : question de la réserve, réglage et chrono tiennent ensemble
+     si chacun se tasse ; sans cela le chrono passait sur les pastilles et « + une série » sur la question. */
+  @media (min-height: 621px) and (max-height: 860px) {
+    .g-chrono { font-size: min(34vw, 13vh); }
+    #grand.fini .g-chrono { font-size: min(27vw, 13vh); }
+    #grand .g-reserve button { height: 50px; }
+    #grand .g-pm button { height: 58px; }
+    #grand .g-lien { min-height: 32px; padding: 2px 10px; }
+  }
+  @media (min-height: 621px) and (max-height: 680px) {
+    .g-chrono, #grand.fini .g-chrono { font-size: min(27vw, 11vh); }
+    #grand .g-reserve button { height: 46px; }
+    #grand .g-pm button { height: 50px; }
+  }
   /* Fenêtre courte : une chose à la fois, la question de la réserve d'abord. */
   @media (max-height: 620px) {
     /* Les pastilles sur une ligne, qui défile sous le doigt ; la prochaine est amenée à l'écran (majGrand). */
@@ -586,6 +606,8 @@
     #grand .g-pastilles button { flex: none; }
     #grand .g-zone.question .g-ligne { display: none; }
     .g-zone:not(.question) .g-reserve { display: none; }
+    .g-chrono { font-size: min(34vw, 20vh); }
+    #grand .g-lien { min-height: 32px; padding: 2px 10px; }
   }
   @media (max-height: 430px) {
     .g-reserve span, .g-reserve small, .g-val small, #grand .g-lien, .g-record, .g-memo, .g-suivi, .g-ensuite { display: none; }   /* « Ensuite » : coupé à mi-ligne par la réserve à cette hauteur */
