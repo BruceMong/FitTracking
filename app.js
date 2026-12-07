@@ -2928,7 +2928,7 @@ function appliquerGeste(brut) {
     case "plus1": fait = !doc?.fin && uneSerieDePlus(m.nom); break;
     case "choisir":
       if (doc?.fin || minu?.mode === "superset" || !connu(m.nom) || !resteSeries(m.nom)) break;
-      choisirSuivant(m.nom); fait = true; break;
+      choisirSuivant(m.nom); suivreChoixMontre(); fait = true; break;
     case "fin": fait = terminerSeance(m.ts); break;
     // Comme « Reprendre » en bas de la Liste, depuis l'écran de fin de la montre ; sans objet si la séance n'est
     // pas terminée.
@@ -3655,8 +3655,9 @@ function exoAffiche() {
   if (exoChoisi && !minu && exosAffiches(seanceDuJour()).includes(exoChoisi) && !resteSeries(exoChoisi)) return exoChoisi;
   return exoGrand();
 }
-// Pendant un repos (ou la fin d'un exercice), un autre exercice touché dans la Liste est montré pour être revu ou
-// corrigé (la machine d'avant, une réserve oubliée), le repos courant toujours : « Retour au repos » y ramène. Le
+// Pendant un repos (ou la fin d'un exercice), un exercice fini touché dans la Liste est montré pour être revu ou
+// corrigé (la machine d'avant, une réserve oubliée), le repos courant toujours : « Retour au repos » y ramène. Un
+// exercice auquel il reste des séries est, lui, choisi pour la suite (allerExercice, depuis le 2026-12-07). Le
 // choix tient à ce repos-là, le même objet minu (pause et ±15 s le modifient en place) : « Go », la fin du repos ou un
 // nouveau repos ramènent à l'exercice à faire. Rien ne change pour le plan ni pour la montre.
 let consulte = null;
@@ -3666,8 +3667,8 @@ function consultation() {
 }
 // Un exercice touché (carte de la Liste, ajout) : il devient l'exercice à faire seulement s'il lui reste des séries ;
 // fini, il est montré pour être corrigé sans déplacer l'exercice à faire (ni le plan de la montre). Pendant un repos,
-// il est consulté (ci-dessus) et exoChoisi reste vide : le choix ressortirait après « Go ». Pendant un enchaînement
-// de superset, l'écran du superset s'impose.
+// il est choisi pour la suite s'il lui reste des séries, consulté (ci-dessus) s'il est fini ; exoChoisi reste vide :
+// le choix ressortirait après « Go ». Pendant un enchaînement de superset, l'écran du superset s'impose.
 // Une carte de la Liste touchée. Séance terminée ou jour excusé : un exercice fini s'ouvre pour être corrigé, mais un
 // exercice auquel il reste des séries n'a pas d'écran (plus rien n'est proposé) ; plutôt que rien, on dit quoi faire.
 function ouvrirCarte(nom) {
@@ -3681,15 +3682,34 @@ function ouvrirCarte(nom) {
 }
 function allerExercice(nom) {
   finAConfirmer = false;   // la question « Fin de séance ? » ne reste pas en attente derrière un autre écran
-  consulte = (minu?.mode === "repos" || minu?.mode === "fin") && nom !== minu.nom ? { nom, minu } : null;
+  const auRepos = minu?.mode === "repos" || minu?.mode === "fin";
+  // Pendant un repos, un exercice auquel il reste des séries est choisi pour la suite, comme « Exercices » à la
+  // montre : le plan le met en tête, la montre l'annonce pendant le repos puis passe dessus (demande de Bruce du
+  // 2026-12-07 : « quand je rentre dans un nouvel exo sur mon app mobile je voudrais que ma montre affiche aussi cet
+  // exo »). Avant, il n'était que consulté, et il fallait encore toucher « Faire ensuite ». Un exercice fini reste
+  // consulté, pour être corrigé, sans rien changer à la suite.
+  const choisi = auRepos && resteSeries(nom) && !seanceDuJour().fin;
+  if (choisi) choisirSuivant(nom);
+  consulte = auRepos && !choisi && nom !== minu.nom ? { nom, minu } : null;
   exoChoisi = minu ? null : nom;
   if (!minu && resteSeries(nom)) { ouvert = nom; oublierChoixSuivant(); }
   vueAuto = false; vue = "exercice"; ecrire("carnet:vue", { vue, jour });
 }
+// L'exercice choisi à la montre (« Exercices ») : le téléphone se place dessus, comme si on l'avait touché ici (demande
+// de Bruce du 2026-12-07 : « si je sélectionne un autre exo sur ma montre, même si je ne l'ai pas commencé, l'app
+// mobile se place dessus »). Une consultation ou un exercice fini ouvert au téléphone lui cèdent, et la Liste passe à
+// la vue Exercice ; un autre onglet (Santé, Progrès, Musique) n'est pas quitté : on n'arrache pas l'écran qu'on lit.
+function suivreChoixMontre() {
+  consulte = null; exoChoisi = null; finAConfirmer = false;
+  if (onglet === "seance" && vue !== "exercice") { vueAuto = false; vue = "exercice"; ecrire("carnet:vue", { vue, jour }); }
+}
 // La ligne de repos des autres onglets (et de la Liste) : l'écran du repos, dans l'onglet Séance.
 function allerAuRepos() {
   if (onglet !== "seance") { onglet = "seance"; window.scrollTo(0, 0); }
-  allerExercice(minu.nom);
+  // Revenir au repos ne choisit rien : allerExercice(minu.nom) ferait de l'exercice du repos le suivant, devant le
+  // partenaire d'un superset ou le choix fait à la montre.
+  finAConfirmer = false; consulte = null; exoChoisi = null;
+  vueAuto = false; vue = "exercice"; ecrire("carnet:vue", { vue, jour });
 }
 function allerListe() { vueAuto = false; vue = "liste"; exoChoisi = null; ecrire("carnet:vue", { vue, jour }); }
 // ☰ et « Voir la séance » : l'entrée d'historique de la vue Exercice est retirée (history.back), et c'est son popstate
@@ -3825,7 +3845,7 @@ function corpsGrand(etat) {
       <div class="g-infos">${infosGrand(nom, s)}<div class="g-info">touche une série pour la corriger</div></div>
       ${pastillesGrand(nom)}
       <div class="g-milieu"></div>
-      <div class="g-actions">${!fini && minu.mode === "repos" && !s.fin ? `<button class="g-second" data-g="ensuite">Faire ensuite</button>` : ""}
+      <div class="g-actions">
         <button class="g-principal" data-g="repos">${retour}</button></div>`;
   }
   const ef = minu?.effort, x = ef ? s.exos.find((e) => e.nom === ef.nom)?.series?.[ef.i] : null;
@@ -3960,8 +3980,6 @@ function clicGrand(ev) {
   // Dernier exercice fini : « Terminer la séance » la clôt pour de bon, comme « Fin de séance » de la Liste (heure
   // gardée, montre prévenue) ; avant, le bouton fermait seulement l'écran et la Liste proposait encore la fin.
   if (g === "terminer") { passerRepos(); terminerSeance(); allerListe(); dessiner(); return versBilan(); }
-  // Exercice consulté pendant le repos : « Faire ensuite », comme « Exercices » à la montre.
-  if (g === "ensuite") { const nom = consultation(); if (nom && resteSeries(nom)) { choisirSuivant(nom); consulte = null; } return dessiner(); }
   if (g === "plus") { uneSerieDePlus(minu?.nom); return dessiner(); }   // on reste sur l'exercice, le repos continue
   if (g === "prec" || g === "suiv") { changerExo(g === "suiv" ? 1 : -1, exoAffiche()); return dessiner(); }
   // Une ligne d'information coupée (mémo de réglage, cible, dernière fois) : la toucher la déplie.
