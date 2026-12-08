@@ -2866,6 +2866,16 @@ const appuiAnnule = (a) => lire(ANNULES_DE + a.jour, []).some((x) => x.id === a.
 // encore après un rechargement d'avant l'acquittement) ; "ignore" : sans objet (périmé, nom inconnu, ligne déjà
 // faite…) ; "applique". dg est gardé avant d'agir : un geste qui lève ne sera pas rejoué. Pas de toast, sauf
 // pour une annulation et pour un appui refusé faute de charge choisie.
+// La boîte noire de la montre (geste « journal », envoyé à la première liaison de chaque ouverture de l'appli, depuis
+// le 2026-12-07) : les cinq dernières gardées dans le téléphone (« carnet:montre-journaux »), et la dernière rangée
+// avec la séance du jour quand elle a des exercices (champ « jm » du document : lisible du PC par carnet-sync --doc,
+// sans brancher la montre). Raison : le 2026-12-06, l'appli de la montre a planté sans laisser de trace.
+function rangerJournalMontre(m) {
+  const j = { ts: m.ts, l: m.l };
+  ecrire("carnet:montre-journaux", [...lire("carnet:montre-journaux", []), j].slice(-5));
+  const s = seanceDuJour();
+  if (s.exos?.length) { s.jm = j; sauver(); }
+}
 function appliquerGeste(brut) {
   const m = lireGeste(brut);
   if (!m) return "invalide";
@@ -2873,6 +2883,8 @@ function appliquerGeste(brut) {
   // Gardé tout de suite ; si l'écriture ne tient pas, c'est dit. Le lot n'est acquitté, et ce numéro laissé sur
   // le téléphone, que si la séance est en lieu sûr (recevoirUneFois) : sinon tout sera rejoué après un rechargement.
   pontDg = m.n; ecrireOuDire("carnet:montre-dg", pontDg);
+  // La boîte noire de la montre : rangée quel que soit son jour (elle raconte souvent la veille, un plantage).
+  if (m.g === "journal") { rangerJournalMontre(m); return "applique"; }
   // Un geste d'un jour passé (lot lu le lendemain, la page rechargée sur le nouveau jour) ne s'applique pas à la
   // séance d'aujourd'hui : écarté, et acquitté avec le lot. Sauf l'appui, qui porte son jour et s'y range, et son
   // annulation, rangée au jour de l'appui. Le jour du geste est celui du plan de la montre (j) quand elle le

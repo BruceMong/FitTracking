@@ -93,3 +93,23 @@ test("montre → téléphone : un autre onglet ouvert au téléphone n'est pas q
   assert.equal(b.json("onglet"), "sante");
   assert.equal(b.json("exoGrand()"), ELE);
 });
+
+// ----- la boîte noire de la montre -----
+
+test("journal de la montre : gardé au téléphone et rangé avec la séance du jour (lisible du PC)", async () => {
+  const b = await carnet();
+  await recevoir(b, geste(N, "appui", { a: appui(0) }));          // une séance avec un exercice
+  const l = ["22:01:58 serie 2026-11-09|DC|1", "22:02:53 fin de seance : oui", "22:03:40 depart apres INTERRUPTION"];
+  assert.equal(b.json(`appliquerGeste(${q(geste(N + 1, "journal", { l }))})`), "applique");
+  assert.deepEqual(b.json("seanceDuJour().jm.l"), l);
+  assert.deepEqual(b.stockage()["carnet:montre-journaux"].at(-1).l, l);
+});
+
+test("journal de la montre : celui de la veille est gardé ; illisible, écarté", async () => {
+  const b = await carnet();
+  const hier = { ...geste(N, "journal", { l: ["21:00:00 depart"] }), j: "2026-11-08" };
+  assert.equal(b.json(`appliquerGeste(${q(hier)})`), "applique");
+  assert.equal(b.stockage()["carnet:montre-journaux"].length, 1);
+  assert.equal(b.json(`appliquerGeste(${q(geste(N + 1, "journal", { l: [1, 2] }))})`), "invalide");
+  assert.equal(b.json(`appliquerGeste(${q(geste(N + 2, "journal", {}))})`), "invalide");
+});

@@ -3,7 +3,7 @@
 // la fabrication des messages `plan` (compact) et `repos`.
 
 export const GESTES = ["appui", "annuler", "plus15", "moins15", "pause", "reprendre", "passer", "regler",
-  "reserve", "plus1", "exo", "choisir", "fin", "echauf", "superset", "rouvrir"];
+  "reserve", "plus1", "exo", "choisir", "fin", "echauf", "superset", "rouvrir", "journal"];
 
 const chaine = (s) => typeof s === "string" && s !== "";
 const entier = (n, min) => Number.isInteger(n) && n >= min;
@@ -24,6 +24,8 @@ const CHAMPS = {
   rouvrir: {},                                               // « Reprendre » après une fin de séance
   echauf: { nom: chaine },                                   // un échauffement de plus, à faire avant la série suivante
   superset: { nom: chaine, on: (b) => typeof b === "boolean" },   // activer (on) ou couper la paire de nom, pour la journée
+  // la boîte noire de la montre (depuis le 2026-12-07) : ses dernières lignes « HH:MM:SS événement », 60 au plus
+  journal: { l: (l) => Array.isArray(l) && l.length <= 60 && l.every((x) => typeof x === "string" && x.length <= 200) },
 };
 
 /** Le geste lisible `{ n, ts, g, …champs de g }`, ou null s'il est illisible. `j` (facultatif, montre d'après le
