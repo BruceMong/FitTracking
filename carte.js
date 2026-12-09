@@ -151,7 +151,7 @@ export function bandeauDecors(etat) {
     const style = [
       "flex:1", "min-width:0", "text-align:center", "font-size:11px", "line-height:1.2", "padding:5px 0", "border-radius:7px",
       "white-space:nowrap", "overflow:hidden", "text-overflow:ellipsis",
-      atteint ? `background:${c}26;color:${c}` : "background:#1c1c1e;color:#8e8e93",
+      atteint ? `background:${c}26;color:${c}` : "background:#1c1c1e;color:#9790b5",
       courant ? `box-shadow:inset 0 0 0 1.5px ${c};font-weight:700` : "",
     ].filter(Boolean).join(";");
     const titre = atteint ? `${d.nom}${date ? ` · atteint le ${jjmm(date)}` : ""}` : `${d.nom} · pas encore atteint`;
@@ -283,7 +283,7 @@ const M = {
 // Les motifs d'un décor : combien, leur encombrement, et lequel tirer selon t (0..1).
 const PEUPLE = [
   { n: 40, taille: 7, motif: (o) => o.t < 0.5 ? M.herbe(o.x, o.y, o.s, o.t < 0.25 ? "#3f8f4a" : "#4fa85a")
-      : o.t < 0.82 ? M.fleur(o.x, o.y, o.s, ["#ff8fb1", "#ffd60a", "#f2f2f7", "#c89bff"][Math.floor(o.t * 97) % 4])
+      : o.t < 0.82 ? M.fleur(o.x, o.y, o.s, ["#ff8fb1", "#ffd60a", "#f3efff", "#c89bff"][Math.floor(o.t * 97) % 4])
       : M.buisson(o.x, o.y, o.s, "#245c30", "#2f7a3e") },
   { n: 26, taille: 11, motif: (o) => o.t < 0.8 ? M.sapin(o.x, o.y, o.s, o.t < 0.4 ? "#1d6b45" : "#22784d", "#15523a")
       : o.t < 0.9 ? M.champignon(o.x, o.y, o.s) : M.buisson(o.x, o.y, o.s, "#174a32", "#1d5c3c") },

@@ -972,7 +972,7 @@ function dessinerPage(fond = false) {
   const { faites: faitesTot, prevues, duree } = avancement(s);
   if (faitesTot) {
     h += `<div class="avance"><div class="j-haut"><span><b>${faitesTot}</b> / ${prevues} séries</span><span>${duree}</span></div>
-      <div class="j-barre"><i style="width:${Math.min(100, Math.round(100 * faitesTot / prevues))}%;background:var(--bleu)"></i></div></div>`;
+      <div class="j-barre"><i style="width:${Math.min(100, Math.round(100 * faitesTot / prevues))}%;background:var(--accent)"></i></div></div>`;
   }
   const rc = recup();
   if (Object.keys(rc).length) {
@@ -1121,7 +1121,7 @@ function bilan(s, duree) {
 // ───────────────────────────────────────── l'onglet Progrès
 
 // Courbe en SVG, sans bibliothèque : marche hors ligne. points : [[date ISO, valeur]].
-function courbe(titre, points, { fmt = (v) => String(Math.round(v)), refs = [], bande = null, couleur = "var(--bleu)",
+function courbe(titre, points, { fmt = (v) => String(Math.round(v)), refs = [], bande = null, couleur = "var(--accent)",
                                  jours = 90, relier = 4, bas = null, haut = null, legende = "", ajuster = false } = {}) {
   const fin = new Date(jour);
   let debut = new Date(fin - (jours - 1) * 864e5);
@@ -1162,7 +1162,7 @@ function courbe(titre, points, { fmt = (v) => String(Math.round(v)), refs = [], 
 // que la charge la plus haute ou le 1RM de la meilleure série cachent. En 1RM estimé de la série
 // (à charge égale, la répétition perdue fait baisser la ligne), en répétitions au poids du corps.
 function courbeParSerie(nom, seances) {
-  const COUL = ["var(--bleu)", "var(--violet)", "var(--vert)", "var(--jaune)", "var(--rouge)"];
+  const COUL = ["var(--accent)", "var(--ciel)", "var(--vert)", "var(--jaune)", "var(--rouge)"];
   const ss = seances.filter((p) => p[3]?.length).slice(-20);
   if (ss.length < 2) return "";
   const pdc = ss.every((p) => p[3].every(([c]) => !c));
@@ -1196,7 +1196,7 @@ function barresSemaines(semaines) {
   let svg = `<svg viewBox="0 0 ${W} ${H}">`;
   semaines.forEach(([d, n], i) => {
     const h = n / hi * (H - 30);
-    svg += `<rect x="${(5 + i * lb + 2).toFixed(1)}" y="${(H - 18 - h).toFixed(1)}" width="${(lb - 4).toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="var(--bleu)"/>`;
+    svg += `<rect x="${(5 + i * lb + 2).toFixed(1)}" y="${(H - 18 - h).toFixed(1)}" width="${(lb - 4).toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="var(--accent)"/>`;
     if (n) svg += `<text x="${(5 + i * lb + lb / 2).toFixed(1)}" y="${(H - 21 - h).toFixed(1)}" fill="var(--texte)" font-size="10" text-anchor="middle">${n}</text>`;
     if (i % 2 === semaines.length % 2 || semaines.length < 8)
       svg += `<text x="${(5 + i * lb + lb / 2).toFixed(1)}" y="${H - 4}" fill="var(--doux)" font-size="9" text-anchor="middle">${jj(d)}</text>`;
@@ -1296,7 +1296,7 @@ function detailExo(nom, su, nv) {
   ].join("");
   let h = `<div class="carte"><div class="lignes">${lignes}</div>${nv ? blocNiveau(nom, nv) : ""}${su.cible ? `<div class="sous" style="margin-top:6px">Prochaine fois → ${esc(su.cible)}</div>` : ""}
     ${su.sens === "stagne" && !su.cible ? `<div class="sous jaune" style="margin-top:6px">Rien de gagné en 3 séances.</div>` : ""}</div>`;
-  if (!su.pdc) h += courbe(`${nom} — 1RM estimé`, su.seances.map((p) => [p[0], p[2] || null]), { jours: 365, relier: 30, couleur: "var(--violet)", ajuster: true,
+  if (!su.pdc) h += courbe(`${nom} — 1RM estimé`, su.seances.map((p) => [p[0], p[2] || null]), { jours: 365, relier: 30, couleur: "var(--accent)", ajuster: true,
     fmt: (v) => `${Math.round(v)} kg`, legende: "d'après la meilleure série" });
   h += courbeParSerie(nom, su.seances);
   if (!su.pdc) h += courbe(`${nom} — charge la plus haute`, su.seances.map((p) => [p[0], p[1]]), { jours: 365, relier: 30, ajuster: true,
@@ -1306,7 +1306,10 @@ function detailExo(nom, su, nv) {
 
 // ───── Les niveaux de force (niveaux.js, d'après l'appli RepLog) : la meilleure série de tout l'historique suivi (hors
 // progression exclue, comme les courbes), face au barème de l'exercice pour le poids du jour.
-const COUL_PALIER = ["var(--doux)", "var(--vert)", "var(--bleu)", "var(--violet)", "var(--jaune)"];
+// Couleurs des paliers, celles de RepLog : bronze, argent, or, ciel, rubis (éclaircies pour se lire en texte sur fond sombre).
+const COUL_PALIER = ["#d08a4e", "#cbd5e1", "#f59e0b", "#38bdf8", "#f87171"];
+const DEGRADE_PALIER = [["#78350f", "#b45309"], ["#94a3b8", "#e2e8f0"], ["#d97706", "#fde047"], ["#0ea5e9", "#7dd3fc"], ["#b91c1c", "#f87171"]]
+  .map(([a, b]) => `linear-gradient(90deg, ${a}, ${b})`);
 function poidsCorps() { const p = pesees(); return p.length ? p[p.length - 1][1] : 0; }
 function niveauxExos(suivis, avant = null) {
   const pc = poidsCorps(), out = {};
@@ -1330,7 +1333,7 @@ const notePalier = (nv) => `<span class="palier" style="color:${COUL_PALIER[nv.p
 function blocNiveau(nom, nv) {
   const reps = schemaDe(nom).reps, pc = poidsCorps();
   const pos = Math.min(100, Math.max(0, (nv.note - 1) / 4 * 100));
-  const echelle = `<div class="echelle">${PALIERS.map((p, i) => `<i style="background:${COUL_PALIER[i]}"></i>`).join("")}<b style="left:${pos.toFixed(1)}%"></b></div>
+  const echelle = `<div class="echelle">${PALIERS.map((p, i) => `<i style="background:${DEGRADE_PALIER[i]}"></i>`).join("")}<b style="left:${pos.toFixed(1)}%"></b></div>
     <div class="echelle-noms">${PALIERS.map((p) => `<span>${p}</span>`).join("")}</div>`;
   let suite = "";
   if (nv.suivant != null) {
@@ -1398,9 +1401,16 @@ function annoncerTrophees(liste) {
   navigator.vibrate?.([60, 60, 120]);
   setTimeout(() => toast(`Trophée : ${neufs.map((t) => t.titre).join(", ")}`), 400);
 }
-const COUL_FAMILLE = { "Séances": "var(--bleu)", "Régularité": "var(--vert)", Carte: "var(--jaune)", Muscles: "var(--violet)" };
-function medaille(t) {
-  const c = t.obtenu ? COUL_FAMILLE[t.famille] || "var(--doux)" : "var(--repos)";
+// Le rang d'un trophée dans sa famille donne sa couleur, du bronze au rubis comme dans RepLog (« Tout Novice » est
+// d'argent, un muscle « confirmé » de ciel).
+function rangTrophee(t, liste) {
+  const m = /^tous-(\d)$/.exec(t.id);
+  if (m) return Math.min(4, Number(m[1]));
+  if (t.id.startsWith("confirme-")) return 3;
+  return Math.min(4, liste.filter((x) => x.famille === t.famille).indexOf(t));
+}
+function medaille(t, liste) {
+  const c = t.obtenu ? COUL_PALIER[rangTrophee(t, liste)] || "var(--doux)" : "var(--repos)";
   return `<svg viewBox="0 0 34 34" aria-hidden="true"><path d="M10 2h5l3 9h-5zM24 2h-5l-3 9h5z" fill="${c}" opacity=".6"/>
     <circle cx="17" cy="21" r="11" fill="${c}"/><circle cx="17" cy="21" r="7.5" fill="none" stroke="rgba(0,0,0,.35)" stroke-width="1.5"/></svg>`;
 }
@@ -1409,7 +1419,7 @@ function carteTrophees(liste) {
   const familles = [...new Set(liste.map((t) => t.famille))];
   return `<div class="carte"><div class="sous">${n} obtenu${n > 1 ? "s" : ""} sur ${liste.length} · touche un trophée pour sa règle</div>
     ${familles.map((f) => `<div class="t-famille">${esc(f)}</div><div class="trophees">${liste.filter((t) => t.famille === f).map((t) =>
-      `<button class="trophee${t.obtenu ? "" : " non"}" data-trophee="${esc(`${t.titre} : ${t.texte}`)}">${medaille(t)}<b>${esc(t.titre)}</b>${
+      `<button class="trophee${t.obtenu ? "" : " non"}" style="--t:${COUL_PALIER[rangTrophee(t, liste)]}" data-trophee="${esc(`${t.titre} : ${t.texte}`)}">${medaille(t, liste)}<b>${esc(t.titre)}</b>${
         t.obtenu ? (t.date ? jj(t.date) : "obtenu") : esc(t.avance || "à venir")}</button>`).join("")}</div>`).join("")}</div>`;
 }
 function cartePlan(carte) {
@@ -1478,7 +1488,7 @@ function progres() {
     return `<div class="carte"><div class="streak" style="margin-top:0"><b>${sr.n}</b> semaine${sr.n > 1 ? "s" : ""} d'affilée à ${SEMAINE_TENUE} séances ou plus
         <span class="sous">· cette semaine ${sr.cette}/${SEMAINE_TENUE}</span></div>
       <div class="cal" style="margin-top:10px">${cases}</div>
-      <div class="legende"><span><i style="background:var(--bleu)"></i>push</span><span><i style="background:var(--violet)"></i>pull</span>
+      <div class="legende"><span><i style="background:var(--accent)"></i>push</span><span><i style="background:var(--ciel)"></i>pull</span>
         <span><i style="background:var(--vert)"></i>legs</span><span><i style="background:var(--jaune)"></i>course</span><span><i style="background:var(--doux)"></i>autre</span>
         <span><i class="excuse"></i>excusé</span></div>
       <div class="sous" style="margin-top:6px">Touche un jour coloré pour revoir sa séance.</div></div>
@@ -1582,7 +1592,7 @@ function carteEquilibre() {
   if (!t && !p) return "";
   const r = p ? Math.round(t / p * 10) / 10 : null, ton = r == null || r >= 1 ? "vert" : r >= 0.8 ? "jaune" : "rouge";   // arrondi comme affiché
   return `<div class="carte"><div class="c-tete"><b>Tirer / pousser</b><span class="sous">séries sur 4 semaines</span></div>
-    <div class="eq"><i style="flex:${t || 0.01};background:var(--violet)"></i><i style="flex:${p || 0.01};background:var(--bleu)"></i></div>
+    <div class="eq"><i style="flex:${t || 0.01};background:var(--ciel)"></i><i style="flex:${p || 0.01};background:var(--accent)"></i></div>
     <div class="j-haut" style="margin-top:6px"><span>tirer <b>${t}</b></span><span class="${ton}">${r == null ? "" : `rapport ${virgule(r)}`}</span><span>pousser <b>${p}</b></span></div>
     <div class="sous" style="margin-top:6px">${ton === "vert" ? "Équilibré. " : "Trop de poussée. "}Pour la posture (épaules enroulées) et l'épaule droite, vise au moins autant de séries de tirage (dorsaux, haut du dos, épaules arrière, biceps) que de poussée (pecs, épaules, triceps).</div></div>`;
 }
@@ -1633,7 +1643,7 @@ function tuile(titre, valeur, unite, sous, ton) {
 function jauge(titre, fait, cible, texte) {
   const k = cible ? Math.min(1, (fait || 0) / cible) : 0;
   return `<div class="jauge-l"><div class="j-haut"><span>${esc(titre)}</span><span>${texte}</span></div>
-    <div class="j-barre"><i style="width:${(k * 100).toFixed(0)}%;background:${k >= 1 ? "var(--vert)" : "var(--bleu)"}"></i></div></div>`;
+    <div class="j-barre"><i style="width:${(k * 100).toFixed(0)}%;background:${k >= 1 ? "var(--vert)" : "var(--accent)"}"></i></div></div>`;
 }
 
 // Les gestes du téléphone (ressenti, routine, note du jour, objectifs) partent avec la séance du jour,
@@ -1708,7 +1718,7 @@ function courbesBalance() {
   const cs = [["Masse grasse", 1, { couleur: "#ff9f0a", legende: "%, balance : la pente compte, pas le chiffre" }],
     ["Muscle squelettique", 2, { couleur: "var(--vert)", legende: "kg, balance" }],
     ["Eau", 4, { couleur: "#64d2ff", legende: "% du poids, balance : bouge avec les repas, le sport, la créatine" }],
-    ["Masse osseuse", 5, { couleur: "var(--violet)", legende: "kg, balance" }],
+    ["Masse osseuse", 5, { couleur: "var(--ciel)", legende: "kg, balance" }],
     ["IMC", 6, { legende: "suit le poids ; ne distingue pas le muscle du gras" }]];
   const h = cs.filter(([, i]) => serie(i).length >= 3).map(([titre, i, plus]) => courbe(titre, serie(i), o(plus))).join("");
   return h || `<div class="carte sous">Les courbes de la balance (graisse, muscle, eau…) apparaîtront à la troisième pesée.</div>`;
@@ -1802,7 +1812,7 @@ function carteRepas() {
   const barre = (v, c, coul) => `<div class="j-barre"><i style="width:${c ? Math.min(100, Math.round(100 * v / c)) : 0}%;background:${coul}"></i></div>`;
   let h = `<div class="carte repas"><div class="c-tete"><b>Repas</b><span class="sous">estimés sur photo, ±25 %</span></div>
     <div class="r-totaux"><div><div class="j-haut"><span><b>${kcal}</b> kcal</span><span class="sous">${C.kcal ? `cible ${C.kcal}` : ""}</span></div>${barre(kcal, C.kcal, kcal > (C.kcal || 1e9) * 1.1 ? "var(--jaune)" : "var(--vert)")}</div>
-      <div><div class="j-haut"><span><b>${prot}</b> g de protéines</span><span class="sous">${C.proteines ? `cible ${C.proteines}` : ""}</span></div>${barre(prot, C.proteines, "var(--bleu)")}</div></div>`;
+      <div><div class="j-haut"><span><b>${prot}</b> g de protéines</span><span class="sous">${C.proteines ? `cible ${C.proteines}` : ""}</span></div>${barre(prot, C.proteines, "var(--accent)")}</div></div>`;
   for (const x of liste) {
     const attente = x.plats == null;
     const titre = attente ? (x.echec ? (x.texte ? "analyse impossible" : "analyse impossible, photo gardée sur le PC") : "analyse au prochain passage du PC…")
@@ -2054,9 +2064,9 @@ function sante() {
     h += courbe("FC au repos", pt("fc"), { ...o, couleur: "var(--rouge)", legende: "bpm" });
     h += courbe("Body Battery", pt("bb"), { ...o, bas: 0, haut: 100, couleur: "#64d2ff", legende: "maximum du jour" });
     h += courbe("Stress", pt("stress"), { ...o, bas: 0, couleur: "#ff9f0a", legende: "moyenne du jour" });
-    h += courbe("Pas", pt("pas"), { ...o, refs: [C.pas], bas: 0, fmt: (v) => (v >= 1000 ? `${virgule(v / 1000)}k` : String(Math.round(v))), couleur: "var(--bleu)" });
+    h += courbe("Pas", pt("pas"), { ...o, refs: [C.pas], bas: 0, fmt: (v) => (v >= 1000 ? `${virgule(v / 1000)}k` : String(Math.round(v))), couleur: "var(--accent)" });
     h += courbe("Heure de coucher", pt("coucher"), { ...o, fmt: (v) => { const t = Math.round(v) + 1080; return `${String(Math.floor(t / 60) % 24).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`; },
-      couleur: "var(--violet)", legende: "plus c'est plat, plus c'est régulier" });
+      couleur: "var(--ciel)", legende: "plus c'est plat, plus c'est régulier" });
     return h;
   });
   h += `<p class="sous">Montre synchronisée jusqu'au ${S.montre ? jj(S.montre) : "–"}${ctx.genere ? ` · PC vu le ${jj(ctx.genere)} à ${ctx.genere.slice(11, 16)}` : ""}.
