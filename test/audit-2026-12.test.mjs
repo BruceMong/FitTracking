@@ -118,7 +118,7 @@ test("vue Exercice : l'avancement et ce qui n'est pas enregistré sont dans le s
   b.evaluer(`etat("attente", "à envoyer")`);
   const h = b.json(`corpsGrand("serie")`);
   assert.match(h, /1\/10 séries/);
-  assert.match(h, /id="g-etat" class="jaune"> · à envoyer</);
+  assert.match(h, /id="g-etat" class="gris"> · à envoyer</);
   assert.match(h, /la dernière fois : 42,5×6@2, 6@1, 5@0, 5/);
 });
 
@@ -230,12 +230,12 @@ test("superset : la réserve de la première série de la paire est redemandée 
   assert.doesNotMatch(b.json(`corpsGrand("repos")`), /data-effort-avant/);
 });
 
-test("repos fini : la série se valide d'ici, sans passer par « Go »", async () => {
+test("repos fini : la série se valide d'ici, un seul bouton (plus de « Go »)", async () => {
   const b = await chargerCarnet({ stockage: avecCle(vueExo) });
   b.evaluer(`dessiner(); validerSerie(${q(DC)}); minu.fin = Date.now() - 1000`);
   const h = b.json(`corpsGrand("fini")`);
   assert.match(h, /data-g="faite">Série 2 faite/);
-  assert.match(h, /data-g="go"/);
+  assert.doesNotMatch(h, /data-g="go"/);   // audit du 2026-12-08 : un seul mot pour reprendre
   assert.match(h, /data-pm="c"/);
   b.evaluer(`clicGrand({ target: { closest: (s) => (s === "[data-g]" ? { dataset: { g: "faite" } } : null) } })`);
   assert.equal(b.json(`doc.exos[0].series.length`), 2);

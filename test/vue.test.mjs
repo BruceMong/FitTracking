@@ -233,24 +233,28 @@ test("l'exercice corrigé pendant le repos est oublié avec ce repos : « Go » 
   b.evaluer(`validerSerie(${q(DC)}); dessiner()`);
   assert.equal(b.json("consultation()"), null);
 });
-test("écrans du repos : ⋯ ouvre les actions de l'exercice annoncé (le superset s'y active)", async () => {
+test("écrans du repos : ⋯ porte sur l'exercice du titre, celui dont on donne la réserve puis celui annoncé (le superset s'y active)", async () => {
   const b = await chargerCarnet({ stockage: sansSs([{ nom: DC, series: fois(3, 42.5, 6) }]) });
   b.evaluer(`dessiner(); validerSerie(${q(DC)}); dessiner()`);   // dernière série du développé : repos, triceps annoncé
   assert.equal(b.json("etatGrand()"), "repos");
   for (const e of ["repos", "fini"]) assert.match(b.json(`corpsGrand(${q(e)})`), /data-g="menu"/);
+  clicG(b, "menu");   // la réserve du développé est encore demandée : l'écran (et le menu) sont les siens
+  assert.deepEqual(b.json("feuilleOuverte"), { quoi: "menu", nom: DC });
+  b.evaluer("fermerFeuille()");
+  clicG(b, "sans-reponse");
   clicG(b, "menu");
   assert.deepEqual(b.json("feuilleOuverte"), { quoi: "menu", nom: TRI });
   b.evaluer(`clicFeuille({ dataset: { superset: ${q(TRI)} }, hasAttribute: () => false, closest: () => null }, ${q(TRI)})`);
   assert.equal(b.json(`ssActif(${q(TRI)})`), true);
   assert.equal(b.json("etatGrand()"), "repos");
 });
-test("écran de fin d'exercice (depuis la Liste) : ⋯ sur l'exercice annoncé", async () => {
+test("écran de fin d'exercice (depuis la Liste) : ⋯ sur l'exercice terminé, celui du titre", async () => {
   const b = await chargerCarnet({ stockage: sansSs([{ nom: DC, series: fois(3, 42.5, 6) }]) });
   b.evaluer(`allerListe(); dessiner(); validerSerie(${q(DC)}); dessiner()`);
   assert.equal(b.json("minu.mode"), "fin");
   assert.match(b.json(`corpsGrand("fin")`), /data-g="menu"/);
   clicG(b, "menu");
-  assert.deepEqual(b.json("feuilleOuverte"), { quoi: "menu", nom: TRI });
+  assert.deepEqual(b.json("feuilleOuverte"), { quoi: "menu", nom: DC });
 });
 test("écran de fin de séance : ⋯ sur le dernier exercice fait", async () => {
   const b = await chargerCarnet({ stockage: sansSs([{ nom: DC, series: fois(3, 42.5, 6) }, { nom: TRI, series: fois(3, 20, 12) },

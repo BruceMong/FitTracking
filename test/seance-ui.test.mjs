@@ -34,7 +34,7 @@ test("vue Exercice : l'état d'envoi seul sur sa ligne n'a pas de « · » devan
   assert.match(b.json("suiviGrand(seanceDuJour())"), /> · à envoyer</);
   const s = await chargerCarnet({ stockage: avecCle(enCours([{ c: 42.5, r: 6, t: "16:00:00" }])) });
   s.evaluer(`etat("attente", "à envoyer")`);
-  assert.match(s.json("suiviGrand(seanceDuJour(), true)"), /séance : 1\/\d+ séries[^<]*<span id="g-etat" class="jaune"> · à envoyer</);
+  assert.match(s.json("suiviGrand(seanceDuJour(), true)"), /séance : 1\/\d+ séries[^<]*<span id="g-etat" class="gris"> · à envoyer</);
   assert.match(b.json(`reglageGrand(${q(DC)})`), /<small>kg<\/small>/);
   b.evaluer(`regler(${q(DC)}, aFaire(${q(DC)}).l.k, false, "c", 0)`);
   assert.match(b.json(`reglageGrand(${q(DC)})`), /placeholder="pdc"[^>]*><small><\/small>/);

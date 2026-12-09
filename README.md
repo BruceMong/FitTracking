@@ -44,9 +44,10 @@ service worker) pour noter ses séries au téléphone, à la salle, même sans r
 - **Pastilles et feuille de série** : chaque série est une pastille (faite, prévue, échauffement). La toucher ouvre une
   feuille collée en bas : charge et répétitions en − / + (ou tapées), réserve 0 à 4+, « Retirer la série ». Une série
   faite se corrige donc en place, même pendant le repos (la pastille passe sur une ligne sous le titre).
-- **Menu ⋯ de l'exercice** : fiche, remplacer, + une série, + échauffement, superset avec le partenaire, compter en
-  secondes ou en répétitions (sans charge), hors progression (sauf si toute la séance l'est), mémo, note. Pendant le repos,
-  le ⋯ porte sur l'exercice annoncé ensuite (sur celui qui vient de finir en fin de séance).
+- **Menu ⋯ de l'exercice** : fiche, remplacer, + une série, arrêter cet exercice ici (« sauter » si rien n'est fait ;
+  ses séries prévues tombent pour la journée, il ne revient plus après le suivant ; « Reprendre cet exercice » les rend), + échauffement, superset avec le partenaire, compter en
+  secondes ou en répétitions (sans charge), hors progression (sauf si toute la séance l'est), mémo, note. Le ⋯ porte
+  toujours sur l'exercice du titre de l'écran : au repos, celui dont la réserve est demandée, puis celui à faire.
 - **Échauffement** : « + échauffement » ajoute une ligne `é` (la moitié de la charge × 10, puis les trois quarts × 5),
   repos d'une minute. Gardé à part (`ech`), écrit entre parenthèses dans seances.md : hors volume, récupération et cible.
 - **Hors progression** : un exercice, ou toute la séance, un jour de douleur ou sans forme. Compté pour le volume et la
@@ -76,7 +77,8 @@ service worker) pour noter ses séries au téléphone, à la salle, même sans r
   qu'il connaît, sinon calculée sur place (séance du téléphone pas encore synchronisée). **Première fois** : aucune charge
   proposée (« ? »), la série attend qu'on la choisisse. **Autorégulation** : après la première série d'un exercice, 4+ en
   réserve fait monter les séries suivantes d'un cran (plafond compris), 0 en réserve avec 2 répétitions de moins que la
-  cible les fait descendre d'un cran (toast) ; une ligne réglée à la main n'est jamais touchée.
+  cible les fait descendre d'un cran (toast) ; une ligne réglée à la main n'est jamais touchée. Une **décharge** prescrite
+  (`sens: "decharge"`) ne remonte pas, même à 4+ (depuis le 2026-12-08) ; la baisse sur un échec reste.
 - **Récupération par muscle** : 8 séries difficiles font une dose, effacée de moitié en 24 h (bras, épaules),
   30 h (pecs, dos) ou 48 h (jambes) ; sous 25 % prêt, sous 50 % presque. Même calcul que le panneau
   (`herdr-sante`, `recuperation`), d'après le modèle d'openGym. Le PC envoie les doses des 7 derniers jours,
@@ -107,9 +109,10 @@ service worker) pour noter ses séries au téléphone, à la salle, même sans r
   **fini** l'ouvre pour le revoir ou le corriger (ses pastilles ouvrent chaque série : charge, répétitions, réserve), le
   repos continuant ; « Retour au repos » (le chrono dedans) ramène à l'écran du repos, et le choix s'oublie avec ce repos
   (`consulte`). Quatre états : `repos` (toute la fenêtre
-  sert de jauge, verte dans les 10 dernières secondes), `fini` (clignote en vert à 1 Hz, fixe après 90 s ou si l'animation est
+  sert de jauge, verte dans les 10 dernières secondes), `fini` (un cadre vert clignote à 1 Hz, fixe après 90 s ou si l'animation est
   réduite), `serie` (− / + et « Série faite »), `fin` (dernier exercice de la séance). Entre deux exercices, pas d'arrêt : à la dernière série, le
-  repos de transition (2:00) part tout seul et l'écran annonce déjà le suivant, dans l'ordre du programme ; « + une série » reste sur
+  repos de transition (2:00) part tout seul ; l'écran pose d'abord la réserve de cette série, puis montre le suivant, dans l'ordre du
+  programme (deux temps, voir l'audit v69 plus bas) ; « + une série » reste sur
   l'exercice, et ‹ › en choisit un autre si la machine est prise. Une série
   notée ici est une série comme une autre. Les tailles suivent la fenêtre, et les paliers de hauteur (620, 430, 340, 300, 240 px)
   retirent le secondaire. Tester : jamais sur le port 9333 (ZapZap) ni 9222 (Chrome de Bruce).
@@ -185,6 +188,25 @@ service worker) pour noter ses séries au téléphone, à la salle, même sans r
   tiennent sur une ligne chacune, sans « Ensuite » ; pendant l'enchaînement sous 520 px, la question prend la place des
   rappels ; un message (toast) passe sur le titre au lieu du réglage. « Ensuite : **24,5 kg × 11** · Triceps poulie basse » :
   la charge et les répétitions avant le nom, pour que la coupure tombe sur le nom.
+- **Audit d'ergonomie de la séance (v69, 2026-12-08)**, une séance push entière jouée dans le vrai carnet (Chrome sans écran,
+  base coupée, horloge avancée à la main), après une séance au téléphone seul où l'enchaînement coinçait :
+  - **un écran = un exercice**. Le repos qui suit la dernière série d'un exercice avait le titre du suivant, mais les pastilles,
+    « ✓ X terminé », « + une série de X » et la question de la réserve de l'autre ; « Série 1 faite » validait le suivant. Il se
+    joue maintenant en deux temps (`bilanAvantSuite`) : tant qu'une réserve d'un autre exercice que celui à faire reste à
+    donner (dernière série, paire de superset), l'écran est celui de la série jugée, la question en grand et « Ensuite : … »
+    en une ligne ; répondre, ou « Sans réponse › » (`minu.sansReponse`), montre l'exercice à faire seul : titre, pastilles,
+    cible et mémo s'il change, réglage, « Série N faite ». Le titre a donc toujours le même sens, superset compris (au repos
+    de la paire, « Série 2 faite » validait les élévations sous le titre et les pastilles du triceps) ;
+  - **la réserve de la dernière série ne se perd plus** : elle disparaissait à la première série du suivant (5 manquantes
+    sur la séance jambes du 2026-12-07). Elle ne s'écarte plus que par « Sans réponse », et se corrige par sa pastille ;
+  - pendant le repos, le réglage de la série suivante attend la réponse à la question (13 boutons à l'écran avant) ; il
+    est là quand même une fois le repos fini ;
+  - repos fini : un cadre vert épais clignote autour de l'écran (calque `::before`) et le chrono passe au vert, au lieu de
+    toute la fenêtre en vert où « Série N faite » ne ressemblait plus à un bouton ; « Go » est retiré (« Série N faite »
+    seul), « Sans repos » devient « Passer » ; la jauge repart à zéro sans glisser à chaque nouvel état ;
+  - « Arrêter cet exercice ici » (menu ⋯, ci-dessus) ; la décharge qui ne remonte pas (Cible, ci-dessus) ; « + une série »
+    sur l'écran de fin de séance ; le message « Superset aujourd'hui » n'est plus affiché quand la case du menu le dit ;
+    l'état d'envoi (« à envoyer », « réessai… ») en retrait, l'erreur seule en rouge. Tests : `test/ergonomie-2026-12-08.test.mjs`.
 - **Mise à jour de l'APK depuis l'appli (v63, 2026-12-03)** : `apk.json` ({ code, url }, servi par GitHub Pages) décrit la
   dernière APK publiée dans les releases du dépôt ; dans l'APK, « Mettre à jour » la compare à celle installée
   (`pont.versionApk()`) et, si elle est plus récente, la fait télécharger et installer par le plugin (`pont.majApk`, Android
