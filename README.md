@@ -42,7 +42,7 @@ service worker) pour noter ses séries au téléphone, à la salle, même sans r
   celles du programme 5 s après chaque lecture du serveur : elles marchent à la salle sans réseau. `node
   outils/videos-deposer.mjs` les dépose depuis le PC : il compare à `carnet_videos_liste` et n'envoie que ce qui manque
   ou a changé de taille (`--essai` pour voir, `--tout` pour tout renvoyer). Migration `2026-12-09-videos.sql` (écrite et
-  testée au banc, **pas encore appliquée en production**).
+  testée au banc, appliquée en production le 2026-12-10, 56 vidéos déposées).
 - **Fiches de soin** : le « i » à côté des cases de peau de la routine du jour (soin du matin, du soir ; le sérum
   A.H.A. fait partie du soin du soir, sans case à lui depuis le 2026-11-11) ouvre le geste en détail : étapes, quantités, temps, astuces, à éviter. Textes dans `fiches.js` (`SOINS`, clé = clé de
   la case envoyée par `carnet-sync`), tirés de `sante/peau/README.md`. Tant que le gel nettoyant est à acheter, l'étape 1
@@ -300,7 +300,7 @@ service worker) pour noter ses séries au téléphone, à la salle, même sans r
   Rendu markdown restreint, fait main (`md()`), tout échappé.
 - **Base** : schéma dans `supabase/schema.sql` (tables, fonctions, comment recréer le projet). Migrations dans
   `supabase/migrations/` ; banc SQL local `supabase/tests/lancer.sh` (postgres jetable dans docker, sans port publié).
-  `2026-12-02-montre-appuis-ts.sql` (écrite et testée au banc, **pas encore appliquée en production**) : un appui de
+  `2026-12-02-montre-appuis-ts.sql` (écrite et testée au banc, appliquée en production le 2026-12-10, 56 vidéos déposées).: un appui de
   la montre est unique par (id, heure) et non plus par id seul, pour qu'une série retirée puis refaite au poignet
   hors liaison ne soit plus avalée. Sauvegarde hebdomadaire
   sur le PC par `carnet-sauvegarde` (dépôt arch-config).

@@ -1,7 +1,7 @@
 -- Migration « vidéos » : les vidéos de démonstration des fiches d'exercice (mp4 courts, en boucle), une par
 -- identifiant RepLog, gardées en base64 dans une table fermée. Elles ne sont pas dans le dépôt (public) : leur
 -- licence n'est pas dite. Le PC les dépose (`outils/videos-deposer.mjs`), le téléphone les lit avec la clé du carnet.
--- Écrite le 2026-12-09. Appliquée en production le : (pas encore appliquée).
+-- Écrite le 2026-12-09. Appliquée en production le 2026-12-10 (migration « videos », accord de Bruce ; 56 vidéos déposées par outils/videos-deposer.mjs, relues identiques).
 --
 -- Trois fonctions, toutes sous la clé du carnet (la clé de la montre n'ouvre rien ici) :
 --   carnet_video(p_cle, p_id)                       : le mp4 en base64, null s'il n'existe pas ;
