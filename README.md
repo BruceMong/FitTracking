@@ -33,6 +33,16 @@ service worker) pour noter ses séries au téléphone, à la salle, même sans r
   anglais, les muscles, trois consignes, l'erreur à éviter et le mémo de réglage. Textes dans `fiches.js`
   (clé = nom exact de `sante/sport/exercices.md`), photos de free-exercise-db (domaine public) dans
   `fiches/`, mises en cache à l'installation pour marcher sans réseau.
+- **Vidéos des fiches** (depuis le 2026-12-09) : une courte vidéo de démonstration par exercice (mp4 en boucle, 30 à
+  160 Ko), à la place des photos dans la fiche dès qu'elle est là. Tirées de l'appli RepLog (github.com/Nerumir/RepLog),
+  qui les tient de movekit.com sans licence dite : elles ne sont donc **jamais dans ce dépôt** (public). Elles vivent dans
+  le dépôt perso (`sante/sport/videos/<id RepLog>.mp4`) et dans la table fermée `videos` (base64), lue par `carnet_video`
+  avec la clé du carnet ; la clé de la montre n'y ouvre rien. `DEMOS` (`fiches.js`) : nom exact → identifiant RepLog.
+  Le téléphone garde chaque vidéo lue dans le cache `carnet-videos`, que le service worker ne vide jamais, et précharge
+  celles du programme 5 s après chaque lecture du serveur : elles marchent à la salle sans réseau. `node
+  outils/videos-deposer.mjs` les dépose depuis le PC : il compare à `carnet_videos_liste` et n'envoie que ce qui manque
+  ou a changé de taille (`--essai` pour voir, `--tout` pour tout renvoyer). Migration `2026-12-09-videos.sql` (écrite et
+  testée au banc, **pas encore appliquée en production**).
 - **Fiches de soin** : le « i » à côté des cases de peau de la routine du jour (soin du matin, du soir ; le sérum
   A.H.A. fait partie du soin du soir, sans case à lui depuis le 2026-11-11) ouvre le geste en détail : étapes, quantités, temps, astuces, à éviter. Textes dans `fiches.js` (`SOINS`, clé = clé de
   la case envoyée par `carnet-sync`), tirés de `sante/peau/README.md`. Tant que le gel nettoyant est à acheter, l'étape 1
@@ -99,6 +109,33 @@ service worker) pour noter ses séries au téléphone, à la salle, même sans r
   séries par semaine. **Muscles** : silhouette en trois modes (volume, récupération, muscles négligés : jours depuis la
   dernière série) et équilibre tirer / pousser. **Poids et balance**, **Course** (allure) : repliées par défaut, le poids
   étant aussi dans Santé (la courbe de douleur à l'épaule est retirée depuis le 2026-11-12). Santé : le poids en moyenne par semaine.
+- **Niveaux de force** (depuis le 2026-12-09, d'après l'appli [RepLog](https://github.com/Nerumir/RepLog) d'un ami) :
+  `niveaux.js` compare la meilleure série de tout l'historique suivi (1RM estimé, Epley jusqu'à 12 répétitions ; les
+  répétitions au poids du corps) au barème de l'exercice, homme, pour le poids de la dernière pesée (80 kg sans pesée), en
+  cinq paliers : Débutant, Novice, Intermédiaire, Confirmé, Élite, avec une note continue de 1 à 5 (« Novice 2,8 »).
+  Barèmes de RepLog (`data/seed/performanceStandards.seed.ts`, tirés de strengthlevel.com pour les mouvements courants,
+  estimés pour les machines rares : un ordre de grandeur), copiés pour les 49 exercices de force d'`exercices.md` (ni
+  posture, ni mobilité, ni cou). **Charge comptée en vrais kilos** : le couché guidé se note par côté, il compte
+  `2 × charge + 15 kg` de barre (`BARRE_GUIDEE`, à peser) ; les autres exercices comptent la charge notée. Progrès ›
+  Exercices : le niveau sur chaque ligne, et dans le détail l'échelle des cinq paliers et ce qu'il faut pour le suivant,
+  en charge notée comme Bruce la note pour le schéma de l'exercice (« Intermédiaire : 32,5 kg × 6 »). Silhouette : un
+  quatrième mode « Niveau » (moyenne des exercices de chaque muscle, groupe principal). **Bilan** : un exercice fini dont
+  le palier monte face à tout l'historique d'avant aujourd'hui porte « Novice → Intermédiaire » (pas la première fois,
+  pas hors progression). **Tony** : `outils/niveaux-texte.mjs` rend la même chose en texte pour `sante-rapport` (bilan
+  de la semaine) et `coach-tony` (rapport de séance, « PALIER FRANCHI »), dépôt arch-config, section omise si ce dépôt
+  ou node manque. Tests : `test/niveaux.test.mjs`, `tests/tony/test_niveaux.py` (arch-config).
+- **Carte** (Progrès, depuis le 2026-12-09, idée de RepLog, règles du carnet) : `carte.js` (pur, testé dans
+  `test/carte.test.mjs`) refait le chemin depuis le premier jour connu : une route en zigzag à travers six décors (Prairie,
+  Forêt, Toundra, Désert, Volcan, Valhalla), 20 pas chacun. Chaque jour avec une séance (muscu ou course) avance d'un
+  pas ; une semaine finie sous 3 (la semaine tenue de la série de semaines) fait reculer d'autant de pas qu'il en manque,
+  un jour excusé comptant comme une séance ; la semaine en cours ne fait jamais reculer, et un décor atteint est acquis
+  (pas de recul sous son premier pas). Rien n'est gardé : tout se recalcule (séances du PC et du téléphone, courses,
+  `excuses()`). Sous la carte, les quatre dernières semaines (compte, pas gagnés ou perdus).
+- **Trophées** (Progrès, version réduite de ceux de RepLog, `trophees()` de `niveaux.js`) : séances (10 à 500, datées du
+  jour du cap), plus longue série de semaines tenues (4 à 52), décors de la carte, muscles (tous au moins Novice …
+  Élite, et chaque muscle Confirmé ; muscles des exercices du programme qui ont un barème). Un trophée nouveau s'annonce
+  une fois (toast et vibration) à l'ouverture de Progrès ou à la fin de la séance ; au premier passage, ceux déjà
+  obtenus sont notés vus sans rien dire (`carnet:trophees-vus`). Toucher un trophée dit sa règle.
 - Les courbes sont en SVG écrit à la main, sans bibliothèque, pour marcher hors ligne.
 - **Vue Exercice** (vue d'ouverture de la Séance ; c'était le « grand format » facultatif du 2026-11-06) : tout le menu de série en plein écran, pour le lire et le toucher dans
   une fenêtre réduite, à côté d'une autre appli. Reste active de repos en repos ; ☰ passe à la Liste, un toucher sur une carte

@@ -1,7 +1,7 @@
 // Hors ligne : l'appli elle-même vient du cache (la salle capte mal), les appels à la base
 // passent toujours par le réseau — les séances en attente sont gardées par app.js.
-const VERSION = "fittracking-v69";
-const FICHIERS = ["./", "index.html", "app.js", "fiches.js", "pictos.js", "corps.js", "montre.js", "pont.js", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png"];
+const VERSION = "fittracking-v70";
+const FICHIERS = ["./", "index.html", "app.js", "fiches.js", "pictos.js", "corps.js", "niveaux.js", "carte.js", "montre.js", "pont.js", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png"];
 // Les photos des fiches d'exercice (~1 Mo), en cache dès l'installation : la salle capte mal.
 const IMAGES = [
   "fiches/Band_Pull_Apart-0.jpg",
@@ -161,7 +161,7 @@ self.addEventListener("install", (e) => {
 
 self.addEventListener("activate", (e) => {
   e.waitUntil(caches.keys()
-    .then((ks) => Promise.all(ks.filter((k) => k !== VERSION && k !== MONTRE).map((k) => caches.delete(k))))
+    .then((ks) => Promise.all(ks.filter((k) => k !== VERSION && k !== MONTRE && k !== VIDEOS).map((k) => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 
@@ -197,6 +197,8 @@ let attente = null;
 // va dans un journal, affiché dans la carte « Valider depuis la montre » : c'est ce qui dit, si rien ne se
 // passe, où ça s'est arrêté (appui jamais reçu = la montre ou Garmin ; reçu mais pas noté = le carnet).
 const MONTRE = "carnet-montre";
+// Les vidéos des fiches (app.js, `videoDe`) : lues dans la base avec la clé, gardées d'une version à l'autre.
+const VIDEOS = "carnet-videos";
 const lireMontre = async (cle) => { const r = await (await caches.open(MONTRE)).match(cle); return r ? r.json() : []; };
 const ecrireMontre = async (cle, v) => (await caches.open(MONTRE)).put(cle, new Response(JSON.stringify(v)));
 const journal = async (quoi) => ecrireMontre("journal", [...(await lireMontre("journal")), { t: Date.now(), quoi }].slice(-12));

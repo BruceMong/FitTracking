@@ -9,9 +9,11 @@
 // Hors ligne d'abord : chaque série est gardée sur le téléphone avant d'être envoyée, et renvoyée
 // dès que le réseau revient. Une séance = un document par jour, réécrit en entier.
 
-import { FICHES, SOINS } from "./fiches.js";
+import { FICHES, SOINS, DEMOS } from "./fiches.js";
 import { pictosDe } from "./pictos.js";
 import { CORPS } from "./corps.js";
+import { BAREMES, PALIERS, CONVERSIONS, BARRE_GUIDEE, niveauExo, viserSeuil, niveauxParGroupe, texteNote, palierDeNote, trophees } from "./niveaux.js";
+import { DECORS, etatCarte, svgCarte, bandeauDecors, texteCarte } from "./carte.js";
 import { verdictAppui, placeAppui, noterAppui, finReposAppui, clePlan } from "./montre.js";
 import { lireGeste, messageRepos, messagePlan, versionSuivante } from "./pont.js";
 
@@ -820,6 +822,7 @@ async function lireServeur() {
     // la rotation telle que le serveur la connaît (séance racontée au PC, premier lancement).
     if (typeAuto && doc && !doc.exos.length && !local && !serveur) { const t = prochaine(); doc.type = t === "repos" ? "autre" : t; }
     luServeur = true; luA = Date.now();
+    setTimeout(prechargerVideos, 5000);   // les vidéos du programme, après la lecture et l'envoi du jour
     etat("ok", ctx?.genere ? `PC vu ${ctx.genere.slice(8, 10)}/${ctx.genere.slice(5, 7)} ${ctx.genere.slice(11, 16)}` : "");
   } catch (e) {
     luServeur = false;
@@ -1075,7 +1078,9 @@ function tendance(auj, avant, S = 99, R = 999) {
 function bilan(s, duree) {
   const exos = s.exos.filter((e) => e.series?.length);
   if (!exos.length) return "";
-  let nRec = 0, lignes = "";
+  let nRec = 0, nPal = 0, lignes = "";
+  // Le niveau d'avant aujourd'hui (niveaux.js) : un palier franchi se fête comme un record (« Novice → Intermédiaire »).
+  const nvAvant = exos.some((e) => BAREMES[e.nom]) ? niveauxExos(progresExos(), jour) : {}, pc = poidsCorps();
   for (const e of exos) {
     const auj = e.series.map((x) => [x.c, x.r]), hp = horsProg(s, e), der = derniereFois(e.nom);
     let top = 0, b1 = 0, connu = false;
@@ -1099,13 +1104,18 @@ function bilan(s, duree) {
     // Tant qu'il reste des séries prévues, ni tendance ni cible : une série sur quatre n'est pas « moins que » la
     // séance entière d'avant. Séance terminée : ce qui est fait est comparé tel quel.
     const enCoursExo = !s.fin && exosAffiches(s).includes(e.nom) && resteSeries(e.nom);
-    lignes += `<div class="b-exo"><div class="j-haut"><b>${esc(e.nom)}</b>${rec ? `<span class="tag vert">record</span>` : ""}</div>
+    // Le palier : seulement une fois l'exercice fini, hors « hors progression », et s'il y avait un niveau avant (la première
+    // fois n'est pas une montée).
+    const nvA = !hp && !enCoursExo && nvAvant[e.nom] ? niveauExo(e.nom, auj, pc) : null;
+    const monte = nvA && nvA.palier > nvAvant[e.nom].palier;
+    if (monte) nPal++;
+    lignes += `<div class="b-exo"><div class="j-haut"><b>${esc(e.nom)}</b><span>${monte ? `<span class="tag palier-monte" style="color:${COUL_PALIER[nvA.palier]}">${esc(PALIERS[nvAvant[e.nom].palier])} → ${esc(PALIERS[nvA.palier])}</span>` : ""}${rec ? `<span class="tag vert">record</span>` : ""}</span></div>
       <div>${esc(mesureDe(e.nom) === "charge" ? formatSeries(auj) : e.series.map((x) => serieTxt(e.nom, x.c, x.r)).join(", "))} · ${enCoursExo ? `<span class="sous">en cours</span>` : fl}</div>
       <div class="sous">${enCoursExo ? "" : hp ? "hors progression : la prochaine fois reprend la cible d'avant" : ci ? `prochaine fois : ${esc(ci.texte)}` : ""}</div></div>`;
   }
   const n = exos.reduce((a, e) => a + e.series.length, 0);
   return `<div class="carte bilan"><div class="c-tete"><b>Bilan de la séance</b>
-    <span class="sous">${n} série${n > 1 ? "s" : ""}${duree ? ` · ${duree}` : ""}${nRec ? ` · ${nRec} record${nRec > 1 ? "s" : ""}` : ""}</span></div>${lignes}</div>`;
+    <span class="sous">${n} série${n > 1 ? "s" : ""}${duree ? ` · ${duree}` : ""}${nRec ? ` · ${nRec} record${nRec > 1 ? "s" : ""}` : ""}${nPal ? ` · ${nPal} palier${nPal > 1 ? "s" : ""} franchi${nPal > 1 ? "s" : ""}` : ""}</span></div>${lignes}</div>`;
 }
 
 // ───────────────────────────────────────── l'onglet Progrès
@@ -1273,7 +1283,7 @@ function progresExos() {
 }
 
 // L'exercice ouvert : ses repères (dernière séance, prochaine fois, record, écart) puis ses courbes.
-function detailExo(nom, su) {
+function detailExo(nom, su, nv) {
   const rec = ctx?.records?.[nom], der = su.seances[su.seances.length - 1];
   const signe = (d) => `${d > 0 ? "+" : d < 0 ? "−" : "±"}${su.pdc ? Math.abs(Math.round(d)) : virgule(Math.abs(d))}`;
   const lignes = [
@@ -1282,8 +1292,9 @@ function detailExo(nom, su) {
       : rec?.reps ? `<div><span>Record</span><b>${rec.reps} reps</b></div>` : "",
     su.ref ? `<div><span>Depuis le ${jj(su.ref[0])}</span><b class="${su.d > 0 ? "vert" : su.d < 0 ? "rouge" : ""}">${signe(su.d)} ${su.pdc ? "reps" : "kg de 1RM estimé"}</b></div>` : "",
     `<div><span>Séances suivies</span><b>${su.seances.length}</b></div>`,
+    nv ? `<div><span>Niveau</span><b>${notePalier(nv)}</b></div>` : "",
   ].join("");
-  let h = `<div class="carte"><div class="lignes">${lignes}</div>${su.cible ? `<div class="sous" style="margin-top:6px">Prochaine fois → ${esc(su.cible)}</div>` : ""}
+  let h = `<div class="carte"><div class="lignes">${lignes}</div>${nv ? blocNiveau(nom, nv) : ""}${su.cible ? `<div class="sous" style="margin-top:6px">Prochaine fois → ${esc(su.cible)}</div>` : ""}
     ${su.sens === "stagne" && !su.cible ? `<div class="sous jaune" style="margin-top:6px">Rien de gagné en 3 séances.</div>` : ""}</div>`;
   if (!su.pdc) h += courbe(`${nom} — 1RM estimé`, su.seances.map((p) => [p[0], p[2] || null]), { jours: 365, relier: 30, couleur: "var(--violet)", ajuster: true,
     fmt: (v) => `${Math.round(v)} kg`, legende: "d'après la meilleure série" });
@@ -1293,12 +1304,51 @@ function detailExo(nom, su) {
   return `<div class="exo-detail">${h}</div>`;
 }
 
+// ───── Les niveaux de force (niveaux.js, d'après l'appli RepLog) : la meilleure série de tout l'historique suivi (hors
+// progression exclue, comme les courbes), face au barème de l'exercice pour le poids du jour.
+const COUL_PALIER = ["var(--doux)", "var(--vert)", "var(--bleu)", "var(--violet)", "var(--jaune)"];
+function poidsCorps() { const p = pesees(); return p.length ? p[p.length - 1][1] : 0; }
+function niveauxExos(suivis, avant = null) {
+  const pc = poidsCorps(), out = {};
+  for (const [nom, su] of Object.entries(suivis)) {
+    if (!BAREMES[nom]) continue;
+    const nv = niveauExo(nom, su.seances.filter((p) => !avant || p[0] < avant).flatMap((p) => p[3] || []), pc);
+    if (nv) out[nom] = nv;
+  }
+  return out;
+}
+// Le niveau de chaque muscle : les exercices du programme seulement (un ancien exercice hors programme ne tire pas la
+// moyenne), groupe principal ; même calcul pour la silhouette et les trophées. { groupe: { note, n } }
+function niveauxGroupes(suivis = progresExos()) {
+  const auProg = new Set(Object.values(ctx?.programme || {}).flat());
+  const nvs = Object.entries(niveauxExos(suivis)).filter(([n]) => !auProg.size || auProg.has(n));
+  return niveauxParGroupe(Object.fromEntries(nvs), groupeDe);
+}
+const notePalier = (nv) => `<span class="palier" style="color:${COUL_PALIER[nv.palier]}">${esc(texteNote(nv.note))}</span>`;
+
+// Le niveau dans le détail d'un exercice : l'échelle des cinq paliers, puis ce qu'il faut faire pour le suivant.
+function blocNiveau(nom, nv) {
+  const reps = schemaDe(nom).reps, pc = poidsCorps();
+  const pos = Math.min(100, Math.max(0, (nv.note - 1) / 4 * 100));
+  const echelle = `<div class="echelle">${PALIERS.map((p, i) => `<i style="background:${COUL_PALIER[i]}"></i>`).join("")}<b style="left:${pos.toFixed(1)}%"></b></div>
+    <div class="echelle-noms">${PALIERS.map((p) => `<span>${p}</span>`).join("")}</div>`;
+  let suite = "";
+  if (nv.suivant != null) {
+    const v = viserSeuil(nom, nv.seuils[nv.suivant], reps);
+    suite = v.charge != null ? `${PALIERS[nv.suivant]} : <b>${kg(v.charge)} kg × ${v.reps}</b> <span class="sous">(1RM estimé ${Math.round(nv.seuils[nv.suivant])} kg, tu es à ${Math.round(nv.valeur)})</span>`
+      : `${PALIERS[nv.suivant]} : <b>${v.reps} répétitions</b> d'affilée <span class="sous">(tu es à ${nv.valeur})</span>`;
+  } else suite = `Palier le plus haut du barème.`;
+  const conv = CONVERSIONS[nom] ? ` Charge comptée ${CONVERSIONS[nom].note} (${BARRE_GUIDEE} kg).` : "";
+  return `<div class="niveau">${echelle}<div style="margin-top:8px">${suite}</div>
+    <div class="sous" style="margin-top:4px">Barème homme ${pc ? `de ${virgule(pc)} kg` : "de 80 kg"} (RepLog, d'après strengthlevel.com ; estimé pour les machines rares) : un ordre de grandeur.${conv}</div></div>`;
+}
+
 // La liste des exercices : ceux du programme, séance par séance, puis les autres (en pause, remplacés) du plus
 // récent au plus ancien. Toucher une ligne ouvre ses courbes juste dessous, la retoucher les referme.
 function listeExos(suivis) {
   const noms = Object.keys(suivis);
   if (!noms.length) return `<div class="carte sous">Les courbes de chaque exercice apparaîtront après tes premières séances.</div>`;
-  const pause = new Set((ctx?.pause || []).map((x) => x.nom)), vus = new Set();
+  const pause = new Set((ctx?.pause || []).map((x) => x.nom)), vus = new Set(), nvs = niveauxExos(suivis);
   const ligne = (nom) => {
     const su = suivis[nom], ouvert = nom === exoGraphe, der = su.seances[su.seances.length - 1];
     const ecart = su.sens === "stagne" ? `<small class="jaune">stagne</small>`
@@ -1306,12 +1356,12 @@ function listeExos(suivis) {
       : `<small class="${{ hausse: "vert", baisse: "rouge" }[su.sens] || "sous"}">${su.sens === "hausse" ? "↑ +" : su.sens === "baisse" ? "↓ −" : "= "}${
           su.sens === "stable" ? "" : su.pdc ? Math.abs(Math.round(su.d)) : virgule(Math.abs(su.d))}</small>`;
     return `<button class="exo-l${ouvert ? " ouvert" : ""}" data-exo-graphe="${esc(nom)}" aria-expanded="${ouvert}">
-        <span class="exo-nom"><b>${esc(nom)}</b><small>${esc(formatSeries(der[3]))} · ${jj(der[0])}${pause.has(nom) ? " · en pause" : ""}</small></span>
+        <span class="exo-nom"><b>${esc(nom)}</b><small>${nvs[nom] ? `${notePalier(nvs[nom])} · ` : ""}${esc(formatSeries(der[3]))} · ${jj(der[0])}${pause.has(nom) ? " · en pause" : ""}</small></span>
         ${etincelle(su.pts.map((p) => p[1]), COUL_SENS[su.sens] || "var(--doux)")}
         <span class="exo-val"><b>${esc(valExo(su, su.der[1]))}</b>${ecart}</span></button>`
-      + (ouvert ? detailExo(nom, su) : "");
+      + (ouvert ? detailExo(nom, su, nvs[nom]) : "");
   };
-  let h = `<div class="sous exo-aide">1RM estimé de la meilleure série (répétitions au poids du corps) et écart sur 4 semaines. Touche un exercice pour ses courbes.</div>`;
+  let h = `<div class="sous exo-aide">1RM estimé de la meilleure série (répétitions au poids du corps), écart sur 4 semaines et niveau (Débutant 1 à Élite 5). Touche un exercice pour ses courbes.</div>`;
   for (const [seance, liste] of Object.entries(ctx?.programme || {})) {
     const ici = [...new Set(liste)].filter((n) => suivis[n] && !vus.has(n));
     if (!ici.length) continue;
@@ -1321,6 +1371,55 @@ function listeExos(suivis) {
   const reste = noms.filter((n) => !vus.has(n)).sort((a, b) => suivis[b].der[0].localeCompare(suivis[a].der[0]));
   if (reste.length) h += (vus.size ? `<div class="exo-groupe">hors programme</div>` : "") + reste.map(ligne).join("");
   return h;
+}
+
+// ───── La carte de progression (carte.js, d'après RepLog) et les trophées (niveaux.js) : tout se recalcule depuis
+// l'historique (séances du PC et du téléphone, courses, jours excusés), rien n'est gardé à part que les trophées déjà
+// annoncés (`carnet:trophees-vus`).
+function joursEntraines() {
+  return [...new Set([...Object.keys(muscuParJour()), ...(ctx?.courses || []).map((c) => c[0])])].sort();
+}
+function etatDeLaCarte() { return etatCarte({ jours: joursEntraines(), excuses: excuses(), aujourdhui: jour }); }
+function listeTrophees(carte = etatDeLaCarte(), suivis = progresExos()) {
+  // Les muscles suivis : ceux des exercices du programme qui ont un barème (un muscle sans exercice de force au
+  // programme ne bloque pas « Tout Novice »).
+  const groupes = Object.fromEntries(Object.entries(niveauxGroupes(suivis)).map(([g, x]) => [g, x.note]));
+  return trophees({ jours: Object.keys(muscuParJour()), excuses: excuses(), aujourdhui: jour, groupes,
+    atteints: carte.atteints, decors: DECORS.map((d) => d.nom) });
+}
+// Un trophée obtenu depuis la dernière fois s'annonce une fois (toast). Au tout premier passage, tout ce qui est déjà
+// obtenu est noté vu sans rien dire : pas de pluie de trophées le jour de la mise à jour.
+function annoncerTrophees(liste) {
+  const vus = lire("carnet:trophees-vus", null), obtenus = liste.filter((t) => t.obtenu).map((t) => t.id);
+  if (!vus) { ecrire("carnet:trophees-vus", obtenus); return; }
+  const neufs = liste.filter((t) => t.obtenu && !vus.includes(t.id));
+  if (!neufs.length) return;
+  ecrire("carnet:trophees-vus", [...new Set([...vus, ...obtenus])]);
+  navigator.vibrate?.([60, 60, 120]);
+  setTimeout(() => toast(`Trophée : ${neufs.map((t) => t.titre).join(", ")}`), 400);
+}
+const COUL_FAMILLE = { "Séances": "var(--bleu)", "Régularité": "var(--vert)", Carte: "var(--jaune)", Muscles: "var(--violet)" };
+function medaille(t) {
+  const c = t.obtenu ? COUL_FAMILLE[t.famille] || "var(--doux)" : "var(--repos)";
+  return `<svg viewBox="0 0 34 34" aria-hidden="true"><path d="M10 2h5l3 9h-5zM24 2h-5l-3 9h5z" fill="${c}" opacity=".6"/>
+    <circle cx="17" cy="21" r="11" fill="${c}"/><circle cx="17" cy="21" r="7.5" fill="none" stroke="rgba(0,0,0,.35)" stroke-width="1.5"/></svg>`;
+}
+function carteTrophees(liste) {
+  const n = liste.filter((t) => t.obtenu).length;
+  const familles = [...new Set(liste.map((t) => t.famille))];
+  return `<div class="carte"><div class="sous">${n} obtenu${n > 1 ? "s" : ""} sur ${liste.length} · touche un trophée pour sa règle</div>
+    ${familles.map((f) => `<div class="t-famille">${esc(f)}</div><div class="trophees">${liste.filter((t) => t.famille === f).map((t) =>
+      `<button class="trophee${t.obtenu ? "" : " non"}" data-trophee="${esc(`${t.titre} : ${t.texte}`)}">${medaille(t)}<b>${esc(t.titre)}</b>${
+        t.obtenu ? (t.date ? jj(t.date) : "obtenu") : esc(t.avance || "à venir")}</button>`).join("")}</div>`).join("")}</div>`;
+}
+function cartePlan(carte) {
+  const sem = carte.semaines.slice(-4).reverse().map((w) => `<div><span>semaine du ${jj(w.lundi)}</span><b class="${w.recul ? "jaune" : w.manque ? "" : "vert"}">${
+    w.compte}/${SEMAINE_TENUE}${w.excuses ? ` (${w.excuses} excusé${w.excuses > 1 ? "s" : ""})` : ""} · ${w.recul ? `−${w.recul} pas` : `+${w.avance} pas`}</b></div>`).join("");
+  return `<div class="carte">${bandeauDecors(carte)}<div class="sous" style="margin:6px 0">${esc(texteCarte(carte))}</div>
+    <div class="carte-svg">${svgCarte(carte)}</div>
+    <div class="sous" style="margin-top:6px">Une séance (muscu ou course) = un pas. Une semaine finie sous ${SEMAINE_TENUE} fait reculer d'autant de pas
+      qu'il en manque ; un jour excusé compte comme une séance, et un décor atteint est acquis.</div>
+    ${sem ? `<div class="lignes" style="margin-top:6px">${sem}</div>` : ""}</div>`;
 }
 
 function progres() {
@@ -1360,6 +1459,9 @@ function progres() {
         comptes.stagne || comptes.baisse ? "jaune" : "vert") : "")
     + `</div>`;
 
+  const carte = etatDeLaCarte(), tr = listeTrophees(carte, suivis);
+  annoncerTrophees(tr);
+  h += section("p-carte", "Carte", () => cartePlan(carte));
   h += section("p-exos", "Exercices", () => listeExos(suivis));
 
   h += section("p-regul", "Régularité", () => {
@@ -1384,6 +1486,7 @@ function progres() {
   });
 
   h += section("p-muscles", "Muscles", () => carteCorps(lundi.toISOString().slice(0, 10)) + carteEquilibre());
+  h += section("p-trophees", "Trophées", () => carteTrophees(tr));
 
   // Le poids et la balance sont aussi dans Santé (Courbes) : repliés ici, comme la course.
   if (ctx?.composition?.length) h += section("p-corps", "Poids et balance", () => carteBalance());
@@ -1427,6 +1530,14 @@ function carteCorps(lundi) {
       : "rien de travaillé ces 7 derniers jours";
     legende = `<span><i style="background:var(--rouge)"></i>fatigué</span><span><i style="background:var(--jaune)"></i>presque</span>
       <span><i style="background:var(--vert)"></i>prêt</span><span><i style="background:var(--repos)"></i>pas travaillé</span>`;
+  } else if (modeCorps === "niveau") {
+    // Le niveau moyen des exercices de chaque muscle (groupe principal), comme la carte des muscles de RepLog.
+    const ng = niveauxGroupes();
+    for (const [g, x] of Object.entries(ng)) couleurs[g] = COUL_PALIER[palierDeNote(x.note)];
+    const tri = Object.entries(ng).sort((a, b) => b[1].note - a[1].note);
+    detail = tri.length ? tri.map(([g, x]) => `<span style="color:${COUL_PALIER[palierDeNote(x.note)]}">${esc(g)} ${esc(texteNote(x.note))}</span>`).join(" · ")
+      : "pas encore d'exercice avec un barème";
+    legende = PALIERS.map((p, i) => `<span><i style="background:${COUL_PALIER[i]}"></i>${p}</span>`).join("") + `<span><i style="background:var(--repos)"></i>sans barème</span>`;
   } else if (modeCorps === "neglige") {
     // Les muscles laissés de côté (troisième mode d'openGym) : jours depuis la dernière série, sur
     // 4 semaines. En rotation push / pull / legs, chaque muscle revient au moins une fois par semaine.
@@ -1449,11 +1560,11 @@ function carteCorps(lundi) {
     legende = `<span><i style="background:rgba(48,209,88,.3)"></i>1-5</span><span><i style="background:rgba(48,209,88,.6)"></i>6-9</span>
       <span><i style="background:var(--vert)"></i>10 et plus</span><span><i style="background:var(--repos)"></i>0</span>`;
   }
-  const titre = { recup: "Récupération", neglige: "Muscles négligés" }[modeCorps] || "Séries de la semaine";
+  const titre = { recup: "Récupération", neglige: "Muscles négligés", niveau: "Niveau de force" }[modeCorps] || "Séries de la semaine";
   return `<div class="carte"><div class="c-tete"><b>${titre}</b>
       <span class="sous">par muscle</span></div>
-    <div class="periode">${[["volume", "Volume"], ["recup", "Récupération"], ["neglige", "Négligés"]].map(([m, nom]) =>
-      `<button data-corps="${m}" class="${(modeCorps === m || (m === "volume" && !["recup", "neglige"].includes(modeCorps))) ? "choisi" : ""}">${nom}</button>`).join("")}</div>
+    <div class="periode">${[["volume", "Volume"], ["recup", "Récup."], ["neglige", "Négligés"], ["niveau", "Niveau"]].map(([m, nom]) =>
+      `<button data-corps="${m}" class="${(modeCorps === m || (m === "volume" && !["recup", "neglige", "niveau"].includes(modeCorps))) ? "choisi" : ""}">${nom}</button>`).join("")}</div>
     ${silhouette(couleurs)}<div class="legende">${legende}</div><div class="sous" style="margin-top:6px">${detail}</div></div>`;
 }
 
@@ -2167,6 +2278,8 @@ document.addEventListener("click", (ev) => {
     // Photo de suivi : sans « capture », le téléphone propose l'appareil photo ou la galerie (une posture de profil
     // se prend au retardateur, puis se choisit ici).
     genrePhoto = t.dataset.photo; $("#fichier-photo").removeAttribute("capture"); $("#fichier-photo").click(); return;
+  } else if (t.dataset.trophee) {
+    toast(t.dataset.trophee); return;   // la règle du trophée, sans redessiner
   } else if (t.dataset.exoGraphe != null) {
     // Progrès : un exercice de la liste ouvre ses courbes, le même les referme.
     exoGraphe = exoGraphe === t.dataset.exoGraphe ? "" : t.dataset.exoGraphe; ecrire("carnet:exo-graphe", exoGraphe);
@@ -2368,6 +2481,51 @@ document.addEventListener("input", (ev) => {
 
 });
 
+// ───── Les vidéos de démonstration (fiches.js, DEMOS) : dans la base fermée, pas dans le dépôt public. Lues une fois
+// avec la clé, gardées dans le cache « carnet-videos » (que le service worker ne vide jamais), servies en blob: pour
+// marcher sans réseau. Celles du programme sont préchargées après chaque lecture du serveur.
+const CACHE_VIDEOS = "carnet-videos", urlsVideos = {}, videosAbsentes = new Set();
+const cleVideo = (id) => `videos/${id}.mp4`;
+async function videoEnCache(id) {
+  try { const r = await (await caches.open(CACHE_VIDEOS)).match(cleVideo(id)); return r ? await r.blob() : null; } catch { return null; }
+}
+async function videoDe(id, reseau = true) {
+  if (urlsVideos[id]) return urlsVideos[id];
+  let blob = await videoEnCache(id);
+  if (!blob && reseau && cle && !videosAbsentes.has(id)) {
+    const b64 = await api("carnet_video", { p_id: id }, 30000).catch(() => null);
+    if (!b64) { videosAbsentes.add(id); return null; }
+    const bin = atob(b64), oct = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) oct[i] = bin.charCodeAt(i);
+    blob = new Blob([oct], { type: "video/mp4" });
+    try { await (await caches.open(CACHE_VIDEOS)).put(cleVideo(id), new Response(blob, { headers: { "Content-Type": "video/mp4" } })); } catch {}
+  }
+  if (!blob) return null;
+  return (urlsVideos[id] = URL.createObjectURL(blob));
+}
+// Les vidéos des exercices du programme, une à une, une fois par ouverture de l'appli : prêtes à la salle.
+let videosPrechargees = false;
+async function prechargerVideos() {
+  if (videosPrechargees || !cle || typeof caches === "undefined") return;
+  videosPrechargees = true;
+  const ids = [...new Set(Object.values(ctx?.programme || {}).flat().map((n) => DEMOS[n]).filter(Boolean))];
+  for (const id of ids) if (!(await videoEnCache(id))) { await videoDe(id); if (videosAbsentes.has(id) && !navigator.onLine) break; }
+}
+// La fiche ouverte : sa vidéo à la place des photos, dès qu'elle est là ; sinon les photos restent.
+async function montrerDemo(nom) {
+  const id = DEMOS[nom];
+  if (!id || typeof caches === "undefined") return;
+  const url = await videoDe(id);
+  const fc = $("#fiche-contenu");
+  if (!url || fc?.dataset.nom !== nom || fc.querySelector(".f-demo")) return;
+  const place = fc.querySelector(".f-images, .f-pictos");
+  const v = document.createElement("video");
+  Object.assign(v, { className: "f-demo", src: url, muted: true, loop: true, autoplay: true, playsInline: true });
+  v.setAttribute("aria-label", `Démonstration : ${nom}`);
+  if (place) place.replaceWith(v); else fc.prepend(v);
+  v.play?.()?.catch?.(() => {});
+}
+
 // Fiche d'un exercice : la machine en photo (départ, arrivée), son nom anglais pour la reconnaître
 // ou demander à la salle, les muscles, trois consignes, l'erreur à éviter, et le mémo de réglage.
 // Les exercices de posture viennent de reels : `dosage` (séries, durée tenue) et `reels` (la vidéo
@@ -2393,14 +2551,17 @@ function ouvrirFiche(nom) {
     <div class="f-titre">À éviter</div><ul class="f-eviter">${[f.erreur, ...(f.eviter || [])].map((c) => `<li>${esc(c)}</li>`).join("")}</ul>
     ${reels}`;
   $("#fiche-contenu").dataset.demos = JSON.stringify(ids);
+  $("#fiche-contenu").dataset.nom = nom;
   $("#fiche").showModal();
   $("#fiche").scrollTop = 0;   // une fiche s'ouvre toujours en haut, sur les images
+  montrerDemo(nom);
 }
 // Un jour du calendrier (Progrès) : sa séance, en lecture seule. Le détail vient des séances connues du téléphone
 // (90 jours côté serveur) ; plus ancien, il ne reste que le type et le nombre de séries (calendrier du PC).
 function ouvrirJour(iso) {
   $("#fiche-contenu").innerHTML = htmlJour(iso);
   $("#fiche-contenu").dataset.demos = "[]";
+  $("#fiche-contenu").dataset.nom = "";
   $("#fiche").showModal();
   $("#fiche").scrollTop = 0;
 }
@@ -3766,6 +3927,7 @@ function terminerSeance(quand = Date.now()) {
   s.fin = quand; suivantChoisi = null; ecrire(cleSuivant(), null);
   if (minu) arreterRepos();
   sauver();
+  try { annoncerTrophees(listeTrophees()); } catch (e) { console.warn("trophées", e); }
   return true;
 }
 // Séance terminée : le bilan (sous les cartes des exercices) est amené à l'écran.
