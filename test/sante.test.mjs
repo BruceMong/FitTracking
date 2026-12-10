@@ -23,6 +23,8 @@ test("santé : sections dans l'ordre, courbes repliées par défaut", async () =
 });
 test("santé : poids et photos dans leur section, qui dit ce qui est dû même repliée ; plus de carte épaule (guérie, 2026-11-12)", async () => {
   const b = await chargerCarnet({ stockage: avecSante() });
+  assert.match(b.json("sante()"), /data-replie="corps" aria-expanded="false"/);   // repliée d'office
+  b.evaluer(`basculerReplie("corps")`);
   const h = b.json("sante()");
   for (const t of ["<b>Poids</b>", "Photos de suivi"]) assert.match(h, new RegExp(t));
   assert.match(h, /Poids et photos <small class="alerte du">pesée, photos à faire<\/small>/);
@@ -42,6 +44,9 @@ test("santé : une section dépliée le reste", async () => {
 });
 test("santé : une section ouverte se replie, et le tableau du rapport est replié d'office", async () => {
   const b = await chargerCarnet({ stockage: avecSante() });
+  assert.doesNotMatch(b.json("sante()"), /Une semaine tenue/);
+  b.evaluer(`basculerReplie("rapport")`);
+  assert.match(b.json("sante()"), /Une semaine tenue/);
   assert.doesNotMatch(b.json("sante()"), /rp-ind/);
   b.evaluer(`basculerReplie("rapport-tableau")`);
   assert.match(b.json("sante()"), /rp-ind/);
@@ -62,7 +67,7 @@ test("santé : le poids se note depuis l'onglet", async () => {
 test("santé : la composition de la balance dans la carte Poids et les courbes", async () => {
   const ctx = { ...ctxSante, pesees: [["2026-12-01", 84.25]],
     composition: [["2026-10-27", 27, 35, "07:40", 54, 5.2, 26.5], ["2026-11-15", 26.8, 35.2, "07:30", 54, 5.2, 26.4], ["2026-12-01", 26.3, 35.4, "13:22", 53.8, 5.2, 26.3]] };
-  const b = await chargerCarnet({ stockage: { "carnet:ctx": ctx } });
+  const b = await chargerCarnet({ stockage: { "carnet:ctx": ctx, "carnet:replie": { corps: false } } });
   const h = b.json("sante()");
   for (const t of ["<span>graisse</span><b>26,3 % <small class=\"sous\">−0,7", "<span>muscle</span><b>35,4 kg <small class=\"sous\">\\+0,4",
     "<span>eau</span><b>53,8 %", "<span>os</span><b>5,2 kg", "<span>IMC</span><b>26,3"]) assert.match(h, new RegExp(t));
@@ -108,16 +113,19 @@ test("repas : la dépense de la montre (dernier jour complet, moyenne, écart de
 
 test("santé : le résumé en tête (nuit, forme, coucher, routine), la routine avant le ressenti, pas de tuile sans mesure", async () => {
   const ctx = { ...ctxSante,
-    jours: [{ j: "2026-11-08", sommeil: 400, score: 70, vfc: 45, vfc_bas: 40, vfc_haut: 49, bb: 62, fc: 55 }, { j: JOUR, pas: 3200 }],
+    jours: [{ j: "2026-11-08", sommeil: 400, score: 70, vfc: 45, vfc_bas: 40, vfc_haut: 49, bb: 62, bb_min: 12, fc: 55 }, { j: JOUR, pas: 3200 }],
     sante: { ...ctxSante.sante, jour: JOUR, journal: { Fait: ["posture"] }, coucher_conseil: "22:45", dette: 300, nuits: 5, fc30: 54,
       routine: [{ cle: "posture", titre: "posture" }, { cle: "pas", titre: "8 000 pas" }], ressenti: [] } };
   const b = await chargerCarnet({ stockage: { "carnet:ctx": ctx } });
   const h = b.json("sante()");
   const tete = h.slice(0, h.indexOf("data-replie"));
-  for (const t of ["Nuit</div>\\s*<div class=\"t-val\">6h40", "hier · score 70<", "Body Battery</div>\\s*<div class=\"t-val\">62", "VFC 45 ms · hier",
+  for (const t of ["Nuit</div>\\s*<div class=\"t-val\">6h40", "hier · score 70<", "Body Battery</div>\\s*<div class=\"t-val\">62", "min 12 · hier",
     "pastille rouge\"></i>Au lit ce soir</div>\\s*<div class=\"t-val\">22:45", "dette 5h00 sur 7 nuits", "Routine du jour</div>\\s*<div class=\"t-val\">1<small> / 2", "3[\\s\\u202f]200 / 8[\\s\\u202f]000 pas"])
     assert.match(tete, new RegExp(t));
   assert.ok(h.indexOf("<b>Routine du jour</b>") < h.indexOf("<b>Ressenti du jour</b>"));
   assert.match(h, /FC au repos/);
+  assert.match(h, /VFC<\/div>\s*<div class="t-val">45/);
+  // Rien n'est dit deux fois : la Body Battery, la dette et l'heure du coucher sont dans les tuiles du haut.
+  for (const t of ["Body Battery</div>", "22:45", "5h00"]) assert.equal(h.split(t).length - 1, 1, t);
   assert.doesNotMatch(h, /SpO2|Respiration|Stress|14 jours, noté ici/);
 });

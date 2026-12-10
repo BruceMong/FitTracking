@@ -51,7 +51,7 @@ test("progrès : un verdict du PC plus vieux que la dernière séance du télép
 });
 
 test("progrès : résumé, exercices rangés par séance du programme, les autres après", async () => {
-  const b = await carnet();
+  const b = await carnet({ "carnet:replie": { "p-g-push": false, "p-g-pull": false, "p-g-hors programme": false } });
   const h = b.json("progres()");
   assert.match(h, /Exercices en hausse<\/div>\s*<div class="t-val">2<small> \/ 4<\/small>/);
   assert.match(h, /1 stagne · 1 en baisse/);
@@ -64,7 +64,7 @@ test("progrès : résumé, exercices rangés par séance du programme, les autre
 });
 
 test("progrès : un exercice ouvert montre repères et courbes ; au poids du corps, la seule courbe série par série", async () => {
-  const b = await carnet({ "carnet:exo-graphe": DC });
+  const b = await carnet({ "carnet:exo-graphe": DC, "carnet:replie": { "p-g-pull": false } });
   let h = b.json("progres()");
   assert.match(h, /data-exo-graphe="Développé couché guidé" aria-expanded="true"/);
   for (const t of ["Dernière séance · 05/11", "Record</span><b>42,5 kg", "Depuis le 01/10</span><b class=\"vert\">\\+4,3 kg", "Prochaine fois → 42,5 kg : vise 6, 6, 6, 5",
@@ -75,6 +75,27 @@ test("progrès : un exercice ouvert montre repères et courbes ; au poids du cor
   assert.doesNotMatch(h, /1RM estimé<\/h4>|charge la plus haute/);
   b.evaluer(`exoGraphe = "Exercice disparu"`);
   assert.doesNotMatch(b.json("progres()"), /exo-detail/);
+});
+
+test("progrès : d'office, seule la séance du jour est dépliée ; les autres disent leur tendance", async () => {
+  const b = await carnet();
+  b.evaluer(`seanceDuJour().type = "push"`);
+  const exos = () => [...b.json("progres()").matchAll(/data-exo-graphe="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(exos(), [DC, TRI, ELE]);
+  assert.match(b.json("progres()"), /data-replie="p-g-pull" aria-expanded="false"><span><b class="exo-groupe">pull<\/b> <small class="du">1 exercice<\/small><small class="exo-sens"><i class="vert">↑ 1<\/i>/);
+  b.evaluer(`basculerReplie("p-g-pull"); basculerReplie("p-g-push")`);
+  assert.deepEqual(exos(), [TRACTIONS]);
+});
+
+test("progrès : les trophées obtenus et le prochain de chaque famille, tous à la demande", async () => {
+  const b = await carnet();
+  const liste = [["a1", "A", true], ["a2", "A", false], ["a3", "A", false], ["b1", "B", false], ["b2", "B", false], ["c1", "C", true]]
+    .map(([id, famille, obtenu]) => ({ id, famille, titre: id, texte: "règle", obtenu }));
+  const vus = () => [...b.evaluer(`carteTrophees(${JSON.stringify(liste)})`).matchAll(/data-trophee="(\w+)/g)].map((m) => m[1]);
+  assert.deepEqual(vus(), ["a1", "c1", "a2", "b1"]);
+  assert.match(b.evaluer(`carteTrophees(${JSON.stringify(liste)})`), /Voir les 6 trophées/);
+  b.evaluer(`basculerReplie("p-tous-trophees")`);
+  assert.deepEqual(vus(), ["a1", "a2", "a3", "b1", "b2", "c1"]);
 });
 
 test("progrès : une section repliée ne montre que son intertitre", async () => {

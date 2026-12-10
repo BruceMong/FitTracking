@@ -1,6 +1,6 @@
 // Hors ligne : l'appli elle-même vient du cache (la salle capte mal), les appels à la base
 // passent toujours par le réseau — les séances en attente sont gardées par app.js.
-const VERSION = "fittracking-v75";
+const VERSION = "fittracking-v76";
 const FICHIERS = ["./", "index.html", "app.js", "fiches.js", "pictos.js", "corps.js", "niveaux.js", "carte.js", "montre.js", "pont.js", "tony.js", "tony/neutre.jpg", "tony/content.jpg", "tony/sceptique.jpg", "tony/severe.jpg", "tony/repos.jpg", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png", "polices/sora-600.woff2", "polices/sora-700.woff2"];
 // Les photos des fiches d'exercice (~1 Mo), en cache dès l'installation : la salle capte mal.
 const IMAGES = [

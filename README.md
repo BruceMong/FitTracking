@@ -66,6 +66,10 @@ service worker) pour noter ses séries au téléphone, à la salle, même sans r
   Tony tient en trois lignes (« Lire la suite ») ; icônes dans la barre ; case, note et section animées après le
   réaffichage (`animerGeste` : la page réécrite ne joue aucune transition) ; cibles tactiles de 40 px au moins pour les
   motifs, les dates et les filtres ; « OK » du poids ne sort plus de sa carte.
+- **Progrès et Santé allégés (v76, 2026-12-10)** : exercices de Progrès groupés par séance, seule celle du jour dépliée d'office,
+  les autres résumées (↑ = ↓) ; trophées obtenus et prochain de chaque famille, tous à la demande. Dans Santé, rapport, poids et
+  photos, objectifs repliés d'office (l'intertitre dit la date, ce qui est dû, le compte) ; durée, score, dette, coucher et Body
+  Battery dans les seules tuiles du haut ; « Ressenti » sur 14 jours absent sans aucune note. Un choix déjà fait est gardé.
 - **Séance, deux vues** : l'onglet s'ouvre sur la vue **Exercice** (voir plus bas), ☰ bascule sur la **Liste** (une carte
   allégée par exercice : nom, dernière fois, mémo, cible, pastilles de séries ; un toucher sur la carte ouvre l'exercice).
   « Ajouter un exercice » est en bas de la Liste.
