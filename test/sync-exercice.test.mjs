@@ -37,8 +37,8 @@ test("téléphone → montre, pendant un repos : l'exercice ouvert vient ensuite
   assert.equal(b.json("choixSuivant()"), ELE);
   assert.equal(b.json("exoGrand()"), ELE);
   assert.equal(premierDuPlan(b), ELE);
-  // l'écran du repos, qui annonce l'exercice choisi (pas une consultation à part)
-  assert.equal(b.json("consultation()"), null);
+  // et c'est lui que l'écran montre, même si la réserve de la série faite reste à donner (depuis le 2026-12-10)
+  assert.equal(b.json("exoDuTitre()"), ELE);
   assert.equal(b.json("exoAffiche()"), ELE);
 });
 

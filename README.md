@@ -142,10 +142,11 @@ service worker) pour noter ses séries au téléphone, à la salle, même sans r
   en revient, comme la ligne de repos des autres onglets. **Même exercice au téléphone et à la montre** (depuis le
   2026-12-07) : une carte touchée dont il reste des séries devient l'exercice suivant, pendant un repos aussi (le repos
   continue ; la montre l'annonce, puis passe dessus) ; un exercice choisi à la montre (« Exercices ») place la vue
-  Exercice dessus, depuis la Liste aussi (un autre onglet n'est pas quitté). Pendant un repos, la carte d'un exercice
-  **fini** l'ouvre pour le revoir ou le corriger (ses pastilles ouvrent chaque série : charge, répétitions, réserve), le
-  repos continuant ; « Retour au repos » (le chrono dedans) ramène à l'écran du repos, et le choix s'oublie avec ce repos
-  (`consulte`). Quatre états : `repos` (toute la fenêtre
+  Exercice dessus, depuis la Liste aussi (un autre onglet n'est pas quitté). Une carte touchée ouvre
+  **toujours** son exercice (depuis le 2026-12-10) : pendant un repos, même si la réserve n'est pas encore donnée, pendant
+  un superset, et pour celui qu'on vient de finir. Ses pastilles ouvrent chaque série (charge, répétitions, réserve), le repos
+  continuant ; « Retour au repos » (le chrono dedans) ou « Retour au superset » ramène, « Commencer » s'y met sans attendre, et
+  le choix s'oublie avec ce repos (`consulte`). Quatre états : `repos` (toute la fenêtre
   sert de jauge, verte dans les 10 dernières secondes), `fini` (un cadre vert clignote à 1 Hz, fixe après 90 s ou si l'animation est
   réduite), `serie` (− / + et « Série faite »), `fin` (dernier exercice de la séance). Entre deux exercices, pas d'arrêt : à la dernière série, le
   repos de transition (2:00) part tout seul ; l'écran pose d'abord la réserve de cette série, puis montre le suivant, dans l'ordre du
@@ -270,6 +271,18 @@ service worker) pour noter ses séries au téléphone, à la salle, même sans r
   - *Réserve* : la question nomme l'exercice quand ce n'est pas celui du titre ; en superset, la réserve de la première série
     de la paire est redemandée au repos (`effortAvant`).
   - *Posture* : un exercice sans schéma prend le dosage de sa fiche (« 2 × 15 », `schemaFiche`).
+- **Audit des accès du 2026-12-10 (v72)**, parti d'un exercice impossible à rouvrir pendant le repos ; régressions dans
+  `test/acces-2026-12-10.test.mjs` : séance terminée, un exercice entamé s'ouvre pour être corrigé (sans bouton d'ajout ;
+  « Reprendre la séance ») ; « + une série » et « Reprendre cet exercice » pendant un repos le font venir ensuite ; un partenaire de
+  superset arrêté ou remplacé n'est plus enchaîné (repos normal, réserve demandée) ; l'exercice en cours survit au rechargement
+  (`carnet:ouvert`) ; remplacer deux fois, remettre l'exercice d'origine ou remplacer un exercice entamé ne laisse plus de
+  doublon à faire (`ajouterExercice`) ; un exercice ajouté après « Fin de séance » la rouvre ; pas d'échauffement sans série à faire.
+- **Audit d'affichage du 2026-12-10 (v72)**, séances jouées au hasard dans le vrai carnet (base coupée), chaque geste contrôlé à huit
+  tailles, de 320×625 à 412×915, jusqu'à 412×320 et en paysage (boutons couverts ou hors écran, textes superposés ou tranchés) ;
+  régressions dans `test/affichage.test.mjs` : repos en pause, l'écran se décalait et la Liste dépassait (classe `pause` partagée avec
+  les exercices en pause) ; le chrono ne dépasse plus la place qui lui reste (`--c`, sa taille voulue, bornée en `cqh`) ; une ligne d'info
+  est entière ou absente ; en fenêtre courte, la consigne et le mémo passent d'abord, deux réserves se demandent l'une après l'autre sous
+  430 px, et sous 360 px le chrono prend la place des pastilles ; trophées à obtenir lisibles.
 - **Audit du 2026-12-02 (v59)**, régressions dans `test/audit-2026-12.test.mjs` :
   - *Cache d'abord* : le service worker sert l'appli depuis son cache (ouverture immédiate quand la salle capte mal) ; une
     nouvelle version arrive par `sw.js`, installée en entier (`cache: "reload"`) puis rechargée. **Chaque publication change

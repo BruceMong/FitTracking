@@ -219,6 +219,47 @@ test("pendant un repos, la carte de l'exercice du repos ramène simplement à l'
   assert.equal(b.json("consultation()"), null);
   assert.match(b.json(`corpsGrand(etatGrand())`), /data-g="go"/);
 });
+// Salle, 2026-12-10 : l'exercice qu'on vient de finir est celui du repos ; sa carte ramenait à l'écran du repos, qui
+// annonce déjà le suivant, et il restait hors d'atteinte jusqu'à la fin de la transition.
+for (const reponse of ["minu.sansReponse = true", "serieDEffort(minu.effort).e = 2"])
+  test(`repos de transition : la carte de l'exercice qui vient de finir le rouvre pour le corriger (${reponse})`, async () => {
+    const b = await chargerCarnet({ stockage: sansSs([{ nom: DC, series: fois(3, 42.5, 6) }]) });
+    b.evaluer(`dessiner(); validerSerie(${q(DC)}); ${reponse}; dessiner()`);
+    const suivant = b.json("exoGrand()");
+    assert.notEqual(suivant, DC);
+    b.evaluer(`allerListe(); dessiner(); ouvrirCarte(${q(DC)}); dessiner()`);
+    assert.equal(b.json("consultation()"), DC);
+    assert.equal(b.json("exoDuTitre()"), DC);
+    assert.equal(b.json("exoGrand()"), suivant);                // la suite (et la montre) ne bougent pas
+    const html = b.json("corpsGrand(etatGrand())");
+    assert.equal((html.match(/class="fait" data-pastille=/g) || []).length, 4);
+    assert.match(html, /Retour au repos/);
+    // la charge corrigée, on est toujours sur l'exercice, le repos court toujours
+    b.evaluer(`regler(${q(DC)}, 3, false, "c", 40); dessiner()`);
+    assert.equal(b.json(`doc.exos.find((e) => e.nom === ${q(DC)}).series[3].c`), 40);
+    assert.equal(b.json("consultation()"), DC);
+    assert.equal(b.json("etatGrand()"), "repos");
+    clicG(b, "repos");
+    assert.equal(b.json("exoAffiche()"), suivant);
+  });
+test("repos de transition, réserve pas encore donnée : la carte de l'exercice fini ramène à sa question, ses séries à corriger", async () => {
+  const b = await chargerCarnet({ stockage: sansSs([{ nom: DC, series: fois(3, 42.5, 6) }]) });
+  b.evaluer(`dessiner(); validerSerie(${q(DC)}); allerListe(); dessiner(); ouvrirCarte(${q(DC)}); dessiner()`);
+  assert.equal(b.json("consultation()"), null);
+  const html = b.json("corpsGrand(etatGrand())");
+  assert.equal((html.match(/class="fait" data-pastille=/g) || []).length, 4);
+  assert.match(html, /data-g="sans-reponse"/);
+});
+test("repos d'une paire de superset finie, les deux réserves demandées : chaque carte rouvre son exercice", async () => {
+  const b = await chargerCarnet({ stockage: sansSs([{ nom: DC, series: fois(4, 42.5, 6) }, { nom: ELE, series: fois(3, 8, 12) }]) });
+  b.evaluer(`dessiner(); lancerRepos(${q(ELE)}, "repos", ""); minu.effortAvant = { nom: ${q(DC)}, i: 3 }; minu.effort = { nom: ${q(ELE)}, i: 2 };
+    for (const ef of [minu.effortAvant, minu.effort]) delete serieDEffort(ef).e; minu.mode = "repos"; dessiner()`);
+  assert.equal(b.json("bilanAvantSuite().length"), 2);
+  for (const nom of [DC, ELE]) {
+    b.evaluer(`allerListe(); dessiner(); ouvrirCarte(${q(nom)}); dessiner()`);
+    assert.equal(b.json("consultation()"), nom);
+  }
+});
 test("l'exercice corrigé pendant le repos est oublié avec ce repos : « Go » mène à la série suivante", async () => {
   const b = await chargerCarnet({ stockage: sansSs([{ nom: ELE, series: fois(3, 8, 12) }]) });
   b.evaluer(`dessiner(); validerSerie(${q(DC)}); allerListe(); dessiner(); allerExercice(${q(ELE)}); dessiner()`);

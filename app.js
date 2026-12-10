@@ -132,7 +132,10 @@ let doc = lire(`carnet:seance:${jour}`)?.doc || null;
 // la montre), dessiner() passe à la vue Exercice.
 let vueAuto = false;
 if (lire("carnet:vue")?.jour !== jour && !doc?.exos?.some((e) => e.series?.length || e.ech?.length)) { vue = "liste"; vueAuto = true; }
-let ouvert = null;                            // exercice dont la saisie est dépliée
+// L'exercice en cours. Gardé pour la journée (garderOuvert) : Android ferme souvent l'appli entre deux séries, et elle se
+// rouvrait sur le premier exercice du programme (audit du 2026-12-10).
+let ouvert = lire("carnet:ouvert")?.jour === jour ? lire("carnet:ouvert").nom : null, ouvertVu = ouvert;
+function garderOuvert() { if (ouvert !== ouvertVu) { ouvertVu = ouvert; ecrire("carnet:ouvert", { nom: ouvert, jour }); } }
 let saisie = lire(`carnet:saisie:${jour}`, {});  // nom → {edits: {ligne: {c, r}}, extra} : lignes prévues réglées à la main
 let typeTouche = null;                        // { t, quand } : dernier toucher sur un type de séance (le second confirme)
 let choisie = null;                           // [nom, ligne] sélectionnée (sinon : la prochaine série)
@@ -902,6 +905,7 @@ function dessiner(fond = false) {
   // La saisie est écrite avant exoGrand(), dont les lignesDe y ajoutent les entrées par défaut.
   const s = JSON.stringify(saisie), o = JSON.stringify([...ssOn]);
   if (s !== saisieVue) ecrire(`carnet:saisie:${jour}`, saisie);
+  garderOuvert();
   const g = exoGrand();
   if (s !== saisieVue || o !== ssOnVu || g !== exoGrandVu) {
     saisieVue = s; ssOnVu = o; exoGrandVu = g;
@@ -2123,6 +2127,8 @@ function noterSerie(nom, t = new Date().toTimeString().slice(0, 8)) {
   // Sans charge : c = 0 ; une tenue porte u = "s" (le PC l'écrit « 45 s » dans seances.md).
   e.series.push({ c: mode === "charge" ? l.c ?? 0 : 0, r: l.r, ...(mode === "duree" ? { u: "s" } : {}), t });
   delete st.edits[k0];
+  // Dernière série faite : un échauffement encore prévu n'a plus d'objet (il n'avait plus aucun bouton pour être fait).
+  if (st.ech && !resteSeries(nom)) { st.ech = 0; st.echEdits = {}; }
   if (s.excuse) s.excuse = null;   // finalement, séance : le jour n'est plus excusé
   choisie = null; ouvert = nom;
   if (ssActif(nom)) {
@@ -2137,8 +2143,11 @@ function noterSerie(nom, t = new Date().toTimeString().slice(0, 8)) {
 function partenaireEnRetard(nom) {
   if (!ssActif(nom)) return null;
   const s = seanceDuJour(), part = partenaireSuperset(nom), n = (x) => s.exos.find((e) => e.nom === x)?.series?.length || 0;
-  return n(part) < schemaDe(part).series && n(part) < n(nom) ? part : null;
+  return !partenaireFini(part) && n(part) < n(nom) ? part : null;
 }
+// Le partenaire n'a plus rien à enchaîner : ses séries sont faites, ou il est arrêté pour aujourd'hui (menu ⋯). Arrêté, il
+// était encore enchaîné : l'enchaînement tombait aussitôt, sans repos et sans demander la réserve (audit du 2026-12-10).
+const partenaireFini = (part) => (doc?.exos?.find((x) => x.nom === part)?.series?.length || 0) >= schemaDe(part).series || !resteSeries(part);
 // Ce qui suit la série que noterSerie vient de noter, sans aucun effet :
 // - { quoi: "superset", part } : le partenaire est encore en retard, on l'enchaîne sans repos ;
 // - { quoi: "fin", autre } : l'exercice est fini ; autre : un autre exercice affiché a encore des séries ;
@@ -2148,9 +2157,8 @@ function partenaireEnRetard(nom) {
 function suiteApres(nom, { e, L, k0, n }) {
   const s = seanceDuJour();
   const part = partenaireSuperset(nom), ssOn = ssActif(nom);
-  const pExo = part ? s.exos.find((x) => x.nom === part) : null;
   const selfFini = e.series.length >= n && !L.some((x) => x.k > k0);
-  const partFini = pExo ? pExo.series.length >= schemaDe(part).series : false;
+  const partFini = !!part && partenaireFini(part);
   if (partenaireEnRetard(nom)) return { quoi: "superset", part };
   if (selfFini && (!ssOn || partFini)) return { quoi: "fin", autre: exosAffiches(s).some((x) => x !== nom && resteSeries(x)) };
   if (ssOn && !partFini) return { quoi: "repos", duree: 120, ss: true };
@@ -2671,17 +2679,32 @@ function ouvrirAjout(origine = null) {
 $("#choix").addEventListener("click", (ev) => {
   const b = ev.target.closest("[data-choix]");
   if (!b) return;
-  const s = seanceDuJour(), nom = b.dataset.choix;
-  if (!s.exos.find((x) => x.nom === nom)) s.exos.push({ nom, series: [] });
-  if (remplace) {
-    // Le remplacé quitte la séance s'il n'a encore rien de fait ; le remplaçant prend sa place.
-    s.remplace = { ...(s.remplace || {}), [remplace]: nom };
-    const o = s.exos.find((x) => x.nom === remplace);
-    if (o && !o.series?.length && !o.ech?.length) s.exos = s.exos.filter((x) => x !== o);
-    remplace = null;
-  }
-  allerExercice(nom); $("#ajout").close(); sauver(); dessiner();
+  const origine = remplace;
+  remplace = null;
+  $("#ajout").close(); ajouterExercice(b.dataset.choix, origine); dessiner();
 });
+// L'exercice nom entre dans la séance, à la place d'origine s'il la remplace (machine prise), et s'ouvre.
+function ajouterExercice(nom, origine = null) {
+  const s = seanceDuJour();
+  if (!s.exos.find((x) => x.nom === nom)) s.exos.push({ nom, series: [] });
+  if (lignesDe(nom).st.stop) delete lignesDe(nom).st.stop;   // arrêté ou remplacé plus tôt, puis repris
+  if (origine && origine !== nom) {
+    if (minu?.mode === "superset" && minu.nom === origine) reposDuPremier();
+    // Le remplaçant prend la place d'origine, y compris celle qu'elle tenait déjà d'un autre (A → B → C : C à la place de
+    // A) ; un exercice remis (A → B → A) reprend la sienne. Avant le 2026-12-10, l'un et l'autre s'ajoutaient en bas.
+    const r = { ...(s.remplace || {}), [origine]: nom };
+    for (const k of Object.keys(r)) if (r[k] === origine) r[k] = nom;
+    delete r[nom];
+    s.remplace = r;
+    // Le remplacé quitte la séance s'il n'a encore rien de fait ; entamé, il garde ses séries faites, et les autres tombent.
+    const o = s.exos.find((x) => x.nom === origine);
+    if (o?.series?.length || o?.ech?.length) arreterExercice(origine);
+    else s.exos = s.exos.filter((x) => x !== o);
+  }
+  if (s.fin && resteSeries(nom)) reprendreSeance();   // un exercice de plus après « Fin de séance » : elle reprend
+  sauver();
+  return ouvrirCarte(nom);
+}
 $("#fermer-ajout").addEventListener("click", () => $("#ajout").close());
 
 // ───────────────────────────────────────── glisser une série
@@ -2821,7 +2844,7 @@ function garder() {
   majRepos(); majGrand(true); prevenirSW();
 }
 // Le plan aussi : exoGrand dépend de minu (« OK », « Passer », arrêt de fin d'exercice ne passent pas par dessiner).
-function arreterRepos() { minu = null; localStorage.removeItem("carnet:minuteur"); clearInterval(tic); $("#minuteur").className = "minuteur"; prevenirSW(); majGrand(true); envoyerPlanPont(); }
+function arreterRepos() { minu = null; garderOuvert(); localStorage.removeItem("carnet:minuteur"); clearInterval(tic); $("#minuteur").className = "minuteur"; prevenirSW(); majGrand(true); envoyerPlanPont(); }
 // La fin du repos en notification, pour qui passe sur une autre appli entre deux séries : la page en
 // arrière-plan ne sonne plus, le service worker si (Chrome le garde en vie jusqu'à 5 min). Sans serveur.
 // Chaque changement du minuteur (pause, ±15 s, Passer) remplace ou annule la fin annoncée.
@@ -3683,12 +3706,18 @@ function uneSerieDePlus(nom) {
   return true;
 }
 // « + une série » sur un exercice fini montré pour être corrigé (vue Exercice, ou son menu ⋯) : hors repos, il repart
-// et devient l'exercice à faire.
+// et devient l'exercice à faire ; pendant un repos, il vient ensuite, devant l'exercice choisi pour la suite (avant le
+// 2026-12-10, la série ajoutée n'avait aucun bouton pour être faite).
 function plusDeFini(nom) {
   const fini = !!nom && !resteSeries(nom);
   if (!uneSerieDePlus(nom)) return false;
-  if (fini && !minu) ouvert = nom;
+  if (fini) refaireEnsuite(nom);
   return true;
+}
+// Un exercice fini ou arrêté a de nouveau des séries : c'est lui qu'on fait, tout de suite ou après le repos en cours.
+function refaireEnsuite(nom) {
+  if (!minu) ouvert = nom;
+  else if (minu.mode !== "superset") choisirSuivant(nom);
 }
 // La réserve (0 à 4+) de la série i de l'exercice.
 function noterReserve(nom, i, e, { signaler = true } = {}) {
@@ -3843,46 +3872,45 @@ function vueExercice() {
 function exoAffiche() {
   const vu = consultation();
   if (vu) return vu;
-  if (exoChoisi && !minu && exosAffiches(seanceDuJour()).includes(exoChoisi) && !resteSeries(exoChoisi)) return exoChoisi;
+  if (exoChoisi && !minu && exosAffiches(seanceDuJour()).includes(exoChoisi) && (doc?.fin || !resteSeries(exoChoisi))) return exoChoisi;
   return exoGrand();
 }
-// Pendant un repos (ou la fin d'un exercice), un exercice fini touché dans la Liste est montré pour être revu ou
-// corrigé (la machine d'avant, une réserve oubliée), le repos courant toujours : « Retour au repos » y ramène. Un
-// exercice auquel il reste des séries est, lui, choisi pour la suite (allerExercice, depuis le 2026-12-07). Le
-// choix tient à ce repos-là, le même objet minu (pause et ±15 s le modifient en place) : « Go », la fin du repos ou un
-// nouveau repos ramènent à l'exercice à faire. Rien ne change pour le plan ni pour la montre.
+// Pendant un repos, la fin d'un exercice ou l'enchaînement d'un superset, l'exercice touché dans la Liste s'ouvre toujours,
+// le repos courant toujours : « Retour au repos » (ou « au superset ») y ramène. Il n'a son écran à part que si l'écran en
+// cours ne le montre pas déjà. Le choix tient à ce minuteur-là, le même objet minu (pause et ±15 s le modifient en
+// place) : « Go », la fin du repos ou un nouveau repos ramènent à l'exercice à faire.
 let consulte = null;
 function consultation() {
-  if (!consulte || consulte.minu !== minu || (minu?.mode !== "repos" && minu?.mode !== "fin")) return null;
+  if (!consulte || !minu || consulte.minu !== minu) return null;
   return exosAffiches(seanceDuJour()).includes(consulte.nom) ? consulte.nom : null;
 }
-// Un exercice touché (carte de la Liste, ajout) : il devient l'exercice à faire seulement s'il lui reste des séries ;
-// fini, il est montré pour être corrigé sans déplacer l'exercice à faire (ni le plan de la montre). Pendant un repos,
-// il est choisi pour la suite s'il lui reste des séries, consulté (ci-dessus) s'il est fini ; exoChoisi reste vide :
-// le choix ressortirait après « Go ». Pendant un enchaînement de superset, l'écran du superset s'impose.
-// Une carte de la Liste touchée. Séance terminée ou jour excusé : un exercice fini s'ouvre pour être corrigé, mais un
-// exercice auquel il reste des séries n'a pas d'écran (plus rien n'est proposé) ; plutôt que rien, on dit quoi faire.
+// Une carte de la Liste touchée. Séance terminée : un exercice avec des séries faites s'ouvre pour être corrigé. Sans
+// rien de fait, ou un jour excusé, il n'y a rien à montrer : plutôt que rien, on dit quoi faire.
 function ouvrirCarte(nom) {
   const s = seanceDuJour();
-  if ((s.fin || s.excuse) && resteSeries(nom)) {
+  if ((s.excuse || (s.fin && !seriesNotees(nom))) && resteSeries(nom)) {
     toast(s.fin ? "Séance terminée : « Reprendre » pour rouvrir cet exercice" : "Jour excusé : décoche le motif pour noter une série", false);
     return false;
   }
   allerExercice(nom);
   return true;
 }
+// Un exercice touché (carte de la Liste, ajout) : il devient l'exercice à faire seulement s'il lui reste des séries ;
+// fini, il est montré pour être corrigé sans déplacer l'exercice à faire (ni le plan de la montre).
 function allerExercice(nom) {
   finAConfirmer = false;   // la question « Fin de séance ? » ne reste pas en attente derrière un autre écran
-  const auRepos = minu?.mode === "repos" || minu?.mode === "fin";
   // Pendant un repos, un exercice auquel il reste des séries est choisi pour la suite, comme « Exercices » à la
   // montre : le plan le met en tête, la montre l'annonce pendant le repos puis passe dessus (demande de Bruce du
   // 2026-12-07 : « quand je rentre dans un nouvel exo sur mon app mobile je voudrais que ma montre affiche aussi cet
-  // exo »). Avant, il n'était que consulté, et il fallait encore toucher « Faire ensuite ». Un exercice fini reste
-  // consulté, pour être corrigé, sans rien changer à la suite.
-  const choisi = auRepos && resteSeries(nom) && !seanceDuJour().fin;
-  if (choisi) choisirSuivant(nom);
-  consulte = auRepos && !choisi && nom !== minu.nom ? { nom, minu } : null;
-  exoChoisi = minu ? null : nom;
+  // exo »). Un exercice fini ne change rien à la suite, ni aucun exercice pendant un enchaînement de superset.
+  if (minu && minu.mode !== "superset" && resteSeries(nom) && !seanceDuJour().fin) choisirSuivant(nom);
+  // Son écran à part, sauf si l'écran en cours est déjà le sien (une paire de superset y pose deux questions, sans
+  // montrer de séries). Avant le 2026-12-10, la carte de l'exercice qui venait de finir ramenait au suivant, et toutes les
+  // cartes ramenaient à la question de la réserve tant qu'on n'y avait pas répondu.
+  consulte = null;
+  const dejaMontre = exoDuTitre() === nom && new Set(bilanAvantSuite()?.map((ef) => ef.nom)).size < 2;
+  if (minu && !dejaMontre) consulte = { nom, minu };
+  exoChoisi = minu ? null : nom;   // avec un minuteur, il ressortirait après « Go »
   if (!minu && resteSeries(nom)) { ouvert = nom; oublierChoixSuivant(); }
   vueAuto = false; vue = "exercice"; ecrire("carnet:vue", { vue, jour });
 }
@@ -3969,6 +3997,13 @@ function arreterEnchainementFini() {
   if (minu?.mode !== "superset" || resteSeries(minu.nom)) return;
   ouvert = exoGrand(); arreterRepos();
 }
+// Le partenaire qu'on allait enchaîner est arrêté ou remplacé : le premier de la paire prend son repos normal, et la
+// réserve de sa série reste demandée.
+function reposDuPremier() {
+  const de = minu.ssFrom || minu.nom, ef = minu.effort;
+  lancerRepos(de, `${de} · repos`, "");
+  if (ef) { minu.effort = ef; garder(); }
+}
 function etatGrand() {
   if (!minu || minu.mode === "superset") return "serie";
   if (minu.mode === "fin") return "fin";
@@ -4044,7 +4079,7 @@ function bilanAvantSuite() {
 }
 // L'exercice que l'écran montre en titre : c'est sur lui que porte le menu ⋯.
 function exoDuTitre() {
-  if (minu?.mode === "fin") return minu.nom;
+  if (minu?.mode === "fin") return consultation() || minu.nom;
   const q = bilanAvantSuite();
   return q ? q.at(-1).nom : exoAffiche() || minu?.nom || null;
 }
@@ -4056,13 +4091,15 @@ function corpsGrand(etat) {
   // Un exercice consulté pendant le repos : ses séries à corriger (pastilles), et le retour au repos, chrono dedans.
   if (consultation()) {
     const tous = exosAffiches(s), groupe = groupeDe(nom), fini = !resteSeries(nom);
-    const retour = minu.mode === "repos" ? `Retour au repos <span id="g-chrono"></span>` : "Retour";
+    const retour = minu.mode === "repos" ? `Retour au repos <span id="g-chrono"></span>` : minu.mode === "superset" ? "Retour au superset" : "Retour";
+    // Il lui reste des séries et il vient ensuite : on peut s'y mettre sans attendre la fin du repos.
+    const commencer = minu.mode !== "superset" && !fini && exoGrand() === nom;
     return `<div class="g-tete"><div class="g-titre"><b>${esc(nom)}</b>
         <span>exercice ${tous.indexOf(nom) + 1} sur ${tous.length}${groupe ? ` · ${esc(groupe)}` : ""}${fini ? " · terminé ✓" : ""}${suiviGrand(s)}</span></div>${outils}</div>
-      <div class="g-infos">${infosGrand(nom, s)}<div class="g-info">touche une série pour la corriger</div></div>
+      <div class="g-infos">${infosGrand(nom, s)}<div class="g-info">touche une série pour la ${fini ? "corriger" : "régler"}</div></div>
       ${pastillesGrand(nom)}
       <div class="g-milieu"></div>
-      <div class="g-actions">
+      <div class="g-actions">${commencer ? `<button class="g-second" data-g="go">Commencer</button>` : ""}
         <button class="g-principal" data-g="repos">${retour}</button></div>`;
   }
   const ef = minu?.effort, x = ef ? s.exos.find((e) => e.nom === ef.nom)?.series?.[ef.i] : null;
@@ -4098,13 +4135,15 @@ function corpsGrand(etat) {
     const ss = minu?.mode === "superset";
     // Fini : l'exercice touché dans la Liste pour être revu ou corrigé (exoAffiche) ; il n'est plus dans la suite.
     const fini = !suite.includes(nom), autre = suite.some((n) => n !== nom);
-    const fl = (g, c) => (autre && !ss ? `<button class="g-fleche" data-g="${g}" aria-label="${g === "prec" ? "Exercice précédent" : "Exercice suivant"}">${c}</button>` : "");
+    const fl = (g, c) => (autre && !ss && !s.fin ? `<button class="g-fleche" data-g="${g}" aria-label="${g === "prec" ? "Exercice précédent" : "Exercice suivant"}">${c}</button>` : "");
     const groupe = groupeDe(nom), infos = infosGrand(nom, s);
     return `<div class="g-tete">${fl("prec", "‹")}<div class="g-titre"><b>${esc(nom)}</b>
         <span>${ss ? "⚡ superset, sans repos · " : ""}exercice ${tous.indexOf(nom) + 1} sur ${tous.length}${groupe ? ` · ${esc(groupe)}` : ""}${fini ? " · terminé ✓" : ""}</span></div>${fl("suiv", "›")}${outils}</div>
       <div class="g-infos">${suiviGrand(s, true)}${infos}</div>
       ${pastillesGrand(nom)}
-      ${fini ? `<div class="g-milieu"></div>
+      ${s.fin ? `<div class="g-milieu"></div>
+      <div class="g-actions"><button class="g-second" data-reprendre>Reprendre la séance</button>
+        <button class="g-principal" data-g="liste">Voir la séance</button></div>` : fini ? `<div class="g-milieu"></div>
       <div class="g-actions">${autre ? `<button class="g-second" data-g="suiv">Exercice suivant ›</button>` : ""}
         <button class="g-principal" data-g="une-de-plus">+ une série</button></div>` : `<div class="g-milieu">${reglageGrand(nom)}${
         aFaire(nom).mode === "charge" && aFaire(nom).l?.c === null ? `<button class="g-lien" data-g="pdc">Sans charge : au poids du corps</button>` : ""}</div>
@@ -4230,7 +4269,7 @@ function clicGrand(ev) {
   // plus devient un repos normal de l'exercice, sa réserve encore demandée.
   if (g === "plus") {
     const n = minu?.nom;
-    if (uneSerieDePlus(n) && minu?.mode === "fin") { const ef = minu.effort; lancerRepos(n, `${n} · repos`, ""); if (ef) { minu.effort = ef; garder(); } }
+    if (plusDeFini(n) && minu?.mode === "fin") { const ef = minu.effort; lancerRepos(n, `${n} · repos`, ""); if (ef) { minu.effort = ef; garder(); } }
     return dessiner();
   }
   if (g === "prec" || g === "suiv") { changerExo(g === "suiv" ? 1 : -1, exoAffiche()); return dessiner(); }
@@ -4285,21 +4324,24 @@ function arreterExercice(nom) {
   st.stop = true; st.extra = 0; st.ech = 0; st.echEdits = {};
   if (ouvert === nom) ouvert = null;
   if (choixSuivant() === nom) oublierChoixSuivant();
+  if (minu?.mode === "superset" && minu.nom === nom) reposDuPremier();
   return true;
 }
 function menuExo(nom) {
   const e = seanceDuJour().exos.find((x) => x.nom === nom), part = partenaireSuperset(nom), { mode } = lignesDe(nom);
+  // Séance terminée : on corrige, on n'ajoute rien (« Reprendre » d'abord). Un échauffement n'a de sens qu'avant une série.
+  const enCours = !seanceDuJour().fin;
   const ligne = (attr, texte, plus = "") => `<button class="f-ligne" ${attr}>${texte}${plus}</button>`;
   const caseA = (on) => `<span class="f-case ${on ? "on" : ""}" aria-hidden="true">${on ? "✓" : ""}</span>`;
   return `<div data-exo="${esc(nom)}"><div class="f-tete"><b>${esc(nom)}</b><span>actions de l'exercice</span></div>
     ${FICHES[nom] ? ligne(`data-fiche="${esc(nom)}"`, "Fiche de l'exercice") : ""}
     ${ligne(`data-memo="${esc(nom)}"`, "Mémo de réglage")}
     ${ligne("data-f-note", "Note sur l'exercice")}
-    ${ligne("data-plus-serie", "+ une série")}
+    ${enCours ? ligne("data-plus-serie", "+ une série") : ""}
     ${arretExo(nom)}
-    ${mode === "charge" ? ligne("data-plus-ech", "+ échauffement") : ""}
-    ${ligne("data-remplacer", "Remplacer l'exercice")}
-    ${part ? ligne(`data-superset="${esc(nom)}"`, `Superset avec ${esc(part)}`, caseA(ssActif(nom))) : ""}
+    ${enCours && mode === "charge" && resteSeries(nom) ? ligne("data-plus-ech", "+ échauffement") : ""}
+    ${enCours ? ligne("data-remplacer", "Remplacer l'exercice") : ""}
+    ${enCours && part ? ligne(`data-superset="${esc(nom)}"`, `Superset avec ${esc(part)}`, caseA(ssActif(nom))) : ""}
     ${mode !== "charge" ? ligne(`data-mesure="${mode === "duree" ? "reps" : "duree"}"`, mode === "duree" ? "Compter en répétitions" : "Compter en secondes") : ""}
     ${seanceDuJour().hp ? "" : ligne("data-hp", "Hors progression", caseA(!!e?.hp))}
     ${seanceDuJour().fin || rienNote(seanceDuJour()) ? "" : `<button class="f-ligne danger" data-f-fin>Fin de séance</button>`}</div>`;
@@ -4336,7 +4378,7 @@ function majFeuille() {
   if (html !== feuilleHtml && !saisieDans($("#feuille-corps"))) $("#feuille-corps").innerHTML = feuilleHtml = html;
 }
 $("#feuille").addEventListener("click", (ev) => { if (ev.target.id === "feuille") fermerFeuille(); });
-$("#feuille").addEventListener("close", () => { feuilleOuverte = null; feuilleHtml = ""; });   // Échap, retour
+$("#feuille").addEventListener("close", () => { if ($("#feuille").open) return; feuilleOuverte = null; feuilleHtml = ""; });   // Échap, retour
 
 // Le geste « retour » d'Android, dans l'APK : MainActivity appelle carnetRetour() avant toute chose. Un niveau à la
 // fois, et le geste s'arrête là (true) : un sous-menu ouvert (feuille d'une série, menu ⋯, fiche « i », ajout d'un
@@ -4399,7 +4441,7 @@ function clicFeuille(t, nom) {
     if (arreterExercice(nom)) toast(`${nom} : arrêté pour aujourd'hui`);
     fermerFeuille();
   } else if (t.hasAttribute("data-reprendre-exo")) {
-    delete lignesDe(nom).st.stop; fermerFeuille();
+    delete lignesDe(nom).st.stop; if (resteSeries(nom)) refaireEnsuite(nom); fermerFeuille();
   } else if (t.dataset.superset) {
     basculerSuperset(t.dataset.superset);   // la case du menu suit : la feuille se redessine sur son sujet
   } else if (t.dataset.mesure) {

@@ -23,6 +23,8 @@
   @font-face { font-family: "Sora"; font-weight: 600; font-display: swap; src: url("polices/sora-600.woff2") format("woff2"); }
   @font-face { font-family: "Sora"; font-weight: 700; font-display: swap; src: url("polices/sora-700.woff2") format("woff2"); }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  button, input, textarea, select { font-family: inherit; }
+  input:placeholder-shown { text-overflow: ellipsis; }
   html, body { margin: 0; background: var(--bg); color: var(--texte);
     font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
   body { padding: env(safe-area-inset-top) 16px calc(76px + env(safe-area-inset-bottom)); }
@@ -38,9 +40,10 @@
   .conseil b { display: block; margin-bottom: 4px; }
   .conseil.repos b { color: var(--rouge); } .conseil.leger b { color: var(--jaune); }
   .conseil.intense b, .conseil.modere b { color: var(--vert); }
-  .types { display: flex; gap: 8px; margin: 12px 0 4px; overflow-x: auto; }
-  .types .type { flex: 1; display: flex; flex-direction: column; align-items: stretch; gap: 3px; }
-  .types button { min-height: 44px; padding: 10px 0; border-radius: 999px; border: 1px solid var(--ligne); background: var(--carte);
+  /* La marge intérieure garde la lueur du type choisi ; sans overflow-y, la rangée défilait aussi de haut en bas. */
+  .types { display: flex; gap: 8px; margin: 6px -8px -4px; padding: 6px 8px 10px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+  .types .type { flex: 1 0 auto; display: flex; flex-direction: column; align-items: stretch; gap: 3px; }
+  .types button { min-height: 44px; padding: 10px 8px; border-radius: 999px; border: 1px solid var(--ligne); background: var(--carte);
     color: var(--texte); font-size: 15px; text-transform: capitalize; }
   /* Le type que la rotation propose aujourd'hui : un petit libellé sous son bouton. */
   .type-du-jour { text-align: center; font-size: 11px; color: var(--doux); line-height: 1; }
@@ -74,7 +77,9 @@
     background: var(--carte); color: var(--texte); font: inherit; padding: 10px; }
   /* Une note longue se lit en entier : la zone grandit avec son texte (jusqu'à 45 % de l'écran). */
   textarea { field-sizing: content; max-height: 45vh; }
-  .pause { color: var(--doux); font-size: 14px; margin: 14px 4px; }
+  /* « details » : la vue Exercice et la barre du repos portent aussi la classe « pause ». Sa marge les décalait, et la
+     Liste dépassait sous l'écran d'un repos en pause (audit du 2026-12-10). */
+  details.pause { color: var(--doux); font-size: 14px; margin: 14px 4px; }
   .pause summary { min-height: 40px; display: flex; align-items: center; cursor: pointer; list-style: none; }
   .pause summary::-webkit-details-marker { display: none; }
   .pause summary::after { content: "▸"; margin-left: auto; padding-left: 8px; } .pause[open] summary::after { content: "▾"; }
@@ -115,6 +120,9 @@
   .minuteur.fini .jauge i { background: var(--vert); }
   .minuteur .boutons { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
   .minuteur button { border: 0; background: var(--carte); color: var(--texte); border-radius: 10px; height: 44px; font-size: 15px; }
+  /* Fenêtre basse : le panneau (superset, fin d'exercice) couvrait toute la Liste ; la réserve se donne dans la vue Exercice. */
+  @media (max-height: 520px) { .minuteur:not(.compact) :is(.haut, .jauge, .effort) { display: none; } .minuteur:not(.compact) .quoi { margin-bottom: 8px; } }
+  .minuteur [data-min=repos-seul] { grid-column: span 2; }   /* sur une ligne, et « OK » au bord droit */
   .minuteur button.fort { background: var(--plein); color: #fff; font-weight: 700; }
   .note-exo { width: 100%; height: 40px; border-radius: 10px; border: 1px solid var(--ligne); background: var(--bg);
     color: var(--texte); font-size: 15px; padding: 0 10px; margin-top: 8px; }
@@ -129,6 +137,7 @@
   .choix { max-height: 50vh; overflow-y: auto; margin-top: 8px; }
   /* Le dialogue d'ajout : une colonne, intertitres par muscle, défilement interne (la grille .choix plus bas ne le concerne pas). */
   #ajout { max-height: 85vh; }
+  #cherche { margin-top: 10px; }
   #choix { display: block; max-height: calc(85vh - 140px); overflow-x: hidden; overflow-y: auto; }
   #choix button { display: block; width: 100%; min-height: 48px; text-align: left; background: none; border: 0; border-radius: 0;
     border-bottom: 1px solid var(--ligne); color: var(--texte); padding: 12px 4px; font-size: 16px; }
@@ -194,7 +203,8 @@
   .j-haut span:last-child { color: var(--doux); font-variant-numeric: tabular-nums; }
   .j-barre { height: 8px; border-radius: 4px; background: var(--carte2); margin-top: 5px; overflow: hidden; }
   .j-barre i { display: block; height: 100%; border-radius: 4px; }
-  .lignes > div { display: flex; justify-content: space-between; align-items: baseline; padding: 8px 0; border-bottom: 1px solid var(--ligne); font-size: 15px; }
+  .lignes > div > b { flex: none; max-width: 65%; text-align: right; }   /* « 2660 kcal » tient sur une ligne */
+  .lignes > div { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--ligne); font-size: 15px; }
   .lignes > div:last-child { border-bottom: 0; }
   .lignes span { color: var(--doux); }
   .ressenti { display: grid; grid-template-columns: auto 1fr auto; gap: 8px 10px; align-items: center; margin-top: 10px; font-size: 14px; }
@@ -438,7 +448,7 @@
   .trophee:not(.non) { border-color: color-mix(in srgb, var(--t) 55%, transparent);
     background: linear-gradient(180deg, color-mix(in srgb, var(--t) 14%, var(--carte2)), var(--carte2));
     box-shadow: 0 0 14px color-mix(in srgb, var(--t) 22%, transparent); }
-  .trophee.non { opacity: .45; }
+  .trophee.non svg { opacity: .4; }   /* le dessin seul : à demi effacé, le compte (« 39/50 ») ne se lisait plus */
   .trophee.non b { color: var(--doux); }
   .t-famille { margin: 14px 4px 6px; font-size: 13px; font-weight: 600; color: var(--doux); text-transform: uppercase; letter-spacing: .04em; }
   .carte-svg svg { width: 100%; height: auto; display: block; border-radius: 14px; }
@@ -532,7 +542,7 @@
   #grand.fini #g-niveau { display: none; }
   #g-corps { position: relative; height: 100%; box-sizing: border-box; display: flex; flex-direction: column; gap: clamp(6px, 1.6vh, 14px);
     padding: calc(clamp(8px, 2vh, 16px) + env(safe-area-inset-top)) clamp(8px, 3vw, 16px) clamp(8px, 2vh, 16px); }
-  .g-tete { display: flex; align-items: center; gap: 6px; min-height: 44px; }
+  .g-tete { display: flex; flex-shrink: 0; align-items: center; gap: 6px; min-height: 44px; }
   .g-titre { flex: 1; min-width: 0; }
   .g-titre b { display: block; font-family: var(--titre); font-weight: 600; font-size: clamp(15px, 5vw, 22px); line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .g-titre span { display: block; font-size: clamp(12px, 3.6vw, 15px); opacity: .72; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -546,8 +556,12 @@
   #grand .g-outils button { font-size: 22px; }
   /* Sous l'en-tête : la dernière fois, la cible (information, pas un lien : pas de bleu), le record, le mémo. */
   .g-infos { display: flex; flex-direction: column; gap: 2px; font-size: clamp(13px, 3.8vw, 15px); line-height: 1.35; opacity: .8;
-    flex: 0 1 auto; min-height: 0; overflow: hidden; }
-  /* Le réglage passe avant les infos : faute de place, ce sont elles qui rétrécissent (lignes coupées), jamais les
+    flex: 0 1 auto; min-height: 0; overflow: hidden; flex-wrap: wrap; align-content: flex-start; }
+  /* Faute de place, une ligne est entière ou absente, jamais tranchée à mi-hauteur : celle qui ne tient pas passe à une
+     colonne suivante, hors de vue (::before, sans hauteur, tient la première colonne). */
+  .g-infos::before { content: ""; width: 100%; height: 0; margin-bottom: -2px; }
+  .g-infos > div { flex: none; width: 100%; }
+  /* Le réglage passe avant les infos : faute de place, ce sont elles qui rétrécissent (des lignes en moins), jamais les
      − / + qui débordent sur « Série faite » (un appui sur leur bas validerait une série). */
   .g-milieu:has(> .g-ligne) { flex-shrink: 0; min-height: auto; }
   .g-pastilles { flex-shrink: 0; }
@@ -568,15 +582,29 @@
   #grand .g-pastilles.compact button { flex: none; min-height: 44px; min-width: 52px; font-size: 14px; }
   #grand .g-pastilles small { margin-left: 3px; font-size: 12px; opacity: .8; color: inherit; }
   .g-milieu { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: clamp(4px, 1.4vh, 12px); text-align: center; }
-  .g-chrono { font-family: var(--titre); font-size: min(34vw, 32vh); font-weight: 700; line-height: .95; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
-  #grand.fini .g-chrono { font-size: min(27vw, 30vh); }   /* « +0:12 » a un caractère de plus */
+  /* Le chrono (ou le ✓) ne dépasse jamais la place qui lui reste : --c est sa taille voulue selon la fenêtre, --reste la
+     hauteur de ce qui le suit. Sans cette borne, il passait sur les pastilles et sur la question en fenêtre réduite. */
+  .g-milieu:has(> .g-chrono), .g-milieu:has(> .g-bravo) { container: milieu / size; width: 100%; }
+  .g-chrono, .g-bravo { --reste: 0px; }
+  :is(.g-chrono, .g-bravo):has(~ .g-ensuite), :is(.g-chrono, .g-bravo):has(~ .g-lien) { --reste: 46px; }
+  :is(.g-chrono, .g-bravo):has(~ .g-ensuite ~ .g-lien) { --reste: 92px; }
+  @container milieu (max-height: 150px) {
+    #grand .g-ensuite ~ .g-lien { display: none; }
+    :is(.g-chrono, .g-bravo):has(~ .g-ensuite ~ .g-lien) { --reste: 46px; }
+  }
+  @container milieu (max-height: 80px) {
+    #grand .g-ensuite, #grand .g-lien { display: none; }
+    .g-milieu > .g-chrono.g-chrono, .g-milieu > .g-bravo.g-bravo { --reste: 0px; }
+  }
+  .g-chrono { --c: min(34vw, 32vh); font-family: var(--titre); font-size: max(18px, min(var(--c), 100cqh - var(--reste))); font-weight: 700; line-height: .95; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+  #grand.fini .g-chrono { --c: min(27vw, 30vh); }   /* « +0:12 » a un caractère de plus */
   #grand.pause .g-chrono { color: var(--jaune); }
   #grand.bientot .g-chrono { color: var(--vert); }
   .g-ensuite { font-size: clamp(14px, 4.6vw, 20px); opacity: .85; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .g-coche { color: var(--vert); font-weight: 800; }
   #grand .g-lien { border: 0; background: none; padding: 6px 10px; min-height: 40px; max-width: 100%; font-size: clamp(13px, 3.8vw, 15px); opacity: .8;
     text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .g-bravo { font-family: var(--titre); font-size: min(30vw, 26vh); font-weight: 700; line-height: 1; color: var(--vert); }
+  .g-bravo { font-family: var(--titre); font-size: max(0px, min(30vw, 26vh, 100cqh - var(--reste))); font-weight: 700; line-height: 1; color: var(--vert); }
   .g-zone { display: flex; flex-direction: column; gap: clamp(6px, 1.6vh, 14px); }
   .g-reserve span { display: block; font-size: clamp(13px, 4vw, 16px); margin-bottom: 6px; text-align: center; opacity: .85; }
   .g-reserve .choix { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: clamp(3px, 1.5vw, 6px); margin: 0; }
@@ -598,6 +626,7 @@
   .g-actions { display: flex; gap: 6px; }
   .g-actions > * { flex: 1; min-width: 0; }
   .g-quatre .g-second, .g-trois .g-second { height: clamp(48px, 9vh, 68px); font-size: clamp(14px, 4.2vw, 18px); padding: 0 4px; white-space: nowrap; }
+  .g-quatre > [data-min=pause] { flex: 1.4; }   /* « Reprendre » touchait les bords de son bouton */
   #grand .g-principal, #grand .g-go { font-family: var(--titre); }
   #grand .g-principal { flex: 2; min-height: clamp(60px, 15vh, 120px); padding: 0 8px; background: linear-gradient(135deg, #22c55e, #4ade80); border-color: transparent; color: #052e16;
     box-shadow: 0 4px 16px rgba(74, 222, 128, .3); font-size: clamp(21px, 7.5vw, 36px); font-weight: 800; }
@@ -624,14 +653,14 @@
   /* Hauteur moyenne (petit téléphone, fenêtre partagée) : question de la réserve, réglage et chrono tiennent ensemble
      si chacun se tasse ; sans cela le chrono passait sur les pastilles et « + une série » sur la question. */
   @media (min-height: 621px) and (max-height: 860px) {
-    .g-chrono { font-size: min(34vw, 13vh); }
-    #grand.fini .g-chrono { font-size: min(27vw, 13vh); }
+    .g-chrono { --c: min(34vw, 13vh); }
+    #grand.fini .g-chrono { --c: min(27vw, 13vh); }
     #grand .g-reserve button { height: 50px; }
     #grand .g-pm button { height: 58px; }
     #grand .g-lien { min-height: 32px; padding: 2px 10px; }
   }
   @media (min-height: 621px) and (max-height: 680px) {
-    .g-chrono, #grand.fini .g-chrono { font-size: min(27vw, 11vh); }
+    .g-chrono, #grand.fini .g-chrono { --c: min(27vw, 11vh); }
     #grand .g-reserve button { height: 46px; }
     #grand .g-pm button { height: 50px; }
   }
@@ -640,14 +669,17 @@
     /* Les pastilles sur une ligne, qui défile sous le doigt ; la prochaine est amenée à l'écran (majGrand). */
     .g-pastilles { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
     #grand .g-pastilles button { flex: none; }
+    /* Les infos qui tiennent : la consigne et le mémo de réglage d'abord. */
+    .g-infos > .g-info { order: -2; } .g-infos > .g-memo { order: -1; } .g-infos::before { order: -3; }
+    #g-corps:has(.g-zone.question):has([data-cocher], [data-cocher-ech]) .g-infos { display: none; }
     #grand .g-zone.question .g-ligne { display: none; }
     .g-zone:not(.question) .g-reserve { display: none; }
-    .g-chrono { font-size: min(34vw, 20vh); }
+    .g-chrono { --c: min(34vw, 20vh); }
     #grand .g-lien { min-height: 32px; padding: 2px 10px; }
   }
   /* Fenêtre courte et deux questions de réserve (paire de superset) : le chrono leur laisse la place, sans « Ensuite ». */
   @media (max-height: 620px) {
-    #g-corps:has(.g-reserve + .g-reserve) .g-chrono { font-size: min(27vw, 9vh); }
+    #g-corps:has(.g-reserve + .g-reserve) .g-chrono { --c: min(27vw, 9vh); }
     #g-corps:has(.g-reserve + .g-reserve) .g-ensuite { display: none; }
     #g-corps:has(.g-reserve + .g-reserve) .g-reserve span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 3px; }
     #g-corps:has(.g-reserve + .g-reserve) .g-reserve button { height: 44px; }
@@ -657,20 +689,24 @@
   /* Fenêtre courte : un message (superset activé, autorégulation) passe sur le titre, pas sur le réglage ni la question. */
   @media (max-height: 620px) { body:has(#grand.ouvert) #toast { top: calc(6px + env(safe-area-inset-top)); } }
   @media (max-height: 520px) {
-    #g-corps:has(.g-zone.question):has([data-cocher]) .g-infos { display: none; }
+    .g-tete:has([data-g=menu]) .g-titre span { -webkit-line-clamp: 1; }
     /* … et la charge et les répétitions se règlent côte à côte, comme sous 430 px. */
-    #g-corps:has(.g-zone.question):has([data-cocher]) .g-milieu .g-ligne { flex-direction: row; flex-wrap: nowrap; }
-    #g-corps:has(.g-zone.question):has([data-cocher]) .g-milieu .g-pm { flex: 1 1 0; grid-template-columns: 48px minmax(0, 1fr) 48px; }
-    #g-corps:has(.g-zone.question):has([data-cocher]) .g-val input { font-size: clamp(20px, 6vw, 28px); }
-    #g-corps:has(.g-zone.question):has([data-cocher]) .g-pm button { height: 56px; }
+    #g-corps:has(.g-zone.question):has([data-cocher], [data-cocher-ech]) .g-milieu .g-ligne { flex-direction: row; flex-wrap: nowrap; }
+    #g-corps:has(.g-zone.question):has([data-cocher], [data-cocher-ech]) .g-milieu .g-pm { flex: 1 1 0; grid-template-columns: 48px minmax(0, 1fr) 48px; }
+    #g-corps:has(.g-zone.question):has([data-cocher], [data-cocher-ech]) .g-val input { font-size: clamp(20px, 6vw, 28px); }
+    #g-corps:has(.g-zone.question):has([data-cocher], [data-cocher-ech]) .g-pm button { height: 56px; }
   }
   @media (max-height: 430px) {
     .g-reserve span, .g-reserve small, .g-val small, #grand .g-lien, .g-record, .g-memo, .g-suivi, .g-ensuite { display: none; }   /* « Ensuite » : coupé à mi-ligne par la réserve à cette hauteur */
     .g-titre span { font-size: 12px; }
+    .g-milieu > .g-chrono.g-chrono, .g-milieu > .g-bravo.g-bravo { --reste: 0px; }   /* rien ne suit le chrono à cette hauteur */
+    /* Deux réserves à donner : l'une après l'autre, son exercice nommé ; les deux rangées ne laissaient rien au chrono. */
+    .g-reserve + .g-reserve { display: none; }
+    .g-reserve:has(+ .g-reserve) span { display: block; }
     #grand .g-ajuste { display: none; }
     .g-tete { min-height: 40px; }
     #grand .g-pm button { height: 56px; }
-    .g-chrono { font-size: min(34vw, 30vh); }
+    .g-chrono { --c: min(34vw, 30vh); }
   }
   @media (max-height: 430px) and (min-width: 380px) {
     #grand .g-milieu .g-ligne { flex-direction: row; }
@@ -694,18 +730,23 @@
   @media (max-height: 240px) {
     .g-milieu .g-pm:first-child:not(:only-child) { display: none; }
     #grand .g-principal, #grand .g-go { min-height: 48px; font-size: 20px; }
-    .g-chrono { font-size: min(32vw, 34vh); }
-    #grand.fini .g-chrono { font-size: min(26vw, 30vh); }
+    .g-chrono { --c: min(32vw, 34vh); }
+    #grand.fini .g-chrono { --c: min(26vw, 30vh); }
   }
   /* Fenêtre courte, réglage de la série suivante à l'écran (repos répondu, repos terminé) : le chrono lui laisse la
      place ; il passait sur les pastilles et sous le réglage. Après les règles par hauteur, pour les départager. */
   @media (max-height: 620px) and (max-aspect-ratio: 4/3) {
-    #grand.fini .g-chrono { font-size: min(27vw, 16vh); }
-    #g-corps:has(.g-zone .g-ligne) .g-chrono { font-size: min(27vw, 11vh); }
+    #grand.fini .g-chrono { --c: min(27vw, 16vh); }
+    #g-corps:has(.g-zone .g-ligne) .g-chrono { --c: min(27vw, 11vh); }
     #g-corps:has(.g-zone .g-ligne) .g-lien { display: none; }
   }
   @media (max-height: 430px) and (max-aspect-ratio: 4/3) {
-    #g-corps:has(.g-zone .g-ligne) .g-chrono { font-size: min(27vw, 9vh); }
+    #g-corps:has(.g-zone .g-ligne) .g-chrono { --c: min(27vw, 9vh); }
+  }
+  /* Fenêtre minuscule : pendant le repos, le chrono prend la place des pastilles (☰ et ⋯ restent là pour corriger). */
+  @media (max-height: 360px) and (max-aspect-ratio: 4/3) {
+    #g-corps:has(.g-chrono) .g-pastilles { display: none; }
+    .g-chrono, #grand.fini .g-chrono, #g-corps:has(.g-zone .g-ligne) .g-chrono, #g-corps:has(.g-reserve + .g-reserve) .g-chrono { --c: min(27vw, 30vh); }
   }
   /* … et la charge et les répétitions côte à côte, comme le réglage de la série en cours à cette hauteur. */
   @media (max-height: 430px) and (min-width: 380px) and (max-aspect-ratio: 4/3) {
@@ -714,12 +755,12 @@
   }
   /* Fenêtre large et basse : le chrono à gauche, les commandes à droite. */
   @media (min-aspect-ratio: 4/3) and (max-height: 620px) {
-    #g-corps { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: auto 1fr auto; column-gap: 14px; }
+    #g-corps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto 1fr auto; column-gap: 14px; }
     .g-tete { grid-column: 1 / -1; }
     .g-milieu { grid-column: 1; grid-row: 2 / 4; }
     .g-zone { grid-column: 2; grid-row: 2; justify-content: center; }
     .g-actions { grid-column: 2; grid-row: 3; }
-    .g-chrono { font-size: min(19vw, 46vh); }
+    .g-chrono, #g-corps:has(.g-reserve + .g-reserve) .g-chrono { --c: min(19vw, 46vh); }
     #grand .g-milieu .g-ligne { flex-direction: column; flex-wrap: nowrap; }
     .g-milieu .g-pm { flex: none; }
     .g-actions:only-of-type { grid-row: 2 / 4; align-self: center; }
