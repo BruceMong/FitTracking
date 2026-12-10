@@ -2255,7 +2255,7 @@ document.addEventListener("click", (ev) => {
   } else if (t.dataset.soin) {
     ouvrirSoin(t.dataset.soin); return;
   } else if (t.dataset.onglet) {
-    onglet = t.dataset.onglet; finAConfirmer = false; window.scrollTo(0, 0);
+    allerOnglet(t.dataset.onglet);
   } else if (t.dataset.ressenti) {
     const k = t.dataset.ressenti, n = Number(t.dataset.n);
     geste("journal", k, journalDuJour()[k] === n ? null : n);   // retoucher la même note l'efface, comme au panneau
@@ -2750,6 +2750,55 @@ document.addEventListener("touchend", (ev) => {
   }
   navigator.vibrate?.(25);
   choisie = null; sauver(); dessiner();
+});
+
+// ───────────────────────────────────────── glisser d'un onglet à l'autre
+
+// Un doigt glissé à l'horizontale passe à l'onglet voisin, dans l'ordre de la barre (vers la gauche : le suivant) ; au
+// bout, rien. Les glissements plus précis gardent la main : une série (ci-dessus), l'en-tête de la vue Exercice
+// (exercice suivant), une rangée qui défile encore de ce côté, un champ, une fenêtre ouverte.
+const ONGLETS = ["seance", "sante", "progres", "tony", "musique"];
+function allerOnglet(nom) { onglet = nom; finAConfirmer = false; window.scrollTo(0, 0); }
+function ongletVoisin(dx, dy) {
+  if (Math.abs(dx) < 60 || Math.abs(dx) < 1.5 * Math.abs(dy)) return null;
+  return ONGLETS[ONGLETS.indexOf(onglet) + (dx < 0 ? 1 : -1)] ?? null;
+}
+let glisseOnglet = null;
+document.addEventListener("touchstart", (ev) => {
+  glisseOnglet = null;
+  const el = ev.target;
+  if (!cle || ev.touches.length !== 1 || el.closest("dialog, input, textarea, select, #toast, #app .serie:not(.ech)")) return;
+  if (el.closest(".g-tete")?.querySelector("[data-g=suiv]") || document.body.classList.contains("t-clavier")) return;
+  // La place qui reste à défiler se lit au départ du doigt : arrivée au bout pendant le geste, la rangée l'a encore pris.
+  let gauche = false, droite = false;
+  for (let n = el; n && n !== document.body; n = n.parentElement) {
+    if (n.scrollWidth <= n.clientWidth + 2 || !/auto|scroll/.test(getComputedStyle(n).overflowX)) continue;
+    gauche ||= n.scrollLeft > 1; droite ||= n.scrollLeft + n.clientWidth < n.scrollWidth - 1;
+  }
+  glisseOnglet = { x: ev.touches[0].clientX, y: ev.touches[0].clientY, sens: false, gauche, droite };
+}, { passive: true });
+document.addEventListener("touchmove", (ev) => {
+  const g = glisseOnglet;
+  if (!g || g.sens) return;
+  // Le sens se décide aux premiers pixels : un défilement vertical qui dévie ensuite ne change pas d'onglet.
+  const dx = Math.abs(ev.touches[0].clientX - g.x), dy = Math.abs(ev.touches[0].clientY - g.y);
+  if (ev.touches.length > 1 || (dy > 10 && dy >= dx)) glisseOnglet = null;
+  else if (dx > 10) g.sens = true;
+}, { passive: true });
+document.addEventListener("touchcancel", () => { glisseOnglet = null; }, { passive: true });
+document.addEventListener("touchend", (ev) => {
+  const g = glisseOnglet;
+  glisseOnglet = null;
+  if (!g?.sens) return;
+  const dx = ev.changedTouches[0].clientX - g.x, nom = ongletVoisin(dx, ev.changedTouches[0].clientY - g.y);
+  if (!nom || (dx < 0 ? g.droite : g.gauche) || String(getSelection() ?? "")) return;   // un texte qu'on sélectionne
+  sansClic = Date.now();
+  { const a = document.activeElement; if (a?.tagName === "INPUT" || a?.tagName === "TEXTAREA") a.blur(); }   // son texte est validé
+  allerOnglet(nom); dessiner();
+  // La nouvelle page arrive du côté d'où vient le doigt.
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  $(onglet === "tony" ? "#tony" : grandVu ? "#g-corps" : "#app").animate(
+    [{ transform: `translateX(${dx < 0 ? 22 : -22}%)`, opacity: 0.2 }, { transform: "none", opacity: 1 }], { duration: 200, easing: "ease-out" });
 });
 
 let toastFin = null;

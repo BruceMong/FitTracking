@@ -57,6 +57,9 @@ service worker) pour noter ses séries au téléphone, à la salle, même sans r
   ne réécrit pas le champ en cours. Logique pure dans `tony.js`, tests `test/tony.test.mjs` et `supabase/tests/tony.sql`.
   Migration `2026-12-10-tony.sql` : appliquée en production le 2026-12-10.
 - **Barre d'onglets** : Séance, Santé, Progrès, Tony, Musique, fixe en bas de l'écran (56 px, cible tactile pleine).
+  Un doigt glissé à l'horizontale passe aussi à l'onglet voisin (v74, 2026-12-10), sauf sur une série (retirer, recopier),
+  l'en-tête de la vue Exercice (exercice suivant), une rangée qui défile encore, un champ ou une fenêtre ouverte. Tests :
+  `test/onglets.test.mjs`.
 - **Séance, deux vues** : l'onglet s'ouvre sur la vue **Exercice** (voir plus bas), ☰ bascule sur la **Liste** (une carte
   allégée par exercice : nom, dernière fois, mémo, cible, pastilles de séries ; un toucher sur la carte ouvre l'exercice).
   « Ajouter un exercice » est en bas de la Liste.

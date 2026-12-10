@@ -151,6 +151,9 @@
     background: var(--carte); color: var(--texte); border: 1px solid var(--ligne); border-radius: 10px; }
   .accueil button { padding: 12px 22px; font-size: 16px; font-weight: 700; border-radius: 999px; border: 0; background: var(--plein); color: #fff; box-shadow: var(--lueur); }
   .accueil .erreur { color: var(--rouge); }
+  /* Le glissement horizontal change d'onglet (app.js) : le navigateur garde le défilement vertical et le zoom. Les rangées
+     qui défilent en largeur (.types, .md-tab) ne sont pas concernées. */
+  html, body, #grand, #t-fil { touch-action: pan-y pinch-zoom; }
   /* Barre d'onglets fixée en bas : sous le pouce, au-dessus du geste système. */
   .onglets { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: flex; background: var(--bg);
     border-top: 1px solid var(--ligne); padding-bottom: env(safe-area-inset-bottom); }
