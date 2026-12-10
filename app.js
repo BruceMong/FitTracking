@@ -140,7 +140,7 @@ function garderOuvert() { if (ouvert !== ouvertVu) { ouvertVu = ouvert; ecrire("
 let saisie = lire(`carnet:saisie:${jour}`, {});  // nom → {edits: {ligne: {c, r}}, extra} : lignes prévues réglées à la main
 let typeTouche = null;                        // { t, quand } : dernier toucher sur un type de séance (le second confirme)
 let choisie = null;                           // [nom, ligne] sélectionnée (sinon : la prochaine série)
-let feuilleOuverte = null, feuilleHtml = "";  // la feuille du bas ouverte : { quoi: "serie" | "menu" | "memo" | "note", nom, k, ech }
+let feuilleOuverte = null, feuilleHtml = "";  // la feuille du bas ouverte : { quoi: "serie" | "menu" | "memo" | "note" | "bilan", nom, k, ech }
 let onglet = "seance";                        // « seance », « sante », « progres », « tony » ou « musique »
 let exoGraphe = lire("carnet:exo-graphe");    // exercice tracé dans Progrès
 
@@ -935,7 +935,7 @@ function avancement(s) {
   let duree = "";
   if (ts.length) {
     const enMin = (t) => { const [a, b] = t.split(":").map(Number); return a * 60 + b; };
-    const n = new Date(), maint = n.getHours() * 60 + n.getMinutes();
+    const n = new Date(s.fin ?? Date.now()), maint = n.getHours() * 60 + n.getMinutes();   // terminée : la durée ne bouge plus
     const fin = jour === aujourdhui() && maint - enMin(ts[ts.length - 1]) < 20 ? maint : enMin(ts[ts.length - 1]);
     duree = `${Math.max(0, fin - enMin(ts[0]))} min`;
   }
@@ -976,8 +976,8 @@ function dessinerPage(fond = false) {
     h += `<div class="carte conseil"><b>Repos selon la rotation</b>Posture et étirements sur le tapis.</div>`;
   }
   // Séance terminée : dit en haut de la Liste (la carte du bas, sous tous les exercices, ne se voyait qu'en défilant).
-  if (s.fin) h += `<div class="carte fin-seance"><b>Séance terminée</b> <span class="sous">à ${new Date(s.fin).toTimeString().slice(0, 5)} · bilan et note sous les exercices</span>
-    <div class="actions"><button data-reprendre>Reprendre</button></div></div>`;
+  if (s.fin) h += `<div class="carte fin-seance"><b>Séance terminée</b> <span class="sous">à ${new Date(s.fin).toTimeString().slice(0, 5)} </span>
+    <div class="actions"><button data-reprendre>Reprendre</button>${s.exos.some((e) => e.series?.length) ? `<button data-voir-bilan>Voir le bilan</button>` : ""}</div></div>`;
   if (s.excuse) h += `<div class="carte conseil"><b>Jour excusé : ${esc(s.excuse.tag)}</b>Ne compte pas comme un jour manqué.</div>`;
   h += `<div class="types">${TYPES.map((t) => `<div class="type"><button data-type="${t}" class="${t === s.type ? "choisi" : ""}">${t}</button>${t === p ? `<span class="type-du-jour">du jour</span>` : ""}</div>`).join("")}</div>`;
   const { faites: faitesTot, prevues, duree } = avancement(s);
@@ -1086,13 +1086,12 @@ function tendance(auj, avant, S = 99, R = 999) {
 // Le bilan, sous les exercices dès la première série (comme le résumé de fin d'openGym) : pour chaque
 // exercice, aujourd'hui face à la dernière fois, et ce que la prochaine séance visera, tiré de la même
 // règle que la cible affichée au début. Un record : mieux que toutes les séances d'avant.
-function bilan(s, duree) {
+// donneesBilan : les faits, par exercice ; bilan (carte de la Liste) et feuilleBilan (écran de fin) les montrent.
+function donneesBilan(s) {
   const exos = s.exos.filter((e) => e.series?.length);
-  if (!exos.length) return "";
-  let nRec = 0, nPal = 0, lignes = "";
   // Le niveau d'avant aujourd'hui (niveaux.js) : un palier franchi se fête comme un record (« Novice → Intermédiaire »).
   const nvAvant = exos.some((e) => BAREMES[e.nom]) ? niveauxExos(progresExos(), jour) : {}, pc = poidsCorps();
-  for (const e of exos) {
+  return exos.map((e) => {
     const auj = e.series.map((x) => [x.c, x.r]), hp = horsProg(s, e), der = derniereFois(e.nom);
     let top = 0, b1 = 0, connu = false;
     for (const p of ctx?.progres?.[e.nom] || []) if (p[0] < jour) { top = Math.max(top, p[1]); b1 = Math.max(b1, p[2]); connu = true; }
@@ -1102,14 +1101,11 @@ function bilan(s, duree) {
     }
     const tAuj = Math.max(0, ...auj.map((x) => x[0] ?? 0)), bAuj = Math.max(0, ...auj.map((x) => e1rm(x[0], x[1])));
     const rec = !hp && connu && (tAuj > top + 1e-9 || bAuj > b1 + 0.05);
-    if (rec) nRec++;
     // Le plafond du schéma ne vaut que pour un exercice à charge ou qui a un schéma à lui (le sien, ou le dosage de
     // sa fiche) : une tenue sans dosage lisible retomberait sur le 4×8 du programme, et 3×20 s « battrait » 2×45 s.
     const sc = schemaDe(e.nom), borne = mesureDe(e.nom) === "charge" || !!ctx?.exercices?.find((x) => x.nom === e.nom)?.schema || !!schemaFiche(e.nom);
     // Un record n'est jamais « moins que la dernière fois » (schéma passé de 4 à 3 séries, par exemple).
     const tdc = der ? Math.max(rec ? 0 : -1, (borne ? tendance(auj, der.series, sc.series, sc.reps) : tendance(auj, der.series))) : null;
-    const fl = tdc == null ? `<span class="sous">première fois</span>` : tdc > 0 ? `<span class="vert">↑ mieux que le ${jj(der.jour)}</span>`
-      : tdc < 0 ? `<span class="jaune">↓ moins que le ${jj(der.jour)}</span>` : `<span class="sous">= comme le ${jj(der.jour)}</span>`;
     // La cible de la prochaine fois : pour un exercice à charge seulement (un étirement n'a ni cran ni lest).
     const ci = hp || mesureDe(e.nom) !== "charge" ? null : cible({ jour, series: auj, rir: e.series.map((x) => x.e ?? null) }, e.nom);
     // Tant qu'il reste des séries prévues, ni tendance ni cible : une série sur quatre n'est pas « moins que » la
@@ -1119,14 +1115,60 @@ function bilan(s, duree) {
     // fois n'est pas une montée).
     const nvA = !hp && !enCoursExo && nvAvant[e.nom] ? niveauExo(e.nom, auj, pc) : null;
     const monte = nvA && nvA.palier > nvAvant[e.nom].palier;
-    if (monte) nPal++;
-    lignes += `<div class="b-exo"><div class="j-haut"><b>${esc(e.nom)}</b><span>${monte ? `<span class="tag palier-monte" style="color:${COUL_PALIER[nvA.palier]}">${esc(PALIERS[nvAvant[e.nom].palier])} → ${esc(PALIERS[nvA.palier])}</span>` : ""}${rec ? `<span class="tag vert">record</span>` : ""}</span></div>
+    // Ce que le record a battu : la charge si elle monte, sinon le 1RM estimé.
+    const gain = !rec ? "" : tAuj > top + 1e-9 ? (top ? `${kg(top)} → ${kg(tAuj)} kg` : `${kg(tAuj)} kg`) : `1RM estimé ${virgule(b1)} → ${virgule(bAuj)} kg`;
+    return { e, auj, hp, der, rec, gain, tdc, ci, enCoursExo, palier: monte ? [nvAvant[e.nom].palier, nvA.palier] : null };
+  });
+}
+const tagPalier = (p) => (p ? `<span class="tag palier-monte" style="color:${COUL_PALIER[p[1]]}">${esc(PALIERS[p[0]])} → ${esc(PALIERS[p[1]])}</span>` : "");
+function bilan(s, duree) {
+  const faits = donneesBilan(s);
+  if (!faits.length) return "";
+  const nRec = faits.filter((x) => x.rec).length, nPal = faits.filter((x) => x.palier).length;
+  let lignes = "";
+  for (const { e, auj, hp, der, rec, tdc, ci, enCoursExo, palier } of faits) {
+    const fl = tdc == null ? `<span class="sous">première fois</span>` : tdc > 0 ? `<span class="vert">↑ mieux que le ${jj(der.jour)}</span>`
+      : tdc < 0 ? `<span class="jaune">↓ moins que le ${jj(der.jour)}</span>` : `<span class="sous">= comme le ${jj(der.jour)}</span>`;
+    lignes += `<div class="b-exo"><div class="j-haut"><b>${esc(e.nom)}</b><span>${tagPalier(palier)}${rec ? `<span class="tag vert">record</span>` : ""}</span></div>
       <div>${esc(mesureDe(e.nom) === "charge" ? formatSeries(auj) : e.series.map((x) => serieTxt(e.nom, x.c, x.r)).join(", "))} · ${enCoursExo ? `<span class="sous">en cours</span>` : fl}</div>
       <div class="sous">${enCoursExo ? "" : hp ? "hors progression : la prochaine fois reprend la cible d'avant" : ci ? `prochaine fois : ${esc(ci.texte)}` : ""}</div></div>`;
   }
-  const n = exos.reduce((a, e) => a + e.series.length, 0);
+  const n = faits.reduce((a, x) => a + x.e.series.length, 0);
   return `<div class="carte bilan"><div class="c-tete"><b>Bilan de la séance</b>
     <span class="sous">${n} série${n > 1 ? "s" : ""}${duree ? ` · ${duree}` : ""}${nRec ? ` · ${nRec} record${nRec > 1 ? "s" : ""}` : ""}${nPal ? ` · ${nPal} palier${nPal > 1 ? "s" : ""} franchi${nPal > 1 ? "s" : ""}` : ""}</span></div>${lignes}</div>`;
+}
+
+// L'écran de fin : une feuille ouverte quand la séance est terminée au téléphone (et par « Voir le bilan »). L'essentiel :
+// trois chiffres, ce qui est battu, chaque exercice d'une flèche, le pas fait sur la carte, la note. Le détail reste dans la
+// Liste. Vide (donc fermée, majFeuille) dès que la séance est rouverte.
+function feuilleBilan() {
+  const s = seanceDuJour(), faits = s.fin ? donneesBilan(s) : [];
+  if (!faits.length) return "";
+  const { faites, prevues, duree } = avancement(s), compares = faits.filter((x) => !x.hp && x.tdc != null);
+  const mieux = compares.filter((x) => x.tdc > 0).length, battus = faits.filter((x) => x.rec || x.palier);
+  const neufs = lire("carnet:trophees-jour", null), tr = neufs?.jour === jour ? neufs.titres : [];
+  const chiffre = (v, plus, lib) => `<div><b>${v}${plus ? `<small>${plus}</small>` : ""}</b><span>${lib}</span></div>`;
+  const etat = ({ hp, tdc }) => hp ? `<span class="sous">hors progression</span>` : tdc == null ? `<span class="sous">première fois</span>`
+    : tdc > 0 ? `<span class="vert">↑ mieux</span>` : tdc < 0 ? `<span class="jaune">↓ moins</span>` : `<span class="sous">= pareil</span>`;
+  // autofocus sur le bloc : sans lui, le dialogue donne le focus à la note, ouvre le clavier et défile jusqu'à elle.
+  return `<div class="fb" tabindex="-1" autofocus><div class="f-tete"><b>Séance ${esc(s.type)} terminée</b><span>à ${new Date(s.fin).toTimeString().slice(0, 5)}</span></div>
+    <div class="fb-chiffres">${chiffre(faites, ` / ${prevues}`, "séries")}${duree ? chiffre(parseInt(duree, 10), " min", "durée") : ""}${
+      compares.length ? chiffre(mieux, ` / ${compares.length}`, "mieux que la dernière fois") : ""}</div>
+    ${battus.map((x) => `<div class="fb-record"><b>${esc(x.e.nom)}</b><span>${x.rec ? `<span class="tag vert">record</span> ${esc(x.gain)}` : ""} ${tagPalier(x.palier)}</span></div>`).join("")}
+    ${tr.map((t) => `<div class="fb-record"><b>${esc(t)}</b><span><span class="tag jaune">trophée</span></span></div>`).join("")}
+    <div class="fb-exos">${faits.filter((x) => !battus.includes(x)).map((x) => `<div><span>${esc(x.e.nom)}</span>${etat(x)}</div>`).join("")}</div>
+    <div class="sous fb-carte">${esc(texteCarte(etatDeLaCarte()))}</div>
+    <textarea id="note-bilan" aria-label="Note de séance" placeholder="Une note sur la séance ? Claude la relira.">${esc(s.note)}</textarea>
+    <div class="fb-actions"><button data-fb-detail>Voir le détail</button><button class="fb-ok" data-fb-ok>Fermer</button></div></div>`;
+}
+function ouvrirBilan() {
+  const html = feuilleBilan();
+  if (!html) return;
+  ouvrirFeuille(html, { quoi: "bilan" });
+  $("#feuille").scrollTop = 0;
+  // Les chiffres puis les records arrivent l'un après l'autre, une seule fois (pas à chaque réécriture de la feuille).
+  if (!calme()) document.querySelectorAll(".fb-chiffres > div, .fb-record").forEach((el, i) => el.animate(
+    [{ opacity: 0, transform: "translateY(12px) scale(.96)" }, { opacity: 1, transform: "none" }], { duration: 320, delay: 120 + i * 70, easing: "cubic-bezier(.2, .8, .2, 1)", fill: "backwards" }));
 }
 
 // ───────────────────────────────────────── l'onglet Progrès
@@ -1416,6 +1458,9 @@ function annoncerTrophees(liste) {
   const neufs = liste.filter((t) => t.obtenu && !vus.includes(t.id));
   if (!neufs.length) return;
   ecrire("carnet:trophees-vus", [...new Set([...vus, ...obtenus])]);
+  // Gardés pour l'écran de fin de séance, qui couvre le toast.
+  const deja = lire("carnet:trophees-jour", null);
+  ecrire("carnet:trophees-jour", { jour, titres: [...new Set([...(deja?.jour === jour ? deja.titres : []), ...neufs.map((t) => t.titre)])] });
   navigator.vibrate?.([60, 60, 120]);
   setTimeout(() => toast(`Trophée : ${neufs.map((t) => t.titre).join(", ")}`), 400);
 }
@@ -2346,7 +2391,9 @@ document.addEventListener("click", (ev) => {
   } else if (t.hasAttribute("data-fin-non")) {
     finAConfirmer = false;
   } else if (t.hasAttribute("data-fin-oui")) {
-    finAConfirmer = false; terminerSeance(); setTimeout(versBilan, 0);
+    finAConfirmer = false; terminerSeance(); setTimeout(ouvrirBilan, 0);
+  } else if (t.hasAttribute("data-voir-bilan")) {
+    ouvrirBilan(); return;
   } else if (t.hasAttribute("data-reprendre")) {
     reprendreSeance();
   } else if (t.hasAttribute("data-hp-seance")) {
@@ -2507,7 +2554,7 @@ document.addEventListener("keydown", (ev) => {
 });
 document.addEventListener("input", (ev) => {
   if (ev.target.id === "poids") poidsTape = ev.target.value;
-  if (ev.target.id === "note") { seanceDuJour().note = ev.target.value; sauver(); }
+  if (ev.target.id === "note" || ev.target.id === "note-bilan") { seanceDuJour().note = ev.target.value; sauver(); }
   if (ev.target.id === "repas-note") repasNote = ev.target.value;
   if (ev.target.id === "note-jour") geste("journal", "Note", ev.target.value);
   if (ev.target.id === "excuse-texte" && seanceDuJour().excuse) { seanceDuJour().excuse.texte = ev.target.value; sauver(); }
@@ -4075,7 +4122,7 @@ function terminerSeance(quand = Date.now()) {
   try { annoncerTrophees(listeTrophees()); } catch (e) { console.warn("trophées", e); }
   return true;
 }
-// Séance terminée : le bilan (sous les cartes des exercices) est amené à l'écran.
+// « Voir le détail » de l'écran de fin : le bilan (sous les cartes des exercices) est amené à l'écran.
 function versBilan() { setTimeout(() => document.querySelector(".bilan")?.scrollIntoView?.({ block: "start" }), 50); }
 function reprendreSeance() { delete seanceDuJour().fin; finAConfirmer = false; sauver(); }
 let finAConfirmer = false;   // « Fin de séance » touché une fois : la Liste demande confirmation
@@ -4371,7 +4418,7 @@ function clicGrand(ev) {
   if (g === "faite") { passerRepos(); const nom = exoGrand(); if (nom) { if (aFaire(nom).ech) cocherEchauffement(nom); else validerSerie(nom); } return dessiner(); }
   // Dernier exercice fini : « Terminer la séance » la clôt pour de bon, comme « Fin de séance » de la Liste (heure
   // gardée, montre prévenue) ; avant, le bouton fermait seulement l'écran et la Liste proposait encore la fin.
-  if (g === "terminer") { passerRepos(); terminerSeance(); allerListe(); dessiner(); return versBilan(); }
+  if (g === "terminer") { passerRepos(); terminerSeance(); allerListe(); dessiner(); return ouvrirBilan(); }
   // On reste sur l'exercice, le repos continue. Après le dernier exercice de la séance (écran de fin), la série en
   // plus devient un repos normal de l'exercice, sa réserve encore demandée.
   if (g === "plus") {
@@ -4463,7 +4510,7 @@ function feuilleChamp(quoi, nom) {
       <button class="f-ok" ${memoQ ? "data-memo-ok" : "data-note-ok"}>OK</button></div></div>`;
 }
 
-const htmlFeuille = (f) => f.quoi === "serie" ? feuilleSerie(f.nom, f.k, f.ech) : f.quoi === "menu" ? menuExo(f.nom) : feuilleChamp(f.quoi, f.nom);
+const htmlFeuille = (f) => f.quoi === "bilan" ? feuilleBilan() : f.quoi === "serie" ? feuilleSerie(f.nom, f.k, f.ech) : f.quoi === "menu" ? menuExo(f.nom) : feuilleChamp(f.quoi, f.nom);
 
 function ouvrirFeuille(html, sujet = feuilleOuverte) {
   feuilleOuverte = sujet;
@@ -4503,7 +4550,9 @@ window.carnetRetour = () => {
 // le gestionnaire des cartes le traiter (− / +, + une série, hors progression…).
 function clicFeuille(t, nom) {
   const f = feuilleOuverte, s = seanceDuJour();
-  if (t.hasAttribute("data-f-reserve")) {
+  if (t.hasAttribute("data-fb-ok")) fermerFeuille();
+  else if (t.hasAttribute("data-fb-detail")) { fermerFeuille(); allerListe(); dessiner(); versBilan(); return true; }
+  else if (t.hasAttribute("data-f-reserve")) {
     const x = s.exos.find((z) => z.nom === nom)?.series?.[f?.k], i = Number(t.dataset.fReserve);
     if (x && x.e === i) { delete x.e; sauver(); } else noterReserve(nom, f?.k, i);   // retoucher la même réserve l'efface
   } else if (t.hasAttribute("data-f-retirer-prevue")) {

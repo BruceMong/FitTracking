@@ -308,12 +308,31 @@
   .fin-seance .actions { display: flex; gap: 10px; margin-top: 10px; }
   .fin-seance .actions button { flex: 1; height: 44px; border: 0; border-radius: 999px; font-size: 16px; font-weight: 700; }
   .fin-seance [data-fin-oui] { background: var(--danger); color: #fff; }
+  .fin-seance [data-voir-bilan] { background: var(--plein); color: #fff; }
   .fin-seance [data-fin-non], .fin-seance [data-reprendre] { background: var(--carte2); color: var(--texte); }
   .motifs { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 4px; }
   .motifs button { border: 0; border-radius: 999px; background: var(--carte2); color: var(--texte); min-height: 40px; padding: 7px 14px; font-size: 14px; }
   .motifs button.choisi { background: var(--plein); color: #fff; font-weight: 700; }
   #excuse-texte { width: 100%; margin-top: 8px; height: 40px; border-radius: 10px; border: 1px solid var(--ligne); background: var(--bg);
     color: var(--texte); padding: 0 10px; font-size: 15px; }
+  /* L'écran de fin de séance (feuilleBilan). */
+  #feuille .fb:focus-visible { outline: none; }
+  .fb .f-tete b { font-size: 24px; }
+  .fb-chiffres { display: flex; gap: 8px; margin: 8px 0 14px; }
+  .fb-chiffres > div { flex: 1; min-width: 0; padding: 12px 10px; border-radius: 16px; background: var(--carte2); }
+  .fb-chiffres b { display: block; font: 700 28px/1.1 var(--titre); white-space: nowrap; }
+  .fb-chiffres small { font-size: 14px; color: var(--doux); font-weight: 600; }
+  .fb-chiffres span { display: block; margin-top: 4px; font-size: 13px; line-height: 1.25; color: var(--doux); }
+  .fb-record { padding: 11px 14px; margin-bottom: 8px; border-radius: 16px; border: 1px solid color-mix(in srgb, var(--vert) 45%, transparent);
+    background: color-mix(in srgb, var(--vert) 10%, var(--carte)); }
+  .fb-record > b { display: block; font-size: 16px; } .fb-record > span { display: block; margin-top: 4px; font-size: 15px; }
+  .fb-exos > div { display: flex; justify-content: space-between; gap: 12px; padding: 9px 2px; border-top: 1px solid var(--ligne); font-size: 15px; }
+  .fb-exos > div > :last-child { flex: none; } .fb-exos > div:first-child { border-top: 0; }
+  .fb-carte { margin: 10px 2px; }
+  .fb textarea { min-height: 64px; }
+  .fb-actions { display: flex; gap: 10px; margin-top: 12px; position: sticky; bottom: 0; padding: 8px 0; background: var(--carte); }
+  .fb-actions button { flex: 1; height: 50px; border: 0; border-radius: 999px; background: var(--carte2); color: var(--texte); font-size: 16px; font-weight: 700; }
+  .fb-actions .fb-ok { background: var(--plein); color: #fff; }
   .bilan .b-exo { padding: 9px 0; border-top: 1px solid var(--ligne); font-size: 15px; }
   .bilan .b-exo:first-of-type { border-top: 0; }
   .bilan .vert, .lignes .vert { color: var(--vert); } .bilan .jaune { color: var(--jaune); }

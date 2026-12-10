@@ -70,6 +70,9 @@ service worker) pour noter ses séries au téléphone, à la salle, même sans r
   les autres résumées (↑ = ↓) ; trophées obtenus et prochain de chaque famille, tous à la demande. Dans Santé, rapport, poids et
   photos, objectifs repliés d'office (l'intertitre dit la date, ce qui est dû, le compte) ; durée, score, dette, coucher et Body
   Battery dans les seules tuiles du haut ; « Ressenti » sur 14 jours absent sans aucune note. Un choix déjà fait est gardé.
+- **Écran de fin de séance (v77, 2026-12-10)** : terminer au téléphone ouvre une feuille (`feuilleBilan`) : séries, durée, exercices
+  mieux que la dernière fois, records avec ce qu'ils battent, paliers, trophées du jour, pas sur la carte, note. « Voir le bilan »
+  la rouvre ; une fin venue de la montre ne l'ouvre pas d'elle-même. La durée d'une séance terminée ne bouge plus.
 - **Séance, deux vues** : l'onglet s'ouvre sur la vue **Exercice** (voir plus bas), ☰ bascule sur la **Liste** (une carte
   allégée par exercice : nom, dernière fois, mémo, cible, pastilles de séries ; un toucher sur la carte ouvre l'exercice).
   « Ajouter un exercice » est en bas de la Liste.
