@@ -47,7 +47,16 @@ service worker) pour noter ses séries au téléphone, à la salle, même sans r
   A.H.A. fait partie du soin du soir, sans case à lui depuis le 2026-11-11) ouvre le geste en détail : étapes, quantités, temps, astuces, à éviter. Textes dans `fiches.js` (`SOINS`, clé = clé de
   la case envoyée par `carnet-sync`), tirés de `sante/peau/README.md`. Tant que le gel nettoyant est à acheter, l'étape 1
   dit eau tiède.
-- **Barre d'onglets** : Séance, Santé, Progrès, Musique, fixe en bas de l'écran (56 px, cible tactile pleine).
+- **Tony** (onglet, depuis le 2026-12-10) : la discussion avec Coach Tony, le même fil que la page Sport de l'appli Herdr
+  (remis à zéro à 4 h), avec son portrait (`tony/`, cinq humeurs) et son mot du jour. Le téléphone dépose le message
+  (`carnet_tony_dire`) avec les séries du jour qu'il connaît (`seancePourTony` : la copie de Tony a jusqu'à 10 min de
+  retard) ; le service `tony-telephone` du serveur (dépôt arch-config) le prend, fait répondre Tony et publie le fil, relu
+  par `carnet_tony_lire` (3 s tant qu'une réponse est attendue, 15 s onglet ouvert, rien sinon). Sans réseau, le message
+  est gardé (`carnet:tony-envois`) et part seul ; un renvoi porte le même uid, la base ne le pose jamais deux fois. Une
+  réponse arrivée sur un autre onglet met un point sur « Tony ». Le panneau `#tony` est à part de `#app` : une réponse
+  ne réécrit pas le champ en cours. Logique pure dans `tony.js`, tests `test/tony.test.mjs` et `supabase/tests/tony.sql`.
+  Migration `2026-12-10-tony.sql` : appliquée en production le 2026-12-10.
+- **Barre d'onglets** : Séance, Santé, Progrès, Tony, Musique, fixe en bas de l'écran (56 px, cible tactile pleine).
 - **Séance, deux vues** : l'onglet s'ouvre sur la vue **Exercice** (voir plus bas), ☰ bascule sur la **Liste** (une carte
   allégée par exercice : nom, dernière fois, mémo, cible, pastilles de séries ; un toucher sur la carte ouvre l'exercice).
   « Ajouter un exercice » est en bas de la Liste.

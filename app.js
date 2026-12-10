@@ -14,6 +14,7 @@ import { pictosDe } from "./pictos.js";
 import { CORPS } from "./corps.js";
 import { BAREMES, PALIERS, CONVERSIONS, BARRE_GUIDEE, niveauExo, viserSeuil, niveauxParGroupe, texteNote, palierDeNote, trophees } from "./niveaux.js";
 import { DECORS, etatCarte, svgCarte, bandeauDecors, texteCarte } from "./carte.js";
+import { visageTony, messagesTony, attendTony, erreurTony, marqueTony, seancePourTony } from "./tony.js";
 import { verdictAppui, placeAppui, noterAppui, finReposAppui, clePlan } from "./montre.js";
 import { lireGeste, messageRepos, messagePlan, versionSuivante } from "./pont.js";
 
@@ -140,7 +141,7 @@ let saisie = lire(`carnet:saisie:${jour}`, {});  // nom → {edits: {ligne: {c, 
 let typeTouche = null;                        // { t, quand } : dernier toucher sur un type de séance (le second confirme)
 let choisie = null;                           // [nom, ligne] sélectionnée (sinon : la prochaine série)
 let feuilleOuverte = null, feuilleHtml = "";  // la feuille du bas ouverte : { quoi: "serie" | "menu" | "memo" | "note", nom, k, ech }
-let onglet = "seance";                        // « seance », « sante » ou « progres »
+let onglet = "seance";                        // « seance », « sante », « progres », « tony » ou « musique »
 let exoGraphe = lire("carnet:exo-graphe");    // exercice tracé dans Progrès
 
 // Ce que le PC savait de chaque exercice avant aujourd'hui (dernière séance, prescription, décharge). Dès qu'il passe
@@ -915,7 +916,7 @@ function dessiner(fond = false) {
   grandVu = vueExercice();
   if (grandVu) { ecranAllume(); if (!history.state?.exercice) history.pushState({ exercice: 1 }, ""); }
   else if (verrou && !minu && (onglet !== "seance" || doc?.fin)) verrou.release?.().catch?.(() => {});   // hors séance, l'écran peut s'éteindre
-  dessinerPage(fond === true); majGrand(true); majRepos(); majFeuille();
+  dessinerPage(fond === true); majGrand(true); majRepos(); majFeuille(); majTony();
   envoyerPlanPont();
 }
 
@@ -956,6 +957,7 @@ function dessinerPage(fond = false) {
   if (onglet === "progres") { app.innerHTML = progres(); return; }
   if (onglet === "sante") { app.innerHTML = sante(); return; }
   if (onglet === "musique") { app.innerHTML = musique(); return; }
+  if (onglet === "tony") { app.innerHTML = ""; return; }   // le panneau #tony (majTony)
   const s = seanceDuJour();
   const p = prochaine();
   const c = ctx?.conseil;
@@ -2230,6 +2232,7 @@ let sansClic = 0;   // après un glissement sur une série, le clic qui suit ne 
 document.addEventListener("click", (ev) => {
   if (ev.target.closest("[data-cle-coller]")) { collerCle($("#cle-collee").value); return; }
   if (Date.now() - sansClic < 450) return;
+  if (ev.target.closest("#tony")) { clicTony(ev.target.closest("button")); return; }
   if (ev.target.closest("input, textarea, select")) return;   // un champ garde la main (et le clavier)
   const cal = ev.target.closest("[data-cal]");
   if (cal) { ouvrirJour(cal.dataset.cal); return; }
@@ -4631,6 +4634,161 @@ document.getElementById("fichier-musique").addEventListener("change", (ev) => {
 });
 document.addEventListener("click", musiqueClic);
 majMini();
+
+// ───────────────────────────────────────── la discussion avec Coach Tony (onglet Tony, 2026-12-10)
+
+// Le téléphone dépose son message dans la base ; le service tony-telephone du serveur le donne à Tony, puis publie le fil
+// du jour, le même que celui de la page Sport de l'appli Herdr (remis à zéro à 4 h). La page est un panneau à part de
+// #app : une réponse qui arrive ne réécrit jamais le champ en cours de saisie.
+// tonyEnvois : ce que la base n'a pas encore accepté (pas de réseau à la salle), gardé et renvoyé avec le même uid, que
+// la base reconnaît : jamais posé deux fois. Un seul passage à la fois (passerTony).
+let tonyEtat = lire("carnet:tony", {}), tonyEnvois = lire("carnet:tony-envois", []), tonyLu = lire("carnet:tony-lu", "");
+let tonyPasse = false, tonyRelancer = false, tonyMinuteur = 0, tonyPanne = "", tonyHtml = null, tonyOuvert = false, tonyConfirme = 0;
+const tonyVuA = {};   // uid → première fois vu déposé (l'horloge du téléphone, pas celle de la base)
+const TONY_REFUS = { "54000": "trop de messages en attente", "22023": "message vide", "23514": "message trop long" };
+const TONY_IDEES = ["Je fais quoi aujourd'hui ?", "Je monte les charges ?", "Peu d'énergie : j'allège ?"];
+
+function seanceDeTony() {
+  if (!doc) return "";
+  const { faites, prevues } = avancement(doc);
+  return seancePourTony(doc, { faites, prevues, reste: exosAffiches(doc).filter(resteSeries),
+    format: (xs) => (xs.some((x) => x.u === "s") ? xs.map((x) => `${x.r} s`).join(", ") : formatSeries(xs.map((x) => [x.c, x.r]), xs.map((x) => x.e ?? null))) });
+}
+function direATony(texte, genre = "dire") {
+  texte = String(texte ?? "").trim().slice(0, 4000);
+  if (genre === "dire" && !texte) return false;
+  const uid = `${Date.now().toString(36)}-${nouvelId()}${nouvelId()}`;
+  // Un message refusé par la base est remplacé par le suivant.
+  tonyEnvois = [...tonyEnvois.filter((m) => !m.refus), { uid, genre, texte, seance: genre === "dire" ? seanceDeTony() : "", t: Date.now() }];
+  ecrire("carnet:tony-envois", tonyEnvois);
+  majTony(true); passerTony();
+  return true;
+}
+async function passerTony() {
+  if (!cle) return;
+  if (tonyPasse) { tonyRelancer = true; return; }
+  tonyPasse = true; clearTimeout(tonyMinuteur);
+  try {
+    for (const m of tonyEnvois.filter((x) => !x.refus)) {
+      try {
+        await api("carnet_tony_dire", { p_uid: m.uid, p_genre: m.genre, p_texte: m.texte, p_seance: m.seance || null });
+      } catch (e) {
+        if (!TONY_REFUS[e.code]) throw e;
+        tonyEnvois = tonyEnvois.map((x) => (x.uid === m.uid ? { ...x, refus: TONY_REFUS[e.code] } : x));
+        ecrire("carnet:tony-envois", tonyEnvois);
+        continue;
+      }
+      tonyEnvois = tonyEnvois.filter((x) => x.uid !== m.uid);
+      tonyEtat = { ...tonyEtat, attente: [...(tonyEtat.attente || []), { uid: m.uid, genre: m.genre, texte: m.texte, depose: new Date().toISOString(), pris: null }] };
+      ecrire("carnet:tony", tonyEtat); ecrire("carnet:tony-envois", tonyEnvois);
+      majTony();
+    }
+    const r = await api("carnet_tony_lire", { p_maj: tonyEtat.doc ? tonyEtat.maj ?? null : null });
+    if (r) { tonyEtat = { doc: r.doc ?? (r.maj ? tonyEtat.doc : null) ?? null, maj: r.maj ?? null, attente: r.attente || [] }; ecrire("carnet:tony", tonyEtat); }
+    tonyPanne = "";
+  } catch (e) {
+    tonyPanne = e.code ? "la base a refusé l'échange" : "pas de réseau";
+    console.warn("Tony injoignable", e.message);
+  }
+  tonyPasse = false;
+  majTony();
+  if (tonyRelancer) { tonyRelancer = false; passerTony(); } else programmerTony();
+}
+// Toutes les 3 s tant qu'une réponse est attendue (même sur un autre onglet : la pastille la signale), 15 s onglet
+// ouvert ; rien sinon, ni page cachée (visibilitychange relance).
+function programmerTony() {
+  clearTimeout(tonyMinuteur);
+  const attend = attendTony(tonyEtat, tonyEnvois);
+  if (!cle || document.hidden || (onglet !== "tony" && !attend)) return;
+  tonyMinuteur = setTimeout(passerTony, tonyPanne ? 8000 : attend ? 3000 : 15000);
+}
+function suiviTony(m) {
+  if (m.suivi === "refus") return `Pas envoyé : ${esc(m.refus)}`;
+  if (m.suivi === "envoi") return tonyPanne ? `Pas encore parti : ${tonyPanne}. Il partira tout seul.` : "Envoi…";
+  if (m.suivi !== "depose") return "";
+  tonyVuA[m.uid] ||= Date.now();
+  return Date.now() - tonyVuA[m.uid] > 30000 ? "Envoyé. Le serveur de Tony ne répond pas encore, il le lira à son retour." : "Envoyé";
+}
+function filTony() {
+  const M = messagesTony(tonyEtat, tonyEnvois), v = visageTony(tonyEtat.doc?.humeur), mot = tonyEtat.doc?.mot, err = erreurTony(tonyEtat, tonyEnvois);
+  const tete = `<img src="${v.image}" alt="" width="32" height="32">`;
+  // Espace insécable devant : ; ? ! » (la ponctuation ne passe pas seule à la ligne).
+  const bulle = (html, pied) => `<div class="t-msg tony">${tete}<div><div class="t-bulle">${html.replace(/ ([:;?!»])/g, "&nbsp;$1")}</div>${pied ? `<small>${pied}</small>` : ""}</div></div>`;
+  const deBruce = (m, pied) => `<div class="t-msg moi"><div><div class="t-bulle">${esc(m.texte).replace(/\n/g, "<br>")}</div>${pied ? `<small>${pied}</small>` : ""}</div></div>`;
+  // Rien de dit aujourd'hui : Tony en grand, son mot du jour, trois questions toutes prêtes.
+  const vide = !M.length && !err;
+  let h = vide ? `<div class="t-portrait"><img src="${v.image}" alt="" width="148" height="148"></div>` : "";
+  if (mot?.texte) h += bulle(md(mot.texte), mot.source === "matin" ? "Son mot du matin" : mot.date ? `Après ta séance du ${jj(mot.date)}` : "");
+  if (vide) h += `<div class="t-vide">${mot?.texte ? "" : "<p>Pose ta question, Tony connaît tes séances.</p>"}
+    <div class="t-idees">${TONY_IDEES.map((x) => `<button type="button" data-tony-idee="${esc(x)}">${esc(x)}</button>`).join("")}</div></div>`;
+  for (const m of M) h += m.qui === "tony" ? bulle(md(m.texte), esc(m.heure)) : deBruce(m, [esc(m.heure), suiviTony(m)].filter(Boolean).join(" · "));
+  if (err) h += deBruce(err, `<span class="rouge">Tony n'a pas pu répondre${err.raison ? ` (${esc(err.raison)})` : ""}</span>`)
+    + `<div class="t-renvoi"><button type="button" data-tony-renvoyer>Renvoyer</button></div>`;
+  if (M.some((m) => m.suivi === "ecrit")) h += `<div class="t-msg tony">${tete}<div class="t-bulle t-points" role="status" aria-label="Tony écrit"><i></i><i></i><i></i></div></div>`;
+  return h;
+}
+// enBas : un geste de Bruce (message envoyé, onglet ouvert) ramène en bas ; une réponse n'y ramène que s'il y était.
+function majTony(enBas = false) {
+  const ouvert = onglet === "tony" && !!cle, el = $("#tony");
+  el.classList.toggle("ouvert", ouvert);
+  if (ouvert !== tonyOuvert) { tonyOuvert = ouvert; if (ouvert) { enBas = true; passerTony(); } else $("#t-texte").blur(); tailleTony(); }
+  const marque = marqueTony(tonyEtat);
+  if (ouvert && !document.hidden && marque !== tonyLu) { tonyLu = marque; ecrire("carnet:tony-lu", tonyLu); }
+  $("#o-tony").classList.toggle("neuf", !!marque && marque !== tonyLu);
+  if (!ouvert) return;
+  const v = visageTony(tonyEtat.doc?.humeur), ecrit = messagesTony(tonyEtat, tonyEnvois).some((m) => m.suivi === "ecrit");
+  if ($("#t-visage").dataset.image !== v.image) { $("#t-visage").dataset.image = v.image; $("#t-visage").src = v.image; $("#t-visage").alt = `Tony, ${v.libelle}`; }
+  el.classList.toggle("ecrit", ecrit);
+  $("#t-etat").textContent = ecrit ? "lit tes données et te répond…" : tonyPanne ? `hors ligne : ${tonyPanne}` : v.raison || "ton coach";
+  $("#t-nouvelle").textContent = tonyConfirme ? "Tout effacer ?" : "Nouvelle";
+  $("#t-nouvelle").hidden = !messagesTony(tonyEtat, tonyEnvois).length;
+  const fil = $("#t-fil"), h = filTony(), bas = enBas || fil.scrollHeight - fil.scrollTop - fil.clientHeight < 80;
+  if (h !== tonyHtml) { tonyHtml = h; fil.innerHTML = h; }
+  if (bas) fil.scrollTop = fil.scrollHeight;
+}
+// Clavier ouvert : le panneau prend exactement la place qui reste (visualViewport), sans la barre d'onglets ; le champ
+// reste au-dessus du clavier, que la fenêtre rétrécisse (APK) ou non (Chrome).
+let tonyHauteur = 0, tonyLargeur = 0;
+function tailleTony() {
+  const vv = window.visualViewport;
+  if (!vv) return;
+  if (tonyLargeur !== vv.width) { tonyLargeur = vv.width; tonyHauteur = 0; }   // téléphone tourné
+  tonyHauteur = Math.max(tonyHauteur, vv.height, window.innerHeight);
+  const clavier = tonyOuvert && document.activeElement === $("#t-texte") && vv.height < tonyHauteur - 120;
+  document.body.classList.toggle("t-clavier", clavier);
+  $("#tony").style.top = clavier ? `${vv.offsetTop}px` : "";
+  $("#tony").style.height = clavier ? `${vv.height}px` : "";
+  if (clavier) $("#t-fil").scrollTop = $("#t-fil").scrollHeight;
+}
+window.visualViewport?.addEventListener("resize", tailleTony);
+window.visualViewport?.addEventListener("scroll", tailleTony);
+function envoyerSaisieTony() {
+  const c = $("#t-texte");
+  if (direATony(c.value)) { c.value = ""; ecrire("carnet:tony-brouillon", ""); }
+}
+function clicTony(t) {
+  if (!t) return;
+  if (t.dataset.tonyIdee) direATony(t.dataset.tonyIdee);
+  else if (t.hasAttribute("data-tony-renvoyer")) direATony(erreurTony(tonyEtat, tonyEnvois)?.texte);
+  else if (t.hasAttribute("data-tony-envoyer")) envoyerSaisieTony();
+  else if (t.hasAttribute("data-tony-nouvelle")) {
+    clearTimeout(tonyConfirme);
+    if (tonyConfirme) { tonyConfirme = 0; direATony("", "nouvelle"); }
+    else { tonyConfirme = setTimeout(() => { tonyConfirme = 0; majTony(); }, 3000); majTony(); }
+  }
+}
+// Le bouton d'envoi ne prend pas le focus : le clavier reste ouvert pour la suite.
+$("#t-envoyer").addEventListener("pointerdown", (ev) => ev.preventDefault());
+$("#t-texte").addEventListener("input", () => ecrire("carnet:tony-brouillon", $("#t-texte").value));
+$("#t-texte").addEventListener("focus", () => setTimeout(tailleTony, 50));
+$("#t-texte").addEventListener("blur", () => setTimeout(tailleTony, 50));
+// Au clavier d'un ordinateur, Entrée envoie (Maj+Entrée va à la ligne) ; au téléphone, Entrée va à la ligne.
+$("#t-texte").addEventListener("keydown", (ev) => {
+  if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing && window.matchMedia?.("(pointer: fine)").matches) { ev.preventDefault(); envoyerSaisieTony(); }
+});
+$("#t-texte").value = lire("carnet:tony-brouillon", "");   // un message commencé survit à un rechargement
+window.addEventListener("online", passerTony);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && (onglet === "tony" || attendTony(tonyEtat, tonyEnvois))) passerTony(); });
 
 // ───────────────────────────────────────── démarrage
 
