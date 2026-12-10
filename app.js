@@ -917,11 +917,13 @@ function dessiner(fond = false) {
   if (grandVu) { ecranAllume(); if (!history.state?.exercice) history.pushState({ exercice: 1 }, ""); }
   else if (verrou && !minu && (onglet !== "seance" || doc?.fin)) verrou.release?.().catch?.(() => {});   // hors séance, l'écran peut s'éteindre
   dessinerPage(fond === true); majGrand(true); majRepos(); majFeuille(); majTony();
+  if (defileVers != null) { window.scrollTo(0, defileVers); defileVers = null; }
   envoyerPlanPont();
 }
 
 // Un champ de la page en cours de saisie (note, poids, précision d'un repas) : la page n'est pas réécrite sous le
 // doigt (le clavier se fermait, le texte pas encore validé était perdu) ; elle le sera en quittant le champ.
+let conseilOuvert = false;   // le mot de Tony déplié en entier (Séance)
 let pageEnAttente = false, pageOnglet = null, pageTard = 0;
 // Avancement de la séance : séries faites sur séries prévues, et durée depuis la première (figée 20 min après la
 // dernière). Pour la Liste et pour le sous-titre de la vue Exercice.
@@ -963,7 +965,10 @@ function dessinerPage(fond = false) {
   const c = ctx?.conseil;
   let h = "";
   if (c && ctx.aujourdhui === jour) {
-    h += `<div class="carte conseil ${esc(c.niveau)}"><b>${esc(c.titre)}</b>${esc(c.texte)}`
+    const long = String(c.texte ?? "").length > 220, v = visageTony(tonyEtat.doc?.humeur);
+    h += `<div class="carte conseil ${esc(c.niveau)}">${c.titre === "Tony" ? `<div class="mot-tete"><img src="${esc(v.image)}" alt="" width="36" height="36"><b>Tony</b></div>` : `<b>${esc(c.titre)}</b>`}`
+      + `<div class="mot-texte ${long && !conseilOuvert ? "court" : ""}">${esc(c.texte)}</div>`
+      + (long ? `<button class="mot-suite" data-conseil aria-expanded="${conseilOuvert}">${conseilOuvert ? "Réduire" : "Lire la suite"}</button>` : "")
       + (c.fatigue?.length ? `<div class="sous">↓ ${esc(c.fatigue.join(" · "))}</div>` : "")
       + (c.forme?.length ? `<div class="sous">↑ ${esc(c.forme.join(" · "))}</div>` : "")
       + (c.fond?.length ? `<div class="sous">≈ en fond : ${esc(c.fond.join(" · "))}</div>` : "") + `</div>`;
@@ -2254,6 +2259,8 @@ document.addEventListener("click", (ev) => {
     ouvrirFiche(t.dataset.fiche); return;
   } else if (t.dataset.soin) {
     ouvrirSoin(t.dataset.soin); return;
+  } else if (t.hasAttribute("data-conseil")) {
+    conseilOuvert = !conseilOuvert;
   } else if (t.dataset.onglet) {
     allerOnglet(t.dataset.onglet);
   } else if (t.dataset.ressenti) {
@@ -2357,6 +2364,7 @@ document.addEventListener("click", (ev) => {
     ouvrirAjout(); return;
   } else return;
   dessiner();
+  animerGeste(t);
 });
 
 document.addEventListener("change", (ev) => {
@@ -2758,12 +2766,31 @@ document.addEventListener("touchend", (ev) => {
 // bout, rien. Les glissements plus précis gardent la main : une série (ci-dessus), l'en-tête de la vue Exercice
 // (exercice suivant), une rangée qui défile encore de ce côté, un champ, une fenêtre ouverte.
 const ONGLETS = ["seance", "sante", "progres", "tony", "musique"];
-function allerOnglet(nom) { onglet = nom; finAConfirmer = false; window.scrollTo(0, 0); }
+// Chaque onglet garde sa place : on le retrouve où on l'avait laissé (dessiner() y défile, la page une fois écrite).
+// L'onglet déjà ouvert, touché dans la barre, remonte en haut.
+const places = {};
+let defileVers = null;
+function allerOnglet(nom) {
+  finAConfirmer = false;
+  if (nom === onglet) { defileVers = 0; return; }
+  places[onglet] = window.scrollY || 0;
+  onglet = nom; defileVers = places[nom] || 0;
+}
 function ongletVoisin(dx, dy) {
   if (Math.abs(dx) < 60 || Math.abs(dx) < 1.5 * Math.abs(dy)) return null;
   return ONGLETS[ONGLETS.indexOf(onglet) + (dx < 0 ? 1 : -1)] ?? null;
 }
 let glisseOnglet = null;
+const calme = () => !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+// Ce qui bouge sous le doigt : la page, le contenu de la vue Exercice (son fond, la jauge du repos, reste) ou Tony.
+const surfaceOnglet = () => $(onglet === "tony" ? "#tony" : grandVu ? "#g-corps" : "#app");
+// Geste abandonné (trop court, au bout, interrompu) : la page revient en place.
+function lacherOnglet(g) {
+  if (!g?.el) return;
+  const de = g.el.style.transform;
+  g.el.style.transform = "";
+  if (de) g.el.animate([{ transform: de }, { transform: "none" }], { duration: 220, easing: "cubic-bezier(.2, .8, .2, 1)" });
+}
 document.addEventListener("touchstart", (ev) => {
   glisseOnglet = null;
   const el = ev.target;
@@ -2779,27 +2806,51 @@ document.addEventListener("touchstart", (ev) => {
 }, { passive: true });
 document.addEventListener("touchmove", (ev) => {
   const g = glisseOnglet;
-  if (!g || g.sens) return;
+  if (!g) return;
+  const d = ev.touches[0].clientX - g.x, dx = Math.abs(d), dy = Math.abs(ev.touches[0].clientY - g.y);
+  if (ev.touches.length > 1) { lacherOnglet(g); glisseOnglet = null; return; }
   // Le sens se décide aux premiers pixels : un défilement vertical qui dévie ensuite ne change pas d'onglet.
-  const dx = Math.abs(ev.touches[0].clientX - g.x), dy = Math.abs(ev.touches[0].clientY - g.y);
-  if (ev.touches.length > 1 || (dy > 10 && dy >= dx)) glisseOnglet = null;
-  else if (dx > 10) g.sens = true;
+  if (!g.sens) {
+    if (dy > 10 && dy >= dx) { glisseOnglet = null; return; }
+    if (dx <= 10) return;
+    g.sens = true;
+    if (!calme() && !(d < 0 ? g.droite : g.gauche)) g.el = surfaceOnglet();
+  }
+  // Au bout de la barre, la page résiste.
+  if (g.el) g.el.style.transform = `translateX(${Math.round(d * (ONGLETS[ONGLETS.indexOf(onglet) + (d < 0 ? 1 : -1)] ? 0.6 : 0.15))}px)`;
 }, { passive: true });
-document.addEventListener("touchcancel", () => { glisseOnglet = null; }, { passive: true });
+document.addEventListener("touchcancel", () => { lacherOnglet(glisseOnglet); glisseOnglet = null; }, { passive: true });
 document.addEventListener("touchend", (ev) => {
   const g = glisseOnglet;
   glisseOnglet = null;
   if (!g?.sens) return;
   const dx = ev.changedTouches[0].clientX - g.x, nom = ongletVoisin(dx, ev.changedTouches[0].clientY - g.y);
-  if (!nom || (dx < 0 ? g.droite : g.gauche) || String(getSelection() ?? "")) return;   // un texte qu'on sélectionne
+  if (!nom || (dx < 0 ? g.droite : g.gauche) || String(getSelection() ?? "")) { lacherOnglet(g); return; }   // un texte qu'on sélectionne
+  if (g.el) g.el.style.transform = "";
   sansClic = Date.now();
   { const a = document.activeElement; if (a?.tagName === "INPUT" || a?.tagName === "TEXTAREA") a.blur(); }   // son texte est validé
   allerOnglet(nom); dessiner();
   // La nouvelle page arrive du côté d'où vient le doigt.
-  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  $(onglet === "tony" ? "#tony" : grandVu ? "#g-corps" : "#app").animate(
-    [{ transform: `translateX(${dx < 0 ? 22 : -22}%)`, opacity: 0.2 }, { transform: "none", opacity: 1 }], { duration: 200, easing: "ease-out" });
+  if (!calme()) surfaceOnglet().animate([{ transform: `translateX(${dx < 0 ? 45 : -45}%)`, opacity: 0.3 }, { transform: "none", opacity: 1 }],
+    { duration: 240, easing: "cubic-bezier(.2, .8, .2, 1)" });
 });
+
+// La page est réécrite à chaque geste : une transition CSS n'y joue jamais. Ce qu'on vient de toucher est donc animé une
+// fois redessiné : la case ou la note rebondit, la section dépliée descend en place.
+function animerGeste(t) {
+  const { routine, ressenti, n, objectif, replie } = t.dataset;
+  if (!(routine || ressenti || objectif || replie) || calme()) return;
+  const el = [...document.querySelectorAll("#app button")].find((b) => b.dataset.routine === routine && b.dataset.ressenti === ressenti
+    && b.dataset.n === n && b.dataset.objectif === objectif && b.dataset.replie === replie);
+  if (!el) return;
+  if (!replie) {
+    (el.querySelector("i") ?? el).animate([{ transform: "scale(.8)" }, { transform: "scale(1.14)" }, { transform: "none" }], { duration: 240, easing: "ease-out" });
+    navigator.vibrate?.(8);
+  } else if (el.getAttribute("aria-expanded") === "true") {
+    for (let s = el.nextElementSibling; s && !s.matches(".section-tete"); s = s.nextElementSibling)
+      s.animate([{ opacity: 0, transform: "translateY(-8px)" }, { opacity: 1, transform: "none" }], { duration: 200, easing: "ease-out" });
+  }
+}
 
 let toastFin = null;
 function toast(texte, annulable) {

@@ -23,3 +23,22 @@ test("ONGLETS suit la barre de la page", async () => {
   const barre = html.slice(html.indexOf('<div class="onglets">')).split("</div>")[0];
   assert.deepEqual(b.json("ONGLETS"), [...barre.matchAll(/data-onglet="(\w+)"/g)].map((m) => m[1]));
 });
+
+test("chaque onglet garde sa place ; l'onglet déjà ouvert remonte en haut", async () => {
+  const b = await chargerCarnet({ stockage: avecCtx({ "carnet:cle": "cle-d-essai-0000000" }) });
+  b.evaluer(`globalThis.vus = []; globalThis.scrollTo = (x, y) => { vus.push(y); globalThis.scrollY = y; }; onglet = "progres"; scrollY = 2000`);
+  b.evaluer(`allerOnglet("sante"); dessiner()`);
+  b.evaluer(`scrollY = 300; allerOnglet("progres"); dessiner()`);
+  b.evaluer(`dessiner()`);   // un réaffichage ne redéfile pas
+  b.evaluer(`allerOnglet("progres"); dessiner()`);
+  assert.deepEqual(b.json("vus"), [0, 2000, 0]);
+});
+
+test("un long mot de Tony est replié, « Lire la suite » le déplie ; un court reste entier", async () => {
+  const b = await chargerCarnet({ stockage: avecCtx({ "carnet:cle": "cle-d-essai-0000000" }) });
+  const page = (texte) => { b.evaluer(`ctx.aujourdhui = jour; ctx.conseil = { titre: "Tony", texte: ${JSON.stringify(texte)}, niveau: "repos" }; vue = "liste"; vueAuto = false; dessiner()`); return b.evaluer(`$("#app").innerHTML`); };
+  assert.match(page("mot ".repeat(100)), /mot-texte court[\s\S]*Lire la suite/);
+  b.evaluer("conseilOuvert = true");
+  assert.match(page("mot ".repeat(100)), /mot-texte "[\s\S]*Réduire/);
+  assert.doesNotMatch(page("Repos."), /data-conseil/);
+});

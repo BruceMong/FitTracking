@@ -60,6 +60,12 @@ service worker) pour noter ses séries au téléphone, à la salle, même sans r
   Un doigt glissé à l'horizontale passe aussi à l'onglet voisin (v74, 2026-12-10), sauf sur une série (retirer, recopier),
   l'en-tête de la vue Exercice (exercice suivant), une rangée qui défile encore, un champ ou une fenêtre ouverte. Tests :
   `test/onglets.test.mjs`.
+- **Audit d'agrément du 2026-12-10 (v75)**, mesuré dans le vrai carnet (processeur bridé à un quart : 20 à 80 ms par geste, la
+  vitesse n'était pas en cause) : la page suit le doigt d'un onglet à l'autre ; chaque onglet garde sa place, retouché il
+  remonte en haut ; les fenêtres montent et repartent (`@starting-style`), sans prendre de toucher en repartant ; le mot de
+  Tony tient en trois lignes (« Lire la suite ») ; icônes dans la barre ; case, note et section animées après le
+  réaffichage (`animerGeste` : la page réécrite ne joue aucune transition) ; cibles tactiles de 40 px au moins pour les
+  motifs, les dates et les filtres ; « OK » du poids ne sort plus de sa carte.
 - **Séance, deux vues** : l'onglet s'ouvre sur la vue **Exercice** (voir plus bas), ☰ bascule sur la **Liste** (une carte
   allégée par exercice : nom, dernière fois, mémo, cible, pastilles de séries ; un toucher sur la carte ouvre l'exercice).
   « Ajouter un exercice » est en bas de la Liste.
