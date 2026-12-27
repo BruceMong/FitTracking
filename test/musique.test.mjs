@@ -47,8 +47,10 @@ test("supprimer une piste la retire des playlists et garde la piste en cours", a
   assert.equal(b.json("playlist()[reglMus.i]"), "c.mp3");
 });
 
-test("l'onglet : filtres, boutons de rangement ; ✕ seulement dans « Toutes »", async () => {
+test("l'onglet : filtres, boutons de rangement ; ✕ seulement dans « Toutes », après « Modifier »", async () => {
   const b = await carnet({ "carnet:listes-musique": { motivation: [], sport: ["b.mp3"] } });
+  assert.doesNotMatch(b.evaluer("musique()"), /data-mus="suppr"/);
+  b.evaluer("musModif = true");
   const toutes = b.evaluer("musique()");
   assert.match(toutes, /data-liste="motivation"[\s\S]*data-liste="sport"/);
   assert.equal((toutes.match(/data-mus="ranger"/g) || []).length, 8);

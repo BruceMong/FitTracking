@@ -21,7 +21,7 @@ test("exercices en pause : une ligne repliée, la raison dedans", async () => {
   const ctx = { ...ctxPush, pause: [{ nom: "Mollets", raison: "déjà forts" }, { nom: "Soulevé de terre", raison: "technique à revoir" }] };
   const b = await chargerCarnet({ stockage: { "carnet:ctx": ctx, "carnet:cle": "cle-essai" } });
   const h = liste(b);
-  assert.match(h, /<details class="pause"><summary>⏸ En pause : Mollets, Soulevé de terre<\/summary>/);
+  assert.match(h, /<details class="pause"><summary>En pause : Mollets, Soulevé de terre<\/summary>/);
   assert.match(h, /<p><b>Mollets<\/b> : déjà forts<\/p>/);
   const sans = await chargerCarnet({ stockage: avecCle() });
   assert.doesNotMatch(liste(sans), /class="pause"/);

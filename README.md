@@ -63,6 +63,14 @@ service worker) pour noter ses séries au téléphone, à la salle, même sans r
   réponse arrivée sur un autre onglet met un point sur « Tony ». Le panneau `#tony` est à part de `#app` : une réponse
   ne réécrit pas le champ en cours. Logique pure dans `tony.js`, tests `test/tony.test.mjs` et `supabase/tests/tony.sql`.
   Migration `2026-12-10-tony.sql` : appliquée en production le 2026-12-10.
+- **Habillage « Fonte et planche » (v81, 2026-12-27)**, à la place du thème violet repris de RepLog : gris acier, sans carte
+  empilée, dégradé, lueur ni ombre, un seul rayon (`--r`). Un rôle par couleur : jaune (`--accent`) = l'action et ce qui
+  monte, gris clair (`--plaque`) = fait ou la dernière fois, rouge (`--muscle`) = les muscles, orangé (`--jaune`) = à
+  surveiller. Sofia Sans et Sofia Sans Extra Condensed (`polices/`, OFL). Séance : la silhouette en tête s'allume sur le
+  muscle de l'exercice à faire, une ligne par exercice (charge en grand, une plaque par série). Vue Exercice : la charge se
+  touche sur une pile de plaques (`plaques.js`), un râtelier pour les haltères (28 kg au plus), une échelle de répétitions au
+  poids du corps ; sous 700 px de haut, les − / + seuls. Les crans viennent de `pasDe`. Repos : quinze plaques qui se vident.
+  Progrès : quatre semaines sur le corps en tête, carte et trophées en bas. Musique : les ✕ derrière « Modifier la liste ».
 - **Barre d'onglets** : Séance, Santé, Progrès, Tony, Musique, fixe en bas de l'écran (56 px, cible tactile pleine).
   Un doigt glissé à l'horizontale passe aussi à l'onglet voisin (v74, 2026-12-10), sauf sur une série (retirer, recopier),
   l'en-tête de la vue Exercice (exercice suivant), une rangée qui défile encore, un champ ou une fenêtre ouverte. Tests :

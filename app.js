@@ -13,6 +13,7 @@ import { FICHES, SOINS, DEMOS } from "./fiches.js";
 import { MODELES, NOTES_3D, MUSCLES_3D, ERREURS_3D } from "./modeles.js";
 import { pictosDe } from "./pictos.js";
 import { CORPS } from "./corps.js";
+import { pile, echelle, colonne } from "./plaques.js";
 import { BAREMES, PALIERS, CONVERSIONS, BARRE_GUIDEE, niveauExo, viserSeuil, niveauxParGroupe, texteNote, palierDeNote, trophees } from "./niveaux.js";
 import { DECORS, etatCarte, svgCarte, bandeauDecors, texteCarte } from "./carte.js";
 import { visageTony, messagesTony, attendTony, erreurTony, marqueTony, seancePourTony } from "./tony.js";
@@ -946,6 +947,9 @@ function avancement(s) {
   return { faites, prevues, duree };
 }
 
+const TITRES = { sante: "Santé", progres: "Progrès", musique: "Musique", tony: "Tony" };
+const majuscule = (t) => (t ? t.charAt(0).toUpperCase() + t.slice(1) : "");
+
 function dessinerPage(fond = false) {
   const app = $("#app");
   const actif = document.activeElement;
@@ -954,7 +958,10 @@ function dessinerPage(fond = false) {
   }
   pageEnAttente = false; pageOnglet = onglet; clearTimeout(pageTard);
   const d = new Date();
-  $("#titre").textContent = `${JOURS[d.getDay()]} ${jj(jour)}`;
+  // Le grand titre dit où l'on est : le type de séance, ou l'onglet ; la date passe en petit, à côté de l'état d'envoi.
+  $("#titre").textContent = !cle ? "FitTracking" : onglet === "seance" ? majuscule(seanceDuJour().type) : TITRES[onglet] || "FitTracking";
+  $("#date").textContent = `${JOURS[d.getDay()]} ${jj(jour)}`;
+  document.body.dataset.onglet = onglet;
   if (!cle) {
     app.innerHTML = accueilSansCle();
     return;
@@ -983,12 +990,11 @@ function dessinerPage(fond = false) {
   if (s.fin) h += `<div class="carte fin-seance"><b>Séance terminée</b> <span class="sous">à ${new Date(s.fin).toTimeString().slice(0, 5)} </span>
     <div class="actions"><button data-reprendre>Reprendre</button>${s.exos.some((e) => e.series?.length) ? `<button data-voir-bilan>Voir le bilan</button>` : ""}</div></div>`;
   if (s.excuse) h += `<div class="carte conseil"><b>Jour excusé : ${esc(s.excuse.tag)}</b>Ne compte pas comme un jour manqué.</div>`;
-  h += `<div class="types">${TYPES.map((t) => `<div class="type"><button data-type="${t}" class="${t === s.type ? "choisi" : ""}">${t}</button>${t === p ? `<span class="type-du-jour">du jour</span>` : ""}</div>`).join("")}</div>`;
-  const { faites: faitesTot, prevues, duree } = avancement(s);
-  if (faitesTot) {
-    h += `<div class="avance"><div class="j-haut"><span><b>${faitesTot}</b> / ${prevues} séries</span><span>${duree}</span></div>
-      <div class="j-barre"><i style="width:${Math.min(100, Math.round(100 * faitesTot / prevues))}%;background:var(--accent)"></i></div></div>`;
-  }
+  const { faites: faitesTot, prevues, duree } = avancement(s), enCours = s.fin ? null : exoGrand();
+  // En tête, avant les messages : la planche (le muscle de l'exercice à faire), l'avancement, le choix du type.
+  h = `<section class="hero">${buste(enCours, exosAffiches(s))}<div class="hero-texte">${faitesTot ? `<span><b>${faitesTot}</b> / ${prevues} séries</span>${duree ? `<span>${duree}</span>` : ""}` : ""}${
+      groupeDe(enCours) && ZONES[groupeDe(enCours)] ? `<span class="hero-muscle">${esc(groupeDe(enCours))}</span>` : ""}</div></section>
+    <div class="types">${TYPES.map((t) => `<div class="type"><button data-type="${t}" class="${t === s.type ? "choisi" : ""}" aria-pressed="${t === s.type}">${t}</button>${t === p ? `<span class="type-du-jour">du jour</span>` : ""}</div>`).join("")}</div>` + h;
   const rc = recup();
   if (Object.keys(rc).length) {
     const pasPrets = Object.entries(rc).filter(([, f]) => f >= 0.25).sort((a, b) => b[1] - a[1]);
@@ -1009,27 +1015,27 @@ function dessinerPage(fond = false) {
     // Toute la carte ouvre la vue Exercice (data-aller) ; les corrections se font là-bas.
     // « fait » quand plus rien n'est prévu, série en plus comprise (comme la vue Exercice et la montre).
     const prevuesN = Math.max(n, L.length);
-    h += `<div class="carte exo ${faites.length >= prevuesN ? "fait" : ""}" data-exo="${esc(nom)}" data-aller="${esc(nom)}">
-      <h3><span class="nom">${esc(nom)}</span><span class="n">${faites.length}/${prevuesN}</span></h3>`;
-    if (der) h += `<div class="sous">${jj(der.jour)} : ${esc(formatSeries(der.series))}</div>`;
-    else h += `<div class="sous">pas encore d'historique</div>`;
-    const partN = partenaireSuperset(nom);
-    const tg = [];
-    if (partN && ssActif(nom)) tg.push(`<span class="tag ss">⚡ avec ${esc(partN)}</span>`);
-    if (hp) tg.push(`<span class="tag jaune">hors progression</span>`);
-    if (tg.length) h += `<div class="tags">${tg.join("")}</div>`;
-    const mm = memo(nom);
-    if (mm) h += `<div class="memo">📌 ${esc(mm)}</div>`;
-    if (hp) h += `<div class="cible">→ aujourd'hui ne compte pas : la cible reste celle de la dernière fois</div>`;
-    else if (ci) h += `<div class="cible ${ci.monte ? "monte" : ""} ${ci.decharge ? "decharge" : ""}">→ ${esc(ci.texte)}</div>`;
-    if (e?.note) h += `<div class="remarque">✎ ${esc(e.note)}</div>`;
-    // Le résumé en puces : échauffement, faites puis prévues (pointillé). Glisser une faite vers la gauche la retire.
-    // Les échauffements prévus aussi (pointillé), comme dans la vue Exercice : ajoutés au menu ⋯ ou à la montre.
+    const partN = partenaireSuperset(nom), tg = [];
+    if (partN && ssActif(nom)) tg.push(`<span class="tag ss">superset avec ${esc(partN)}</span>`);
+    if (hp) tg.push(`<span class="tag jaune">hors progression, la cible ne bouge pas</span>`);
+    if (!hp && ci?.decharge) tg.push(`<span class="tag jaune">${esc(ci.texte)}</span>`);
+    const mm = memo(nom), premier = nom === enCours;
+    // La charge en grand : celle de la série à faire, sinon la plus lourde faite. Les plaques ne portent que les
+    // répétitions ; une série à une autre charge la dit en petit.
+    const mode = mesureDe(nom), aVenir = L.find((l) => !l.fait), charge = mode !== "charge" ? null : aVenir ? aVenir.c : Math.max(0, ...L.map((l) => l.c ?? 0));
+    const plaque = (l) => `${l.r}${mode === "duree" ? "s" : ""}${mode === "charge" && l.c !== charge ? `<small>${kg(l.c)}</small>` : ""}`;
+    const dit = (l) => `title="${esc(serieTxt(nom, l.c, l.r))}${l.e != null ? `, réserve ${l.e === 4 ? "4 ou plus" : l.e}` : ""}"`;
+    h += `<div class="carte exo ${faites.length >= prevuesN ? "fait" : ""} ${premier ? "en-cours" : ""}" data-exo="${esc(nom)}" data-aller="${esc(nom)}">
+      <div class="e-nom"><h3><span class="nom">${esc(nom)}</span></h3><div class="sous">${der ? `${jj(der.jour)} : ${esc(formatSeries(der.series))}` : "pas encore d'historique"}</div></div>
+      <div class="e-charge ${!hp && ci?.monte ? "monte" : ""}">${charge == null ? "" : kg(charge)}</div>`;
+    // Les plaques : échauffement, faites (pleines), la prochaine (jaune), prévues. Glisser une faite vers la gauche la retire.
+    // Les échauffements prévus aussi, comme dans la vue Exercice : ajoutés au menu ⋯ ou à la montre.
     const echF = (e?.ech || []).map((x) => `<span class="serie ech" data-ligne="0" data-nom="${esc(nom)}">é ${kg(x.c)}×${x.r}</span>`).join("")
       + W.filter((x) => !x.fait).map((x) => `<span class="prevue ech" data-ligne="0" data-nom="${esc(nom)}">é ${kg(x.c)}×${x.r}</span>`).join("");
-    if (L.length || echF) h += `<div class="series">${echF}${L.map((l) => l.fait
-      ? `<span class="serie" data-ligne="${l.k}" data-nom="${esc(nom)}">${serieTxt(nom, l.c, l.r)}${l.e != null ? `<small>@${l.e}</small>` : ""}</span>`
-      : `<span class="prevue" data-ligne="${l.k}" data-nom="${esc(nom)}">${serieTxt(nom, l.c, l.r)}</span>`).join("")}</div>`;
+    if (L.length || echF) h += `<div class="series" aria-label="${faites.length} séries faites sur ${prevuesN}">${L.map((l) => l.fait
+      ? `<span class="serie" data-ligne="${l.k}" data-nom="${esc(nom)}" ${dit(l)}>${plaque(l)}</span>`
+      : `<span class="prevue ${premier && faitesTot && l === aVenir ? "prochaine" : ""}" data-ligne="${l.k}" data-nom="${esc(nom)}" ${dit(l)}>${plaque(l)}</span>`).join("")}${echF}</div>`;
+    if (tg.length || mm || e?.note) h += `<div class="e-plus">${tg.join("")}${mm ? `<div class="memo">Réglage : ${esc(mm)}</div>` : ""}${e?.note ? `<div class="remarque">Note : ${esc(e.note)}</div>` : ""}</div>`;
     h += `</div>`;
   }
   if (faitesTot) h += `<p class="sous astuce">Glisser une série faite : vers la gauche pour la retirer, vers la droite pour la recopier.</p>`;
@@ -1054,7 +1060,7 @@ function dessinerPage(fond = false) {
       ${ex ? `<input id="excuse-texte" value="${esc(ex.texte || "")}" placeholder="Un mot (facultatif) : grippe, déplacement…">` : ""}</div>`;
   }
   // Les exercices en pause et leur raison (longue, et la même chaque jour) : une ligne, dépliée d'un toucher.
-  if (ctx?.pause?.length) h += `<details class="pause"><summary>⏸ En pause : ${ctx.pause.map((x) => esc(x.nom)).join(", ")}</summary>
+  if (ctx?.pause?.length) h += `<details class="pause"><summary>En pause : ${ctx.pause.map((x) => esc(x.nom)).join(", ")}</summary>
     ${ctx.pause.map((x) => `<p><b>${esc(x.nom)}</b> : ${esc(x.raison)}</p>`).join("")}</details>`;
   if (!ctx) h += `<p class="sous">Le PC n'a pas encore envoyé ton programme : il le fera à sa prochaine synchro.</p>`;
   app.innerHTML = h;
@@ -1195,7 +1201,7 @@ function courbe(titre, points, { fmt = (v) => String(Math.round(v)), refs = [], 
   const X = (d) => G + (new Date(d) - debut) / ((fin - debut) || 1) * (W - G - 6);
   const Y = (v) => 6 + (hi - v) / (hi - lo) * (H - 22);
   let svg = `<svg viewBox="0 0 ${W} ${H}">`;
-  if (bande) svg += `<rect x="${G}" y="${Y(bande[1])}" width="${W - G - 6}" height="${Y(bande[0]) - Y(bande[1])}" fill="rgba(48,209,88,.12)"/>`;
+  if (bande) svg += `<rect x="${G}" y="${Y(bande[1])}" width="${W - G - 6}" height="${Y(bande[0]) - Y(bande[1])}" fill="rgba(213,217,210,.1)"/>`;
   for (const r of refs) svg += `<line x1="${G}" x2="${W - 6}" y1="${Y(r)}" y2="${Y(r)}" stroke="var(--jaune)" stroke-dasharray="4 4" stroke-width="1"/>`;
   for (const v of [hi - m, (hi + lo) / 2, lo + m])
     svg += `<text x="${G - 4}" y="${Y(v) + 4}" fill="var(--doux)" font-size="10" text-anchor="end">${esc(fmt(v))}</text>`;
@@ -1312,16 +1318,15 @@ function suiviExo(nom, seances) {
   const sens = stagne ? "stagne" : d == null ? "" : d > seuil ? "hausse" : d < -seuil ? "baisse" : "stable";
   return { pdc, pts, der, ref, d, sens, seances: ss, cible: aJour ? hist.cible || "" : "" };
 }
-const COUL_SENS = { hausse: "var(--vert)", baisse: "var(--rouge)", stagne: "var(--jaune)" };
+const COUL_SENS = { hausse: "var(--accent)", baisse: "var(--rouge)", stagne: "var(--jaune)" };
 const valExo = (su, v) => (su.pdc ? `${Math.round(v)} reps` : `${virgule(v)} kg`);
 
 // La tendance en miniature : les 10 dernières séances, sans axe.
-function etincelle(vals, coul) {
-  const v = vals.slice(-10);
-  if (v.length < 2) return `<span class="etincelle"></span>`;
-  const lo = Math.min(...v), hi = Math.max(...v), W = 64, H = 22;
-  const pts = v.map((x, i) => `${(2 + i / (v.length - 1) * (W - 4)).toFixed(1)},${(hi === lo ? H / 2 : 3 + (hi - x) / (hi - lo) * (H - 6)).toFixed(1)}`).join(" ");
-  return `<svg class="etincelle" viewBox="0 0 ${W} ${H}" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="${coul}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
+// Les sept dernières séances en piles de plaques, la plus haute pleine ; la dernière en jaune si l'exercice monte.
+function piles(vals, sens) {
+  const v = vals.slice(-7), max = Math.max(...v);
+  if (v.length < 2 || !(max > 0)) return `<span class="piles"></span>`;
+  return `<span class="piles" aria-hidden="true">${v.map((x, i) => `<span class="${i === v.length - 1 ? `der ${sens}` : ""}">${"<i></i>".repeat(Math.max(1, Math.round(12 * x / max)))}</span>`).join("")}</span>`;
 }
 
 // Les courbes de chaque exercice, complétées par les séances du téléphone (plus récentes que la dernière synchro du PC).
@@ -1418,7 +1423,7 @@ function listeExos(suivis) {
           su.sens === "stable" ? "" : su.pdc ? Math.abs(Math.round(su.d)) : virgule(Math.abs(su.d))}</small>`;
     return `<button class="exo-l${ouvert ? " ouvert" : ""}" data-exo-graphe="${esc(nom)}" aria-expanded="${ouvert}">
         <span class="exo-nom"><b>${esc(nom)}</b><small>${nvs[nom] ? `${notePalier(nvs[nom])} · ` : ""}${esc(formatSeries(der[3]))} · ${jj(der[0])}${pause.has(nom) ? " · en pause" : ""}</small></span>
-        ${etincelle(su.pts.map((p) => p[1]), COUL_SENS[su.sens] || "var(--doux)")}
+        ${piles(su.pts.map((p) => p[1]), su.sens)}
         <span class="exo-val"><b>${esc(valExo(su, su.der[1]))}</b>${ecart}</span></button>`
       + (ouvert ? detailExo(nom, su, nvs[nom]) : "");
   };
@@ -1532,7 +1537,7 @@ function progres() {
   const retenus = Object.keys(suivis).filter((n) => !auProgramme.size || auProgramme.has(n));
   for (const n of retenus) comptes[suivis[n].sens]++;
   const moy4 = sem.slice(-5, -1).reduce((a, x) => a + x[1], 0) / 4;
-  let h = `<div class="tuiles">`
+  let h = plancheMois() + `<div class="tuiles">`
     + tuile("Semaines d'affilée", sr.n, "", `cette semaine ${sr.cette}/${SEMAINE_TENUE}`, sr.cette >= SEMAINE_TENUE ? "vert" : "")
     + tuile("Séances sur 30 jours", n30, "", jl != null ? `jambes il y a ${jl} j` : "")
     + tuile("Séries cette semaine", sem[sem.length - 1][1], "", `moyenne des 4 d'avant : ${Math.round(moy4)}`)
@@ -1543,7 +1548,6 @@ function progres() {
 
   const carte = etatDeLaCarte(), tr = listeTrophees(carte, suivis);
   annoncerTrophees(tr);
-  h += section("p-carte", "Carte", () => cartePlan(carte));
   h += section("p-exos", "Exercices", () => listeExos(suivis));
 
   h += section("p-regul", "Régularité", () => {
@@ -1566,6 +1570,7 @@ function progres() {
   });
 
   h += section("p-muscles", "Muscles", () => carteCorps(lundi.toISOString().slice(0, 10)) + carteEquilibre());
+  h += section("p-carte", "Carte", () => cartePlan(carte));
   h += section("p-trophees", "Trophées", () => carteTrophees(tr));
 
   // Le poids et la balance sont aussi dans Santé (Courbes) : repliés ici, comme la course.
@@ -1592,12 +1597,31 @@ const ZONES = {
 const ZONE_GROUPE = Object.fromEntries(Object.entries(ZONES).flatMap(([g, zs]) => zs.map(([v, m]) => [`${v}:${m}`, g])));
 let modeCorps = lire("carnet:corps", "volume");
 
+// Le dos du dessin n'a pas de crâne (les oreilles seules) : celui de face, décalé d'une vue à l'autre, le remplace.
+// `sans` : les parties laissées de côté (les mains et avant-bras d'un cadrage sur les jambes).
+const muscles = (v, couleur, sans = []) => Object.entries(CORPS[v].m).filter(([m]) => (v === "face" || m !== "head") && !sans.includes(m)).map(([m, d]) => `<path d="${d}" fill="${couleur(ZONE_GROUPE[`${v}:${m}`])}"/>`).join("")
+  + (v === "dos" ? `<path transform="translate(718 0)" d="${CORPS.face.m.head}" fill="var(--chair)"/>` : "");
 function silhouette(couleurs) {
-  return `<div class="corps">${["face", "dos"].map((v) => `<svg viewBox="${CORPS[v].vb}" role="img" aria-label="${v === "face" ? "de face" : "de dos"}">`
-    + Object.entries(CORPS[v].m).map(([m, d]) => {
-      const g = ZONE_GROUPE[`${v}:${m}`];
-      return `<path d="${d}" fill="${g ? couleurs[g] || "var(--repos)" : "var(--carte2)"}"/>`;
-    }).join("") + `</svg>`).join("")}</div>`;
+  return `<div class="corps">${["face", "dos"].map((v) => `<svg viewBox="${CORPS[v].vb}" role="img" aria-label="${v === "face" ? "de face" : "de dos"}">${muscles(v, (g) => couleurs[g] || "var(--chair)")}</svg>`).join("")}</div>`;
+}
+// Le haut de la Séance : le corps cadré sur le muscle de l'exercice à faire (rouge), les autres muscles de la séance en
+// plus sombre. De dos si le muscle ne se voit que là ; sur les jambes pour une séance de jambes.
+const BAS = new Set(["quadriceps", "ischios", "fessiers", "adducteurs", "mollets"]);
+function buste(nom, exos) {
+  const g = groupeDe(nom), gs = new Set(exos.map(groupeDe)), repere = ZONES[g] ? g : [...gs].find((x) => ZONES[x]);
+  const v = repere && ZONES[repere].every(([vue]) => vue === "dos") ? "dos" : "face", x = v === "dos" ? 778 : 60;
+  return `<svg class="buste" viewBox="${BAS.has(repere) ? `${x - 40} 600 760 680` : `${x} 100 610 546`}" role="img" aria-label="${repere ? `muscle : ${esc(repere)}` : "corps"}">${
+    muscles(v, (z) => (z && z === g ? "var(--muscle)" : gs.has(z) ? "color-mix(in srgb, var(--muscle) 32%, var(--chair))" : "var(--chair)"), BAS.has(repere) ? ["hands", "forearm"] : [])}</svg>`;
+}
+// Trois teintes de muscle selon les séries : un peu, assez, beaucoup.
+const TEINTES = ["color-mix(in srgb, var(--muscle) 26%, var(--chair))", "color-mix(in srgb, var(--muscle) 64%, var(--chair))", "var(--muscle)"];
+// En tête de Progrès : les quatre dernières semaines sur le corps, et ce qui n'a rien reçu.
+function plancheMois() {
+  const v = volume(new Date(new Date(jour) - 27 * 864e5).toISOString().slice(0, 10));
+  const couleurs = Object.fromEntries(Object.entries(v).filter(([, n]) => n > 0).map(([g, n]) => [g, TEINTES[n >= 20 ? 2 : n >= 10 ? 1 : 0]]));
+  const suivis = [...new Set((ctx?.exercices || []).map((x) => x.groupe))].filter((g) => ZONES[g] && !v[g]);
+  return `<section class="planche">${silhouette(couleurs)}<div class="legende">${["1 à 9 séries", "10 à 19", "20 et plus"].map((t, i) => `<span><i style="background:${TEINTES[i]}"></i>${t}</span>`).join("")}</div>
+    <div class="planche-dit">Quatre dernières semaines.${suivis.length ? ` Aucune série : ${esc(suivis.join(", "))}.` : ""}</div></section>`;
 }
 
 function carteCorps(lundi) {
@@ -1634,11 +1658,11 @@ function carteCorps(lundi) {
   } else {
     const v = volume(lundi);
     // 10 séries par muscle et par semaine : le bas de la fourchette conseillée pour progresser.
-    for (const [g, n] of Object.entries(v)) couleurs[g] = n >= 10 ? "var(--vert)" : n >= 6 ? "rgba(48,209,88,.6)" : "rgba(48,209,88,.3)";
+    for (const [g, n] of Object.entries(v)) couleurs[g] = TEINTES[n >= 10 ? 2 : n >= 6 ? 1 : 0];
     const tri = Object.entries(v).sort((a, b) => b[1] - a[1]);
     detail = tri.length ? tri.map(([g, n]) => `${esc(g)} ${nSeries(n)}`).join(" · ") + " · ½ par muscle secondaire" : "aucune série cette semaine";
-    legende = `<span><i style="background:rgba(48,209,88,.3)"></i>1-5</span><span><i style="background:rgba(48,209,88,.6)"></i>6-9</span>
-      <span><i style="background:var(--vert)"></i>10 et plus</span><span><i style="background:var(--repos)"></i>0</span>`;
+    legende = `<span><i style="background:${TEINTES[0]}"></i>1-5</span><span><i style="background:${TEINTES[1]}"></i>6-9</span>
+      <span><i style="background:${TEINTES[2]}"></i>10 et plus</span><span><i style="background:var(--chair)"></i>0</span>`;
   }
   const titre = { recup: "Récupération", neglige: "Muscles négligés", niveau: "Niveau de force" }[modeCorps] || "Séries de la semaine";
   return `<div class="carte"><div class="c-tete"><b>${titre}</b>
@@ -1705,15 +1729,16 @@ function poidsSemaines(pes) {
     <div class="lignes">${lignes}</div></div>`;
 }
 
-function tuile(titre, valeur, unite, sous, ton) {
+// part (0 à 1, facultatif) : la valeur en plaques sous le chiffre, douze pour la cible.
+function tuile(titre, valeur, unite, sous, ton, part = null) {
   return `<div class="tuile"><div class="t-titre"><i class="pastille ${ton || ""}"></i>${esc(titre)}</div>
-    <div class="t-val">${valeur ?? "–"}<small>${valeur != null ? esc(unite) : ""}</small></div><div class="t-sous">${sous || "&nbsp;"}</div></div>`;
+    <div class="t-val">${valeur ?? "–"}<small>${valeur != null ? esc(unite) : ""}</small></div>${part != null ? colonne(Math.round(12 * Math.max(0, Math.min(1, part))), 12) : ""}<div class="t-sous">${sous || "&nbsp;"}</div></div>`;
 }
 
 function jauge(titre, fait, cible, texte) {
   const k = cible ? Math.min(1, (fait || 0) / cible) : 0;
   return `<div class="jauge-l"><div class="j-haut"><span>${esc(titre)}</span><span>${texte}</span></div>
-    <div class="j-barre"><i style="width:${(k * 100).toFixed(0)}%;background:${k >= 1 ? "var(--vert)" : "var(--accent)"}"></i></div></div>`;
+    <div class="j-barre"><i style="width:${(k * 100).toFixed(0)}%;background:${k >= 1 ? "var(--accent)" : "var(--plaque)"}"></i></div></div>`;
 }
 
 // Les gestes du téléphone (ressenti, routine, note du jour, objectifs) partent avec la séance du jour,
@@ -1787,9 +1812,9 @@ function courbesBalance() {
   // Une courbe par mesure qui a au moins trois pesées : deux points ne disent rien d'une tendance.
   const serie = (i) => comp.filter((c) => c[i] != null).map((c) => [c[0], c[i]]);
   const o = (plus) => ({ relier: 60, jours: 365, ajuster: true, fmt: (v) => virgule(v), ...plus });
-  const cs = [["Masse grasse", 1, { couleur: "#ff9f0a", legende: "%, balance : la pente compte, pas le chiffre" }],
+  const cs = [["Masse grasse", 1, { couleur: "var(--jaune)", legende: "%, balance : la pente compte, pas le chiffre" }],
     ["Muscle squelettique", 2, { couleur: "var(--vert)", legende: "kg, balance" }],
-    ["Eau", 4, { couleur: "#64d2ff", legende: "% du poids, balance : bouge avec les repas, le sport, la créatine" }],
+    ["Eau", 4, { couleur: "var(--ciel)", legende: "% du poids, balance : bouge avec les repas, le sport, la créatine" }],
     ["Masse osseuse", 5, { couleur: "var(--ciel)", legende: "kg, balance" }],
     ["IMC", 6, { legende: "suit le poids ; ne distingue pas le muscle du gras" }]];
   const h = cs.filter(([, i]) => serie(i).length >= 3).map(([titre, i, plus]) => courbe(titre, serie(i), o(plus))).join("");
@@ -1842,7 +1867,6 @@ function routineDuJour(j = journalDuJour()) {
 // La journée : la routine d'abord (elle se coche au fil de la journée), puis le ressenti (noté une fois).
 function aujourdhuiSante() {
   const j = journalDuJour(), { routine, faites } = routineDuJour(j);
-  const ton = (v) => (v >= 4 ? "var(--vert)" : v === 3 ? "var(--jaune)" : "var(--rouge)");
   let h = "";
   if (routine.length) {
     h += `<div class="carte"><b>Routine du jour</b> <span class="sous">${faites}/${routine.length}</span>`
@@ -1856,7 +1880,7 @@ function aujourdhuiSante() {
   h += `<div class="carte"><b>Ressenti du jour</b> <span class="sous">de 1 à 5, 5 = au mieux</span><div class="notes">`;
   for (const k of ["Énergie", "Humeur", "Peau"])
     h += `<span class="r-nom">${k}</span><span class="cinq">${[1, 2, 3, 4, 5].map((n) => `<button data-ressenti="${k}" data-n="${n}"
-      class="${j[k] === n ? "choisi" : ""}" style="${j[k] === n ? `background:${ton(n)}` : ""}">${n}</button>`).join("")}</span>`;
+      class="${j[k] === n ? "choisi" : ""}" aria-pressed="${j[k] === n}">${n}</button>`).join("")}</span>`;
   h += `</div><textarea id="note-jour" placeholder="Note du jour : sommeil, forme, ce qui a compté…">${esc(j.Note)}</textarea>`;
   // Hors routine : lu par le conseil du jour du PC (signaux de herdr-sante), compté dans le rapport du dimanche.
   h += `<button class="case ${j.Fait.alcool ? "faite" : ""}" data-routine="alcool"><i>${j.Fait.alcool ? "✓" : ""}</i>
@@ -1884,7 +1908,7 @@ function carteRepas() {
   const barre = (v, c, coul) => `<div class="j-barre"><i style="width:${c ? Math.min(100, Math.round(100 * v / c)) : 0}%;background:${coul}"></i></div>`;
   let h = `<div class="carte repas"><div class="sous">Estimés sur photo, ±25 %</div>
     <div class="r-totaux"><div><div class="j-haut"><span><b>${kcal}</b> kcal</span><span class="sous">${C.kcal ? `cible ${C.kcal}` : ""}</span></div>${barre(kcal, C.kcal, kcal > (C.kcal || 1e9) * 1.1 ? "var(--jaune)" : "var(--vert)")}</div>
-      <div><div class="j-haut"><span><b>${prot}</b> g de protéines</span><span class="sous">${C.proteines ? `cible ${C.proteines}` : ""}</span></div>${barre(prot, C.proteines, "var(--accent)")}</div></div>`;
+      <div><div class="j-haut"><span><b>${prot}</b> g de protéines</span><span class="sous">${C.proteines ? `cible ${C.proteines}` : ""}</span></div>${barre(prot, C.proteines, "var(--plaque)")}</div></div>`;
   for (const x of liste) {
     const attente = x.plats == null;
     const titre = attente ? (x.echec ? (x.texte ? "analyse impossible" : "analyse impossible, photo gardée sur le PC") : "analyse au prochain passage du PC…")
@@ -2029,8 +2053,8 @@ function sante() {
     const pas = J.find((x) => x.j === jour)?.pas;
     h += `<div class="tuiles">`
       + tuile("Nuit", n ? hm(n.sommeil) : null, "", n ? `${quand(n.j)}${n.score ? ` · score ${n.score}` : ` · cible ${hm(C.sommeil)}`}` : "pas de nuit récente",
-          !n ? "" : n.sommeil >= C.sommeil ? "vert" : n.sommeil < C.sommeil - 60 ? "rouge" : "jaune")
-      + tuile("Body Battery", bb?.bb, "", [bb?.bb_min != null ? `min ${bb.bb_min}` : "", bb ? quand(bb.j) : ""].filter(Boolean).join(" · "), !bb ? "" : bb.bb < 40 ? "rouge" : bb.bb < 70 ? "jaune" : "vert")
+          !n ? "" : n.sommeil >= C.sommeil ? "vert" : n.sommeil < C.sommeil - 60 ? "rouge" : "jaune", n && C.sommeil ? n.sommeil / C.sommeil : null)
+      + tuile("Body Battery", bb?.bb, "", [bb?.bb_min != null ? `min ${bb.bb_min}` : "", bb ? quand(bb.j) : ""].filter(Boolean).join(" · "), !bb ? "" : bb.bb < 40 ? "rouge" : bb.bb < 70 ? "jaune" : "vert", bb ? bb.bb / 100 : null)
       + (S.coucher_conseil ? tuile("Au lit ce soir", esc(S.coucher_conseil), "", S.nuits ? `dette ${hm(S.dette)} sur 7 nuits` : "", !S.nuits ? "" : S.dette > 240 ? "rouge" : S.dette > 120 ? "jaune" : "vert") : "")
       + (routine.length ? tuile("Routine du jour", faites, ` / ${routine.length}`, pas != null && C.pas ? `${pas.toLocaleString("fr-FR")} / ${C.pas.toLocaleString("fr-FR")} pas` : "", faites >= routine.length ? "vert" : "") : "")
       + `</div>`; }
@@ -2048,7 +2072,7 @@ function sante() {
       ${r ? `<div class="sous">${r.ecart <= 30 ? "Horaires réguliers" : "Horaires irréguliers : vise la même heure chaque soir"} (${r.nuits} nuits).</div>` : ""}`;
     const n = dernier("sommeil");
     if (n) {
-      const ph = [["profond", "Profond", "#5e5ce6"], ["leger", "Léger", "#0a84ff"], ["paradoxal", "Paradoxal", "#64d2ff"], ["eveil", "Éveil", "#ff9f0a"]]
+      const ph = [["profond", "Profond", "#5f8893"], ["leger", "Léger", "#8fb3bd"], ["paradoxal", "Paradoxal", "#c9dde2"], ["eveil", "Éveil", "#f3a35c"]]
         .filter(([k]) => n[k]);
       const tot = ph.reduce((s, [k]) => s + n[k], 0) || 1;
       h += `<div class="carte"><div class="c-tete"><b>Nuit</b><span class="sous">${quand(n.j)}${n.couche ? ` · ${n.couche} → ${n.leve}` : ""}</span></div>
@@ -2084,7 +2108,7 @@ function sante() {
     // Le ressenti noté dans le panneau, 14 derniers jours.
     const res = Object.fromEntries((S.ressenti || []).map((x) => [x[0], x]));
     const jours14 = Array.from({ length: 14 }, (_, k) => new Date(new Date(jour) - (13 - k) * 864e5).toISOString().slice(0, 10));
-    const coul = (x) => (x == null ? "" : `background:${["#ff453a", "#ff9f0a", "#ffd60a", "#a4e05a", "#30d158"][x - 1]}`);
+    const coul = (x) => (x == null ? "" : `background:${["#ff7a63", "#f3a35c", "#a9afa8", "#d5d9d2", "#ffc91f"][x - 1]}`);
     if (jours14.some((d) => res[d]?.slice(1, 4).some((x) => x != null))) h += `<div class="carte"><b>Ressenti</b> <span class="sous">14 jours, noté ici ou dans le panneau du PC</span><div class="ressenti">`
       + [["Énergie", 1], ["Humeur", 2], ["Peau", 3]].map(([nom, i]) => {
         const vals = jours14.map((d) => res[d]?.[i] ?? null), notes = vals.filter((x) => x != null);
@@ -2124,11 +2148,11 @@ function sante() {
     // Le choix de la période après le poids et la balance (toujours sur un an, pesées trop rares pour 30 jours) : il
     // n'agit que sur les courbes de la montre, placées dessous.
     h += `<div class="periode">${[30, 90].map((p) => `<button data-periode="${p}" class="${p === periode ? "choisi" : ""}">${p} jours</button>`).join("")}</div>`;
-    h += courbe("Sommeil", pt("sommeil"), { ...o, refs: [C.sommeil], fmt: hm, couleur: "#5e5ce6", legende: "pointillés : ta cible" });
+    h += courbe("Sommeil", pt("sommeil"), { ...o, refs: [C.sommeil], fmt: hm, couleur: "var(--ciel)", legende: "pointillés : ta cible" });
     h += courbe("VFC (nuit)", pt("vfc"), { ...o, bande: v?.vfc_bas ? [v.vfc_bas, v.vfc_haut] : null, couleur: "var(--vert)", legende: "ms, bande verte : ton habituel" });
     h += courbe("FC au repos", pt("fc"), { ...o, couleur: "var(--rouge)", legende: "bpm" });
-    h += courbe("Body Battery", pt("bb"), { ...o, bas: 0, haut: 100, couleur: "#64d2ff", legende: "maximum du jour" });
-    h += courbe("Stress", pt("stress"), { ...o, bas: 0, couleur: "#ff9f0a", legende: "moyenne du jour" });
+    h += courbe("Body Battery", pt("bb"), { ...o, bas: 0, haut: 100, couleur: "var(--ciel)", legende: "maximum du jour" });
+    h += courbe("Stress", pt("stress"), { ...o, bas: 0, couleur: "var(--jaune)", legende: "moyenne du jour" });
     h += courbe("Pas", pt("pas"), { ...o, refs: [C.pas], bas: 0, fmt: (v) => (v >= 1000 ? `${virgule(v / 1000)}k` : String(Math.round(v))), couleur: "var(--accent)" });
     h += courbe("Heure de coucher", pt("coucher"), { ...o, fmt: (v) => { const t = Math.round(v) + 1080; return `${String(Math.floor(t / 60) % 24).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`; },
       couleur: "var(--ciel)", legende: "plus c'est plat, plus c'est régulier" });
@@ -2651,7 +2675,7 @@ async function montrer3d(nom) {
     bloc.className = "f-3d";
     bloc.innerHTML = html3d(nom, m);
     const toile = bloc.querySelector("canvas");
-    l = new ExercisePlayer(toile, { data: "trois/data", accent: "#f0443a" });
+    l = new ExercisePlayer(toile, { data: "trois/data", accent: "#ff5a40" });
     toile.style.touchAction = "pan-y";   // glisser à l'horizontale tourne le corps, à la verticale fait défiler la fiche
     await l.load(id, "male", m.muscles.map((x) => x[1]));
     if (moi !== demande3d) { l.dispose(); l.renderer?.forceContextLoss?.(); return true; }
@@ -2732,7 +2756,7 @@ function ouvrirFiche(nom) {
     <h2>${esc(nom)}</h2><div class="f-en">${esc(f.en)}</div>
     <div class="sous">${esc(f.muscles)}</div>
     ${f.dosage ? `<div class="f-dosage">${esc(f.dosage)}</div>` : ""}
-    ${mm ? `<div class="memo">📌 ${esc(mm)}</div>` : ""}
+    ${mm ? `<div class="memo">Réglage : ${esc(mm)}</div>` : ""}
     <ol>${f.consignes.map((c) => `<li>${esc(c)}</li>`).join("")}</ol>
     ${f.astuces ? `<div class="f-titre">Astuces</div><ul class="f-astuces">${f.astuces.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>` : ""}
     <div class="f-titre">À éviter</div><ul class="f-eviter">${[f.erreur, ...(f.eviter || [])].map((c) => `<li>${esc(c)}</li>`).join("")}</ul>
@@ -2765,7 +2789,7 @@ function htmlJour(iso) {
       + exos.map((e) => `<div class="b-exo"><b>${esc(e.nom)}</b>${e.hp ? ` <span class="tag jaune">hors progression</span>` : ""}
           <div>${e.ech?.length ? `<span class="sous">(é ${esc(formatSeries(e.ech.map((x) => [x.c, x.r])))})</span> ` : ""}${
             esc(e.series.some((x) => x.u === "s") ? e.series.map((x) => `${x.r} s`).join(", ") : formatSeries(e.series.map((x) => [x.c, x.r]), e.series.map((x) => x.e ?? null)))}</div>
-          ${e.note ? `<div class="remarque">✎ ${esc(e.note)}</div>` : ""}</div>`).join("") + `</div>`;
+          ${e.note ? `<div class="remarque">Note : ${esc(e.note)}</div>` : ""}</div>`).join("") + `</div>`;
     if (s.note) h += `<div class="f-titre">Note de séance</div><div>${esc(s.note)}</div>`;
   } else if (mj) h += `<div class="f-dosage">${esc(mj.type)} · ${mj.series} séries</div><div class="sous">Le détail de cette séance n'est plus sur le téléphone : il est dans seances.md, sur le PC.</div>`;
   if (course) h += `<div class="f-titre">Course</div><div>${virgule(course[1])} km en ${Math.round(course[2])} min</div>`;
@@ -3857,7 +3881,7 @@ function majRepos() {
   $("#min-cible").textContent = minu.cible || "";
   if (minu.mode === "superset") {
     classe("minuteur actif");
-    $("#chrono").textContent = "⚡";
+    $("#chrono").textContent = "sans repos";
     $("#min-jauge").style.width = "0";
     boutons(`<button data-min="repos-seul">Couper le superset</button><span></span><button data-min="stop" class="fort">OK</button>`);
     return;
@@ -3875,7 +3899,7 @@ function majRepos() {
   $("#min-jauge").style.width = `${Math.max(0, Math.min(100, 100 * (1 - reste / minu.duree)))}%`;
   // En vue Liste, le repos tient sur une ligne (compact) : l'exercice, le chrono, Passer ; le toucher mène à l'exercice.
   classe(`minuteur actif compact ${reste <= 0 ? "fini" : ""} ${minu.restant != null ? "pause" : ""}`);
-  boutons(`<button data-min="pause">${minu.restant != null ? "▶ Reprendre" : "⏸ Pause"}</button>`
+  boutons(`<button data-min="pause">${minu.restant != null ? "Reprendre" : "Pause"}</button>`
     + `<button data-min="-15">−15 s</button><button data-min="15">+15 s</button>`
     + `<button data-min="stop" class="${reste <= 0 ? "fort" : ""}">${reste <= 0 ? "Go" : "Passer"}</button>`);
   // Pendant un lot de gestes de la montre (enLot), la sonnerie attend la fin du lot : une fin passée y est déjà
@@ -4333,6 +4357,23 @@ function reglageGrand(nom) {
     ${mode === "charge" ? pm("c", l.c === 0 ? "" : "kg", `${kg(pas)} kg`) : ""}${pm("r", mode === "duree" ? "s" : "rép.", mode === "duree" ? "5 secondes" : "une répétition")}</div>`;
 }
 
+// La charge dessinée à côté du réglage : pile de plaques, râtelier d'haltères, ou échelle de répétitions au poids du corps.
+// Seulement sur un écran assez haut (index.html) : en fenêtre réduite, les − / + suffisent.
+function pileGrand(nom) {
+  const { l, mode, pas } = aFaire(nom), { der } = lignesDe(nom);
+  if (!l || mode !== "charge" || l.c == null) return "";
+  const repere = der ? jj(der.jour) : "", haut = der ? Math.max(0, ...der.series.map((x) => x[0] ?? 0)) : null;
+  if (l.c === 0) return echelle({ r: l.r, ref: haut === 0 ? Math.max(...der.series.map((x) => x[1])) : null, repere });
+  const halteres = nom.toLowerCase().includes("haltères") || HALTERES.has(nom);
+  return pile({ c: l.c, pas, ref: haut || null, repere, max: halteres ? PLAFONDS["haltères"] : Infinity, halteres });
+}
+// Un cran (charge) ou un barreau (répétitions) touché : la série à faire, comme au champ.
+function reglerCran({ cran, barreau }) {
+  const nom = exoAffiche(), { l, ech } = nom ? aFaire(nom) : {}, v = Number(cran ?? barreau);
+  if (l && v > 0) regler(nom, l.k, ech, cran != null ? "c" : "r", v);
+  dessiner();
+}
+
 // Les pastilles des séries de l'exercice, échauffements d'abord : faite (fond vert, « 52×6 », « @2 » si la réserve
 // est notée), prochaine (entourée), prévue (pointillés). La tâche qui suit les branche (data-pastille).
 function pastillesGrand(nom, compact = false) {
@@ -4354,7 +4395,7 @@ function infosGrand(nom, s) {
     hp ? `<div class="g-info">→ aujourd'hui ne compte pas : la cible reste celle de la dernière fois</div>`
       : ci ? `<div class="g-info ${ci.decharge ? "decharge" : ""}">→ ${esc(ci.texte)}</div>` : "",
     rec?.charge ? `<div class="g-record">record ${kg(rec.charge)} kg</div>` : rec?.reps ? `<div class="g-record">record ${rec.reps} reps</div>` : "",
-    mm ? `<div class="g-memo">📌 ${esc(mm)}</div>` : "",
+    mm ? `<div class="g-memo">Réglage : ${esc(mm)}</div>` : "",
   ].join("");
 }
 
@@ -4437,14 +4478,14 @@ function corpsGrand(etat) {
     const fl = (g, c) => (autre && !ss && !s.fin ? `<button class="g-fleche" data-g="${g}" aria-label="${g === "prec" ? "Exercice précédent" : "Exercice suivant"}">${c}</button>` : "");
     const groupe = groupeDe(nom), infos = infosGrand(nom, s);
     return `<div class="g-tete">${fl("prec", "‹")}<div class="g-titre"><b>${esc(nom)}</b>
-        <span>${ss ? "⚡ superset, sans repos · " : ""}exercice ${tous.indexOf(nom) + 1} sur ${tous.length}${groupe ? ` · ${esc(groupe)}` : ""}${fini ? " · terminé ✓" : ""}</span></div>${fl("suiv", "›")}${outils}</div>
+        <span>${ss ? "superset, sans repos · " : ""}exercice ${tous.indexOf(nom) + 1} sur ${tous.length}${groupe ? ` · ${esc(groupe)}` : ""}${fini ? " · terminé ✓" : ""}</span></div>${fl("suiv", "›")}${outils}</div>
       <div class="g-infos">${suiviGrand(s, true)}${infos}</div>
       ${pastillesGrand(nom)}
       ${s.fin ? `<div class="g-milieu"></div>
       <div class="g-actions"><button class="g-second" data-reprendre>Reprendre la séance</button>
         <button class="g-principal" data-g="liste">Voir la séance</button></div>` : fini ? `<div class="g-milieu"></div>
       <div class="g-actions">${autre ? `<button class="g-second" data-g="suiv">Exercice suivant ›</button>` : ""}
-        <button class="g-principal" data-g="une-de-plus">+ une série</button></div>` : `<div class="g-milieu">${reglageGrand(nom)}${
+        <button class="g-principal" data-g="une-de-plus">+ une série</button></div>` : `<div class="g-milieu">${pileGrand(nom)}${reglageGrand(nom)}${
         aFaire(nom).mode === "charge" && aFaire(nom).l?.c === null ? `<button class="g-lien" data-g="pdc">Sans charge : au poids du corps</button>` : ""}</div>
       ${ss ? zone(false) : ""}
       <div class="g-actions">${ss ? `<button class="g-second" data-min="repos-seul">Couper le superset</button>` : ""}
@@ -4487,7 +4528,7 @@ function corpsGrand(etat) {
   const titre = nom || minu.nom, change = !!nom && nom !== minu.nom && !resteSeries(minu.nom);
   const sous = `${change ? "exercice suivant · " : ""}${etatRepos}`;
   const ci = change ? lignesDe(nom).ci : null, mm = change ? memo(nom) : "";
-  const infos = ci || mm ? `<div class="g-infos">${ci ? `<div class="g-info ${ci.decharge ? "decharge" : ""}">→ ${esc(ci.texte)}</div>` : ""}${mm ? `<div class="g-memo">📌 ${esc(mm)}</div>` : ""}</div>` : "";
+  const infos = ci || mm ? `<div class="g-infos">${ci ? `<div class="g-info ${ci.decharge ? "decharge" : ""}">→ ${esc(ci.texte)}</div>` : ""}${mm ? `<div class="g-memo">Réglage : ${esc(mm)}</div>` : ""}</div>` : "";
   const ensuite = nom ? `Ensuite : <b>${esc(cibleTxt(nom))}</b>` : "Dernière série faite";
   const tete = `<div class="g-tete"><div class="g-titre"><b>${esc(titre)}</b><span>${esc(sous)}${suiviGrand(s)}</span></div>${outils}</div>
     ${infos}${pastillesGrand(titre, true)}
@@ -4557,6 +4598,8 @@ function clicGrand(ev) {
     if (nom) ouvrirFeuille(feuilleSerie(nom, k, ech), { quoi: "serie", nom, k, ech });
     return;
   }
+  const cran = ev.target.closest("[data-cran], [data-barreau]")?.dataset;
+  if (cran?.cran != null || cran?.barreau != null) return reglerCran(cran);
   if (g === "pdc") { const nom = exoAffiche(), { l, ech } = nom ? aFaire(nom) : {}; if (l) regler(nom, l.k, ech, "c", 0); return dessiner(); }
   if (g === "go") { passerRepos(); return dessiner(); }
   // « Série N faite » de l'écran du repos fini : comme « Go » puis « Série faite ».
@@ -4819,6 +4862,7 @@ const ICO_MUS = {
 };
 // Les deux playlists : des noms de pistes, dans l'ordre de la liste entière. Une piste peut être dans les deux.
 // reglMus.vue = celle affichée, reglMus.file = celle qui joue ("" : toutes) : ranger ses musiques ne change pas ce qui joue.
+const COURT_MUS = { motivation: "Motiv.", sport: "Sport" };
 const LISTES_MUS = { motivation: "Motivation", sport: "Sport" };
 const listesMus = () => ({ motivation: [], sport: [], ...lire("carnet:listes-musique", {}) });
 function pistesDe(id) {
@@ -4934,29 +4978,30 @@ function majMini() {
     + `<div class="titre">${nom ? esc(sansExt(nom)) : "Choisis une musique"}</div>`
     + `<button data-onglet="musique" class="liste" aria-label="Playlist">${ICO_MUS.liste}</button>`;
 }
+let musModif = false;   // « Modifier » : les ✕ d'effacement, cachés sinon (un appui à côté du titre effaçait presque)
 function musique() {
   const l = playlist(), a = audioEl();
   let h = `<div class="mus-haut">`
     + `<button class="mus-ajouter" id="mus-ajouter">+ Ajouter des musiques</button>`
-    + `<button class="mus-alea ${reglMus.alea ? "on" : ""}" data-mus="alea">🔀 Aléatoire</button></div>`;
+    + `<button class="mus-alea ${reglMus.alea ? "on" : ""}" data-mus="alea" aria-pressed="${!!reglMus.alea}">Aléatoire</button></div>`;
   if (!l.length)
     return h + `<p class="mus-vide">Aucune musique pour l'instant. « Ajouter des musiques » puis choisis tes mp3 depuis le téléphone : ils restent dans l'appli, se lisent hors-ligne et ne sont envoyés nulle part.</p>`;
   const vue = LISTES_MUS[reglMus.vue] ? reglMus.vue : "", t = listesMus(), vues = pistesDe(vue);
-  const filtre = (id, nom, n) => `<button class="${vue === id ? "choisi" : ""}" data-mus="vue" data-liste="${id}" aria-pressed="${vue === id}">${ICO_MUS[id] || ""}${nom} <span>${n}</span></button>`;
+  const filtre = (id, nom, n) => `<button class="${vue === id ? "choisi" : ""}" data-mus="vue" data-liste="${id}" aria-pressed="${vue === id}">${nom} <span>${n}</span></button>`;
   h += `<div class="mus-listes">${filtre("", "Toutes", l.length)}${Object.entries(LISTES_MUS).map(([id, nom]) => filtre(id, nom, pistesDe(id).length)).join("")}</div>`;
   if (!vues.length)
-    return h + `<p class="mus-vide">Aucune musique dans « ${LISTES_MUS[vue]} ». Dans « Toutes », touche l'icône ${LISTES_MUS[vue]} à droite d'une musique pour la ranger ici.</p>`;
+    return h + `<p class="mus-vide">Aucune musique dans « ${LISTES_MUS[vue]} ». Dans « Toutes », touche « ${COURT_MUS[vue]} » à droite d'une musique pour la ranger ici.</p>`;
   const courante = l[reglMus.i];
   h += `<div class="mus-liste">` + vues.map((nom, i) =>
     `<div class="mus-piste ${nom === courante ? "courant" : ""}" data-mus="jouer" data-nom="${esc(nom)}">`
     + `<span class="mus-i">${nom === courante && a.src && !a.paused ? ICO_MUS.lecture : i + 1}</span>`
     + `<span class="mus-nom">${esc(sansExt(nom))}</span>`
     + Object.entries(LISTES_MUS).map(([id, titre]) => { const dedans = t[id].includes(nom);
-      return `<button class="mus-ranger ${dedans ? "on" : ""}" data-mus="ranger" data-liste="${id}" data-nom="${esc(nom)}" aria-pressed="${dedans}" aria-label="${titre}">${ICO_MUS[id]}</button>`; }).join("")
+      return `<button class="mus-ranger ${dedans ? "on" : ""}" data-mus="ranger" data-liste="${id}" data-nom="${esc(nom)}" aria-pressed="${dedans}" aria-label="${titre}">${COURT_MUS[id]}</button>`; }).join("")
     // ✕ efface la piste du téléphone : pas dans une playlist, où il se lirait « retirer d'ici » (l'icône allumée le fait).
-    + (vue ? "" : `<button class="mus-suppr ${musSupprConfirm === nom ? "confirm" : ""}" data-mus="suppr" data-nom="${esc(nom)}" aria-label="Supprimer">${musSupprConfirm === nom ? "Supprimer ?" : "✕"}</button>`)
+    + (vue || !musModif ? "" : `<button class="mus-suppr ${musSupprConfirm === nom ? "confirm" : ""}" data-mus="suppr" data-nom="${esc(nom)}" aria-label="Supprimer">${musSupprConfirm === nom ? "Supprimer ?" : "✕"}</button>`)
     + `</div>`).join("")
-    + `</div><p class="mus-pied">${vues.length} musique${vues.length > 1 ? "s" : ""} · stockées dans le téléphone</p>`;
+    + `</div><p class="mus-pied">${vues.length} musique${vues.length > 1 ? "s" : ""} · stockées dans le téléphone</p>${vue ? "" : `<button class="lien mus-modif" data-mus="modif" aria-pressed="${musModif}">${musModif ? "Terminé" : "Modifier la liste"}</button>`}`;
   return h;
 }
 function musiqueClic(ev) {
@@ -4974,6 +5019,7 @@ function musiqueClic(ev) {
   if (a === "play") basculerMus();
   else if (a === "suiv") pisteVoisine(1);
   else if (a === "prec") pisteVoisine(-1);
+  else if (a === "modif") { musModif = !musModif; dessiner(); }
   else if (a === "alea") { reglMus.alea = !reglMus.alea; sauverMus(); if (onglet === "musique") dessiner(); }
   else if (a === "vue") { reglMus.vue = b.dataset.liste; sauverMus(); dessiner(); }
   else if (a === "ranger") { rangerPiste(b.dataset.nom, b.dataset.liste); dessiner(); }

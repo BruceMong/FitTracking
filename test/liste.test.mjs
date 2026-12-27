@@ -16,12 +16,12 @@ test("liste : cartes cliquables, sans étiquettes de muscle ni record", async ()
   assert.equal((h.match(/data-aller=/g) || []).length, 3);
   assert.doesNotMatch(h, /record \d/);
   assert.doesNotMatch(h, /class="info"/);
-  assert.match(h, /⚡ avec/);              // paire active dans avecCtx
+  assert.match(h, /superset avec/);              // paire active dans avecCtx
 });
 test("liste : superset coupé, rien à l'écran", async () => {
   const b = await chargerCarnet({ stockage: avecCtxSansSs({ "carnet:cle": "cle-essai" }) });
   b.evaluer(`allerListe(); dessiner()`);
-  assert.doesNotMatch(b.evaluer(`$("#app").innerHTML`), /superset|⚡/);
+  assert.doesNotMatch(b.evaluer(`$("#app").innerHTML`), /superset avec/);
 });
 test("liste : plus d'état de carte ouverte (lignes, note, hors progression)", async () => {
   const b = await chargerCarnet({ stockage: avecCle() });
