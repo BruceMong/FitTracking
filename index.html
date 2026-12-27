@@ -34,6 +34,14 @@
   body:has(.minuteur.actif) { padding-bottom: calc(410px + env(safe-area-inset-bottom)); }
   header { position: relative; z-index: 1; padding: 18px 0 14px; pointer-events: none; }
   body[data-onglet=seance] .h-sous { flex-direction: column; gap: 2px; }   /* à côté de la planche : sur deux lignes */
+  /* Une version prête : une bande au-dessus des onglets, sous le pouce (en haut, la barre d'état d'Android la couvrait).
+     Jamais pendant un repos ni sur la vue Exercice (#grand passe devant) : la mise à jour attend la fin de la série. */
+  #maj-dispo { display: block; position: fixed; left: 0; right: 0; bottom: calc(56px + env(safe-area-inset-bottom)); z-index: 30; height: 52px; border: 0;
+    background: var(--accent); color: var(--encre); font-size: 17px; font-weight: 700; }
+  body:has(.miniplayer.actif) #maj-dispo { bottom: calc(126px + env(safe-area-inset-bottom)); }
+  body:has(.minuteur.actif) #maj-dispo, body[data-onglet=musique]:has(.miniplayer.actif) #maj-dispo, body[data-onglet=tony] #maj-dispo { display: none; }
+  body:has(#maj-dispo:not([hidden])) .version { padding-bottom: 60px; }
+  #maj-dispo[hidden] { display: none; }
   .h-sous { display: flex; gap: 10px; align-items: baseline; font-size: 14px; color: var(--doux); }
   h1 { font: 800 62px/.9 var(--titre); margin: 0 0 8px; }
   h2, h3, h4 { font-weight: 700; }
@@ -948,6 +956,7 @@
 </style>
 </head>
 <body>
+<button type="button" id="maj-dispo" hidden>Nouvelle version : mettre à jour</button>
 <header>
   <h1 id="titre">FitTracking</h1>
   <div class="h-sous"><span id="date"></span><span id="etat" class="etat"></span></div>

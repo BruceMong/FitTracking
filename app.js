@@ -5246,6 +5246,30 @@ navigator.serviceWorker?.ready?.then?.(() => setTimeout(lireVersion, 2000));   /
 // dernière APK publiée est décrite par apk.json (GitHub Pages) : { code, url } ; plus récente que celle installée
 // (versionApk), le plugin la télécharge et la confie à l'installeur d'Android, qui demande confirmation (majApk).
 // Une APK d'avant le 2026-12-03 n'a pas ces méthodes : elle se met à jour une dernière fois par l'USB.
+// Les écrans, eux, sont téléchargés par l'APK (MiseAJourCarnet.kt) à chaque retour à l'écran. Prêts, elle prévient
+// (« carnet ») et le bandeau du haut les propose : un appui les sert et recharge la page, sans fermer l'appli (APK 4,
+// majCarnet et appliquerCarnet ; avant elle, ils n'arrivaient qu'au lancement suivant). Jamais d'office : un
+// rechargement en pleine saisie surprendrait. Dans Chrome, le service worker recharge de lui-même.
+const proposerMaj = () => { $("#maj-dispo").hidden = false; };
+pont?.addListener?.("carnet", proposerMaj);
+// Le service worker sert son cache d'abord : l'ancienne version s'affichait encore plusieurs secondes après l'appui. Dans
+// l'APK, tous les fichiers sont sur le téléphone : rien à perdre à l'oublier. Vidéos, modèles 3D et montre restent.
+async function oublierEcrans() {
+  try {
+    await (await navigator.serviceWorker?.getRegistration())?.unregister();
+    for (const k of await caches.keys()) if (k.startsWith("fittracking-")) await caches.delete(k);
+  } catch (e) { console.warn("cache des écrans non vidé", e?.message); }
+}
+// Rend « rechargee » (la page repart), « a-jour », ou la raison de l'échec ; null hors de l'APK 4.
+async function majEcrans() {
+  if (typeof pont?.majCarnet !== "function" || typeof pont.appliquerCarnet !== "function") return null;
+  const b = await pont.majCarnet().catch((e) => ({ etat: "echec", raison: e?.message }));
+  if (b?.etat === "a-jour") return "a-jour";
+  if (b?.etat !== "prete") return b?.raison || "raison inconnue";
+  await oublierEcrans();
+  const r = await pont.appliquerCarnet().catch((e) => ({ ok: false, raison: e?.message }));
+  return r?.ok ? "rechargee" : r?.raison || "version introuvable";
+}
 const APK_JSON = "https://brucemong.github.io/FitTracking/apk.json";
 let apkInstallee = null, apkPubliee = null;
 async function lireApk() {
@@ -5255,7 +5279,7 @@ async function lireApk() {
     lireVersion();
     const r = await fetch(APK_JSON, { cache: "no-store" });
     if (r.ok) apkPubliee = await r.json();
-    if (apkAJour() === false) toast("Nouvelle version de l'appli Android : « Mettre à jour », en bas de page");
+    if (apkAJour() === false) proposerMaj();
   } catch (e) { console.warn("version de l'APK non lue", e?.message); }
 }
 // true : à jour ; false : une plus récente est publiée ; null : inconnu (hors APK, hors ligne).
@@ -5274,12 +5298,17 @@ $("#bulle").addEventListener("click", () => {
   reglerBulle({ active: on, demander: on && !bulleReglage?.permise });
 });
 reglerBulle();
-$("#maj").addEventListener("click", async (ev) => {
-  const bouton = ev.currentTarget;
-  bouton.textContent = "mise à jour…"; bouton.disabled = true;
+async function mettreAJour(ev) {
+  const bouton = ev.currentTarget, avant = bouton.textContent;
+  const rendre = () => { bouton.textContent = avant; bouton.disabled = false; };
+  bouton.textContent = "Mise à jour…"; bouton.disabled = true;
   // L'APK d'abord : une fois installée, l'appli se relance d'elle-même avec le carnet à jour.
   if (apkAJour() === null) await lireApk();
-  if (await majApk()) { bouton.textContent = "confirme l'installation"; setTimeout(() => { bouton.textContent = "Mettre à jour"; bouton.disabled = false; }, 20000); return; }
+  if (await majApk()) { bouton.textContent = "Confirme l'installation"; setTimeout(rendre, 20000); return; }
+  const ecrans = await majEcrans();
+  if (ecrans === "rechargee") return;
+  if (ecrans === "a-jour") { $("#maj-dispo").hidden = true; rendre(); return toast("Tu as déjà la dernière version", false); }
+  if (ecrans) { rendre(); return toast(`Mise à jour impossible : ${ecrans}`, false); }
   // Le service worker sert le cache d'abord : si aucune nouvelle version ne s'annonce (sw.js inchangé), il reprend
   // lui-même chaque fichier de l'appli au serveur et ne remplace son cache que si tous sont arrivés (rafraichir, sw.js).
   // Le cache n'est jamais vidé : réseau qui flanche, l'appli se rouvre comme avant.
@@ -5295,7 +5324,9 @@ $("#maj").addEventListener("click", async (ev) => {
     });
   } catch {}
   location.reload();
-});
+}
+$("#maj").addEventListener("click", mettreAJour);
+$("#maj-dispo").addEventListener("click", mettreAJour);
 dessiner();
 reprendrePhotos();
 if (cle) charger();

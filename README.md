@@ -299,6 +299,10 @@ service worker) pour noter ses séries au téléphone, à la salle, même sans r
   - « Arrêter cet exercice ici » (menu ⋯, ci-dessus) ; la décharge qui ne remonte pas (Cible, ci-dessus) ; « + une série »
     sur l'écran de fin de séance ; le message « Superset aujourd'hui » n'est plus affiché quand la case du menu le dit ;
     l'état d'envoi (« à envoyer », « réessai… ») en retrait, l'erreur seule en rouge. Tests : `test/ergonomie-2026-12-08.test.mjs`.
+- **Mise à jour en un appui (v82, APK 4, 2026-12-27)** : dans l'APK, une nouvelle version des écrans téléchargée en fond
+  affiche une bande jaune « Nouvelle version : mettre à jour » ; un appui la sert et recharge la page, sans fermer l'appli.
+  « Mettre à jour », en bas de page, cherche tout de suite et dit « déjà la dernière version » sinon. Avant l'APK 4, ce
+  bouton ne touchait pas aux écrans et il fallait fermer et rouvrir l'appli. Une APK plus récente passe par la même bande.
 - **Mise à jour de l'APK depuis l'appli (v63, 2026-12-03)** : `apk.json` ({ code, url }, servi par GitHub Pages) décrit la
   dernière APK publiée dans les releases du dépôt ; dans l'APK, « Mettre à jour » la compare à celle installée
   (`pont.versionApk()`) et, si elle est plus récente, la fait télécharger et installer par le plugin (`pont.majApk`, Android
