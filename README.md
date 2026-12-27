@@ -80,6 +80,15 @@ service worker) pour noter ses séries au téléphone, à la salle, même sans r
 - **Écran de fin de séance (v77, 2026-12-10)** : terminer au téléphone ouvre une feuille (`feuilleBilan`) : séries, durée, exercices
   mieux que la dernière fois, records avec ce qu'ils battent, paliers, trophées du jour, pas sur la carte, note. « Voir le bilan »
   la rouvre ; une fin venue de la montre ne l'ouvre pas d'elle-même. La durée d'une séance terminée ne bouge plus.
+- **Bulle flottante (v80, 2026-12-27, APK 3 seulement)** : séance en cours et carnet hors de l'écran, une bulle par-dessus les
+  autres applis montre le repos qui défile (vert et « +0:12 » une fois dépassé) ou la série à faire (« 3/4 »). Touchée : pause,
+  passer, ±15 s, réserve de la dernière série, répétitions − / +, « Série faite », annuler, ouvrir l'appli. Glissée sur la croix :
+  écartée jusqu'au prochain passage dans l'appli. La page dort alors : elle confie à la bulle le plan restant (`envoyerBulle`,
+  `etatBulle` de `pont.js`) à chaque changement, la bulle le déroule seule et range ses gestes (`src: "bulle"`, numérotés à part :
+  `carnet:bulle-dg`) dans la file de la montre, appliqués à leur heure au retour (`recevoirUneFois`). Limites tant que le carnet
+  n'est pas rouvert : la montre n'apprend pas les séries notées dans la bulle, et la charge ne se réajuste pas d'après la réserve.
+  Permission d'Android « par-dessus les autres applis » proposée dans la Liste ; bouton « Bulle » en bas de page. Android la masque
+  sur ses Réglages et ses demandes d'autorisation. Tests : `test/bulle.test.mjs`.
 - **Séance, deux vues** : l'onglet s'ouvre sur la vue **Exercice** (voir plus bas), ☰ bascule sur la **Liste** (une carte
   allégée par exercice : nom, dernière fois, mémo, cible, pastilles de séries ; un toucher sur la carte ouvre l'exercice).
   « Ajouter un exercice » est en bas de la Liste.

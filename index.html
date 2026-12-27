@@ -308,8 +308,8 @@
   .fin-seance .actions { display: flex; gap: 10px; margin-top: 10px; }
   .fin-seance .actions button { flex: 1; height: 44px; border: 0; border-radius: 999px; font-size: 16px; font-weight: 700; }
   .fin-seance [data-fin-oui] { background: var(--danger); color: #fff; }
-  .fin-seance [data-voir-bilan] { background: var(--plein); color: #fff; }
-  .fin-seance [data-fin-non], .fin-seance [data-reprendre] { background: var(--carte2); color: var(--texte); }
+  .fin-seance [data-voir-bilan], .fin-seance [data-bulle="oui"] { background: var(--plein); color: #fff; }
+  .fin-seance [data-fin-non], .fin-seance [data-reprendre], .fin-seance [data-bulle="non"] { background: var(--carte2); color: var(--texte); }
   .motifs { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 4px; }
   .motifs button { border: 0; border-radius: 999px; background: var(--carte2); color: var(--texte); min-height: 40px; padding: 7px 14px; font-size: 14px; }
   .motifs button.choisi { background: var(--plein); color: #fff; font-weight: 700; }
