@@ -3303,7 +3303,7 @@ async function reglerBulle(demande = {}) {
 // Tant qu'Android ne l'a pas permise, la Liste la propose ; « Non merci » ne la redemande plus (bouton en bas de page).
 function carteBulle() {
   if (!bulleReglage || bulleReglage.permise || !bulleReglage.active) return "";
-  return `<div class="carte"><b>Le chrono hors de l'appli</b><div class="sous">Une bulle flottante : le repos qui défile, et « Série faite » sans rouvrir le carnet. Android demande de l'autoriser une fois.</div>
+  return `<div class="carte fin-seance"><b>Le chrono hors de l'appli</b><div class="sous">Une bulle flottante : le repos qui défile, et « Série faite » sans rouvrir le carnet. Android demande de l'autoriser une fois.</div>
     <div class="actions"><button data-bulle="non">Non merci</button><button data-bulle="oui">Autoriser</button></div></div>`;
 }
 // Pour chaque exercice du plan : nombre de séries (le N de quandSerie), superset actif, mesure.
