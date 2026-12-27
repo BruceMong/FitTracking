@@ -308,8 +308,8 @@
   .fin-seance .actions { display: flex; gap: 10px; margin-top: 10px; }
   .fin-seance .actions button { flex: 1; height: 44px; border: 0; border-radius: 999px; font-size: 16px; font-weight: 700; }
   .fin-seance [data-fin-oui] { background: var(--danger); color: #fff; }
-  .fin-seance [data-voir-bilan] { background: var(--plein); color: #fff; }
-  .fin-seance [data-fin-non], .fin-seance [data-reprendre] { background: var(--carte2); color: var(--texte); }
+  .fin-seance [data-voir-bilan], .fin-seance [data-bulle="oui"] { background: var(--plein); color: #fff; }
+  .fin-seance [data-fin-non], .fin-seance [data-reprendre], .fin-seance [data-bulle="non"] { background: var(--carte2); color: var(--texte); }
   .motifs { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 4px; }
   .motifs button { border: 0; border-radius: 999px; background: var(--carte2); color: var(--texte); min-height: 40px; padding: 7px 14px; font-size: 14px; }
   .motifs button.choisi { background: var(--plein); color: #fff; font-weight: 700; }
@@ -495,6 +495,18 @@
   .f-images { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
   /* Vidéo de démonstration de la fiche (base fermée, gardée sur le téléphone) */
   .f-demo { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 10px; display: block; background: var(--carte2); margin-bottom: 6px; }
+  /* Modèle 3D de la fiche : fond clair, les machines sont sombres */
+  .f-en + .f-3d { margin-top: 10px; }
+  .f-scene { position: relative; border-radius: 12px; overflow: hidden; background: radial-gradient(circle at 50% 40%, #f4f2fb, #c9c3dd); }
+  .f-scene canvas { display: block; width: 100%; height: min(100vw, 46vh); cursor: grab; }
+  .f-lecture { position: absolute; right: 8px; bottom: 8px; display: flex; gap: 6px; }
+  .f-lecture button { min-height: 40px; padding: 0 14px; border: 0; border-radius: 999px; background: rgba(23, 21, 42, .82); color: var(--texte); font-size: 14px; }
+  .f-lecture button[aria-pressed="true"] { background: var(--plein); color: #fff; }
+  .f-puces { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+  .f-puces button { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 0 13px; border: 1px solid var(--ligne); border-radius: 999px; background: var(--carte2); color: var(--texte); font-size: 14px; }
+  .f-puces button[aria-pressed="true"] { border-color: var(--accent); background: #3a3069; }
+  .f-puces i { width: 10px; height: 10px; border-radius: 50%; background: #f0443a; }
+  .f-compare[hidden] { display: none; }
   .f-images figure { margin: 0; }
   .f-images img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 10px; display: block; background: var(--carte2); }
   .f-images figcaption { font-size: 12px; color: var(--doux); text-align: center; margin-top: 2px; }
@@ -886,7 +898,7 @@
 </header>
 <div class="miniplayer" id="miniplayer"></div>
 <main id="app"></main>
-<div class="version"><span id="version"></span> · <button type="button" id="maj">Mettre à jour</button></div>
+<div class="version"><span id="version"></span> · <button type="button" id="maj">Mettre à jour</button> <button type="button" id="bulle" hidden>Bulle</button></div>
 <input type="file" id="fichier-photo" accept="image/*" capture="environment" hidden>
 <input type="file" id="fichier-musique" accept="audio/*,.mp3" multiple hidden>
 <audio id="audio" preload="none"></audio>

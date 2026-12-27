@@ -10,13 +10,14 @@
 // dès que le réseau revient. Une séance = un document par jour, réécrit en entier.
 
 import { FICHES, SOINS, DEMOS } from "./fiches.js";
+import { MODELES, NOTES_3D, MUSCLES_3D, ERREURS_3D } from "./modeles.js";
 import { pictosDe } from "./pictos.js";
 import { CORPS } from "./corps.js";
 import { BAREMES, PALIERS, CONVERSIONS, BARRE_GUIDEE, niveauExo, viserSeuil, niveauxParGroupe, texteNote, palierDeNote, trophees } from "./niveaux.js";
 import { DECORS, etatCarte, svgCarte, bandeauDecors, texteCarte } from "./carte.js";
 import { visageTony, messagesTony, attendTony, erreurTony, marqueTony, seancePourTony } from "./tony.js";
 import { verdictAppui, placeAppui, noterAppui, finReposAppui, clePlan } from "./montre.js";
-import { lireGeste, messageRepos, messagePlan, versionSuivante } from "./pont.js";
+import { lireGeste, messageRepos, messagePlan, versionSuivante, etatBulle } from "./pont.js";
 
 const URL_API = "https://vesdcipjplvgdwfsvefq.supabase.co/rest/v1/rpc/";
 const PUBLIQUE = "sb_publishable_6sYHfOdCG9m-xAkfm8Zcwg_7F4ZKu2c";
@@ -104,6 +105,9 @@ const montre = false;   // carte « Valider depuis la montre » retirée le 2026
 // dernière version d'état envoyée ; pontFait : l'id de la dernière étape notée depuis le dernier plan envoyé.
 const pont = window.Capacitor?.Plugins?.Montre || null;
 let pontPresente, pontDg = lire("carnet:montre-dg", 0), pontV = lire("carnet:montre-v", 0), pontFait = null;
+// La bulle flottante de l'APK (envoyerBulle) : bulleDg, son dernier geste appliqué ; bulleReglage, { permise, active }
+// rendu par le plugin (null : pas d'APK, ou une APK d'avant la bulle).
+let bulleDg = lire("carnet:bulle-dg", 0), bulleVue = null, bulleDue = false, bulleReglage = null;
 let pontReposVu = null, pontPlanVu = null;   // derniers repos (hors v) et plan (clePlan) envoyés
 // Pendant un lot de gestes de la montre (recevoirUneFois), rien ne part : pontDiffere note ce qui est dû (plan,
 // repos, état complet, « bonjour », fin de repos à programmer), envoyé une fois à la fin du lot.
@@ -918,7 +922,7 @@ function dessiner(fond = false) {
   else if (verrou && !minu && (onglet !== "seance" || doc?.fin)) verrou.release?.().catch?.(() => {});   // hors séance, l'écran peut s'éteindre
   dessinerPage(fond === true); majGrand(true); majRepos(); majFeuille(); majTony();
   if (defileVers != null) { window.scrollTo(0, defileVers); defileVers = null; }
-  envoyerPlanPont();
+  envoyerPlanPont(); envoyerBulle();
 }
 
 // Un champ de la page en cours de saisie (note, poids, précision d'un repas) : la page n'est pas réécrite sous le
@@ -1030,6 +1034,7 @@ function dessinerPage(fond = false) {
   }
   if (faitesTot) h += `<p class="sous astuce">Glisser une série faite : vers la gauche pour la retirer, vers la droite pour la recopier.</p>`;
   h += `<button class="lien" id="ajouter">+ Ajouter un exercice</button>`;
+  h += carteBulle();
   if (s.fin) h += "";   // dit en haut de la Liste
   else if (finAConfirmer) h += `<div class="carte fin-seance"><b>Fin de séance ?</b><div class="sous">Les séries pas faites ne seront pas notées.</div>
     <div class="actions"><button data-fin-non>Annuler</button><button data-fin-oui>Terminer</button></div></div>`;
@@ -2386,6 +2391,8 @@ document.addEventListener("click", (ev) => {
     sauver();
   } else if (t.hasAttribute("data-masquer-finis")) {
     basculerFinis();
+  } else if (t.dataset.bulle) {
+    reglerBulle(t.dataset.bulle === "oui" ? { active: true, demander: true } : { active: false });
   } else if (t.hasAttribute("data-fin-seance")) {
     finAConfirmer = true;
   } else if (t.hasAttribute("data-fin-non")) {
@@ -2588,7 +2595,10 @@ let videosPrechargees = false;
 async function prechargerVideos() {
   if (videosPrechargees || !cle || typeof caches === "undefined") return;
   videosPrechargees = true;
-  const ids = [...new Set(Object.values(ctx?.programme || {}).flat().map((n) => DEMOS[n]).filter(Boolean))];
+  const noms = [...new Set(Object.values(ctx?.programme || {}).flat())];
+  await precharger3d(noms);
+  // La vidéo ne sert plus que de secours : préchargée seulement pour un exercice sans modèle 3D.
+  const ids = [...new Set(noms.filter((n) => !MODELES[n] || !peut3d()).map((n) => DEMOS[n]).filter(Boolean))];
   for (const id of ids) if (!(await videoEnCache(id))) { await videoDe(id); if (videosAbsentes.has(id) && !navigator.onLine) break; }
 }
 // La fiche ouverte : sa vidéo à la place des photos, dès qu'elle est là ; sinon les photos restent.
@@ -2606,11 +2616,108 @@ async function montrerDemo(nom) {
   v.play?.()?.catch?.(() => {});
 }
 
+// ───── Le modèle 3D de la fiche (modeles.js, trois/) : le geste animé, qu'on tourne au doigt, les muscles colorés, les
+// erreurs fréquentes montrées sur le corps. Il remplace photos et vidéo dès qu'il est prêt ; sans WebGL ou sans réseau la
+// première fois, la vidéo puis les photos restent. Le lecteur (three.js) ne se charge qu'à la première fiche ouverte.
+let lecteur3d = null, demande3d = 0;
+const peut3d = () => typeof WebGL2RenderingContext !== "undefined" && typeof DecompressionStream !== "undefined";
+function arreter3d() {
+  demande3d++;
+  const l = lecteur3d;
+  lecteur3d = null;
+  if (!l) return;
+  l.dispose();
+  l.renderer?.forceContextLoss?.();   // rendre tout de suite la carte graphique : les contextes WebGL sont comptés
+}
+function html3d(nom, m) {
+  const note = NOTES_3D[nom];
+  return `<div class="f-scene"><canvas aria-label="Modèle 3D : ${esc(nom)}. Glisser pour tourner."></canvas>
+      <div class="f-lecture"><button data-3d-vitesse aria-pressed="false">Ralenti</button><button data-3d-pause>Pause</button></div></div>
+    <div class="f-puces" role="group" aria-label="Muscles">${m.muscles.map(([x, part], i) => `<button data-3d-muscle="${i + 1}" aria-pressed="false"><i style="opacity:${Math.max(.3, part)}"></i>${esc(MUSCLES_3D[x] || x)}</button>`).join("")}</div>
+    <div class="f-titre">Voir une erreur</div>
+    <div class="f-puces" role="group" aria-label="Erreurs fréquentes">${m.erreurs.map(([, , x], i) => `<button data-3d-erreur="${i}" aria-pressed="false">${esc(ERREURS_3D[x] || x)}</button>`).join("")}</div>
+    <div class="f-onglets f-compare" hidden><button data-3d-faux="1" class="choisi">L'erreur</button><button data-3d-faux="0">Le bon geste</button></div>
+    ${note ? `<div class="sous">${esc(note)}</div>` : ""}`;
+}
+async function montrer3d(nom) {
+  const id = MODELES[nom];
+  if (!id || !peut3d()) return false;
+  const moi = demande3d;
+  let l = null;
+  try {
+    const [{ CATALOGUE }, { ExercisePlayer }] = await Promise.all([import("./trois/catalogue.js"), import("./trois/lecteur.js")]);
+    const m = CATALOGUE[id], bloc = document.createElement("div");
+    if (moi !== demande3d) return true;   // la fiche a été fermée ou changée entre-temps
+    bloc.className = "f-3d";
+    bloc.innerHTML = html3d(nom, m);
+    const toile = bloc.querySelector("canvas");
+    l = new ExercisePlayer(toile, { data: "trois/data", accent: "#f0443a" });
+    toile.style.touchAction = "pan-y";   // glisser à l'horizontale tourne le corps, à la verticale fait défiler la fiche
+    await l.load(id, "male", m.muscles.map((x) => x[1]));
+    if (moi !== demande3d) { l.dispose(); l.renderer?.forceContextLoss?.(); return true; }
+    const fc = $("#fiche-contenu"), place = fc.querySelector(".f-images, .f-pictos, .f-demo");
+    if (place) place.replaceWith(bloc); else fc.prepend(bloc);
+    fc.prepend(...fc.querySelectorAll("h2, .f-en"));   // le nom au-dessus : le modèle et ses boutons le repousseraient hors de l'écran
+    lecteur3d = l;
+    bloc.addEventListener("click", (ev) => clic3d(ev, bloc, m));
+    return true;
+  } catch (err) {
+    console.warn("modèle 3D indisponible", err);
+    try { l?.dispose(); l?.renderer?.forceContextLoss?.(); } catch {}
+    return moi !== demande3d;
+  }
+}
+function clic3d(ev, bloc, m) {
+  const b = ev.target.closest("button"), l = lecteur3d;
+  if (!b || !l) return;
+  const d = b.dataset, enfonce = b.getAttribute("aria-pressed") === "true";
+  const presser = (sel, x) => bloc.querySelectorAll(sel).forEach((y) => y.setAttribute("aria-pressed", String(y === x)));
+  const comparer = (faux) => bloc.querySelectorAll("[data-3d-faux]").forEach((y) => y.classList.toggle("choisi", y.dataset["3dFaux"] === (faux ? "1" : "0")));
+  const erreur = (i) => { const [e, region] = m.erreurs[i]; return { id: e, region }; };
+  if ("3dPause" in d) {
+    if (l.playing) l.pause(); else l.play();
+    b.textContent = l.playing ? "Pause" : "Lecture";
+  } else if ("3dVitesse" in d) {
+    l.speed = enfonce ? 1 : 0.4;
+    b.setAttribute("aria-pressed", String(!enfonce));
+  } else if (d["3dMuscle"]) {   // un muscle seul ; le retoucher les remontre tous
+    presser("[data-3d-erreur]", null);
+    bloc.querySelector(".f-compare").hidden = true;
+    l.compare(null);
+    presser("[data-3d-muscle]", enfonce ? null : b);
+    l.select(enfonce ? 0 : Number(d["3dMuscle"]));
+  } else if (d["3dErreur"]) {
+    presser("[data-3d-muscle]", null);
+    l.select(0);
+    presser("[data-3d-erreur]", enfonce ? null : b);
+    bloc.querySelector(".f-compare").hidden = enfonce;
+    comparer(true);
+    l.compare(enfonce ? null : erreur(Number(d["3dErreur"])));
+  } else if (d["3dFaux"]) {
+    const choisie = bloc.querySelector('[data-3d-erreur][aria-pressed="true"]');
+    if (!choisie) return;
+    comparer(d["3dFaux"] === "1");
+    l.compare(erreur(Number(choisie.dataset["3dErreur"])), d["3dFaux"] === "1");
+  }
+}
+// Les modèles du programme, un fichier à la fois, par le service worker qui les garde : prêts à la salle.
+async function precharger3d(noms) {
+  if (!peut3d() || !navigator.serviceWorker?.controller || navigator.connection?.saveData) return;
+  try {
+    const { CATALOGUE } = await import("./trois/catalogue.js");
+    const ids = [...new Set(noms.map((n) => MODELES[n]).filter(Boolean))];
+    const f = new Set(ids.length ? ["trois/lecteur.js", "trois/data/skins/male.jpg"] : []);
+    for (const id of ids) for (const x of CATALOGUE[id].fichiers) f.add(`trois/data/${x}.gz`);
+    for (const u of f) if (!(await caches.match(u))) await (await fetch(u)).arrayBuffer();
+  } catch {}   // réseau coupé : la suite à la prochaine ouverture
+}
+
 // Fiche d'un exercice : la machine en photo (départ, arrivée), son nom anglais pour la reconnaître
 // ou demander à la salle, les muscles, trois consignes, l'erreur à éviter, et le mémo de réglage.
 // Les exercices de posture viennent de reels : `dosage` (séries, durée tenue) et `reels` (la vidéo
 // d'origine, la meilleure démonstration du geste) ; `img` manque quand free-exercise-db n'a pas l'exercice.
 function ouvrirFiche(nom) {
+  arreter3d();
   const f = FICHES[nom], mm = memo(nom);
   // Les photos de free-exercise-db, ou à défaut les schémas dessinés (pictos.js) : un rappel d'un coup d'œil.
   const images = f.img ? `<div class="f-images">${[0, 1].map((i) => `<figure><img src="fiches/${f.img}-${i}.jpg" alt="" loading="lazy"><figcaption>${i ? "arrivée" : "départ"}</figcaption></figure>`).join("")}</div>` : pictosDe(nom);
@@ -2634,8 +2741,9 @@ function ouvrirFiche(nom) {
   $("#fiche-contenu").dataset.nom = nom;
   $("#fiche").showModal();
   $("#fiche").scrollTop = 0;   // une fiche s'ouvre toujours en haut, sur les images
-  montrerDemo(nom);
+  montrer3d(nom).then((ok) => { if (!ok) montrerDemo(nom); });
 }
+$("#fiche").addEventListener("close", arreter3d);
 // Un jour du calendrier (Progrès) : sa séance, en lecture seule. Le détail vient des séances connues du téléphone
 // (90 jours côté serveur) ; plus ancien, il ne reste que le type et le nombre de séries (calendrier du PC).
 function ouvrirJour(iso) {
@@ -3012,7 +3120,7 @@ function prevenirSW() {
   const serie = nom ? { nom, jour, id: idSerie(nom), ech: aFaire(nom).ech, txt: cibleTxt(nom), quand: quandSerie(nom) } : null;
   navigator.serviceWorker?.controller?.postMessage({ repos: repos ? minu.fin : ss && serie ? Date.now() : null,
     quoi: [minu?.quoi, minu?.cible].filter(Boolean).join(" · "), serie, toujours: montre });
-  envoyerReposPont(); programmerFinPont();
+  envoyerReposPont(); programmerFinPont(); envoyerBulle();
 }
 // Dans l'APK, la fin du repos est une notification native du pont (programmerFin, « Contrat commun ») : à
 // l'échéance, le pont la montre si l'appli montre est absente et la page cachée. Repos de la montre compris (le
@@ -3164,6 +3272,40 @@ function envoyerReposPont(force = false, essai = false) {
   pontReposVu = vu; m.v = versionPont();
   envoyerPont(m, "repos", essai);
 }
+// La bulle flottante (APK) : hors de l'appli, elle montre le chrono et la série à faire, et note « Série faite ».
+// La page dort alors : la bulle déroule seule le dernier état confié ici, et range ses gestes dans la file du pont,
+// avec ceux de la montre (recevoirUneFois les applique au retour, à leur heure). Confié à chaque changement, une
+// fois par geste du doigt : la page peut être quittée juste après, donc sans minuteur.
+function envoyerBulle() {
+  if (typeof pont?.bulle !== "function" || bulleDue) return;
+  bulleDue = true;
+  Promise.resolve().then(() => {
+    bulleDue = false;
+    if (pontDiffere) { pontDiffere.bulle = true; return; }
+    const ef = minu?.effort, e = ef ? serieDEffort(ef)?.e ?? null : null;
+    const actif = !doc?.fin && (!!minu || !!doc?.exos?.some((x) => x.series?.length || x.ech?.length));
+    const etat = etatBulle(actif ? planMontre() : { jour, etapes: [] }, minu, { actif, dg: pontDg, bdg: bulleDg, e });
+    const vu = JSON.stringify(etat);
+    if (vu === bulleVue) return;
+    bulleVue = vu;
+    return pont.bulle({ etat }).catch((err) => { bulleVue = null; throw err; });
+  }).catch((err) => console.warn("bulle non mise à jour", err?.message));
+}
+// Le réglage de la bulle : permise (Android : « Afficher par-dessus les autres applis ») et active (son interrupteur).
+async function reglerBulle(demande = {}) {
+  if (typeof pont?.bulleReglage !== "function") return;
+  try { bulleReglage = await pont.bulleReglage(demande); } catch (e) { console.warn("réglage de la bulle", e?.message); return; }
+  const b = $("#bulle");
+  b.hidden = false;
+  b.textContent = bulleReglage.permise && bulleReglage.active ? "Bulle : activée" : "Bulle : désactivée";
+  if (onglet === "seance") dessiner(true);
+}
+// Tant qu'Android ne l'a pas permise, la Liste la propose ; « Non merci » ne la redemande plus (bouton en bas de page).
+function carteBulle() {
+  if (!bulleReglage || bulleReglage.permise || !bulleReglage.active) return "";
+  return `<div class="carte fin-seance"><b>Le chrono hors de l'appli</b><div class="sous">Une bulle flottante : le repos qui défile, et « Série faite » sans rouvrir le carnet. Android demande de l'autoriser une fois.</div>
+    <div class="actions"><button data-bulle="non">Non merci</button><button data-bulle="oui">Autoriser</button></div></div>`;
+}
 // Pour chaque exercice du plan : nombre de séries (le N de quandSerie), superset actif, mesure.
 function exosPlan(plan) {
   const exos = {};
@@ -3235,10 +3377,12 @@ function rangerJournalMontre(m) {
 function appliquerGeste(brut) {
   const m = lireGeste(brut);
   if (!m) return "invalide";
-  if (m.n <= pontDg) return "doublon";
+  const bulle = m.src === "bulle";
+  if (m.n <= (bulle ? bulleDg : pontDg)) return "doublon";
   // Gardé tout de suite ; si l'écriture ne tient pas, c'est dit. Le lot n'est acquitté, et ce numéro laissé sur
   // le téléphone, que si la séance est en lieu sûr (recevoirUneFois) : sinon tout sera rejoué après un rechargement.
-  pontDg = m.n; ecrireOuDire("carnet:montre-dg", pontDg);
+  if (bulle) { bulleDg = m.n; ecrireOuDire("carnet:bulle-dg", bulleDg); }
+  else { pontDg = m.n; ecrireOuDire("carnet:montre-dg", pontDg); }
   // La boîte noire de la montre : rangée quel que soit son jour (elle raconte souvent la veille, un plantage).
   if (m.g === "journal") { rangerJournalMontre(m); return "applique"; }
   // Un geste d'un jour passé (lot lu le lendemain, la page rechargée sur le nouveau jour) ne s'applique pas à la
@@ -3265,7 +3409,7 @@ function appliquerGeste(brut) {
       // Charge à choisir : dit comme au téléphone, et l'état complet repart (la montre a déjà lancé son repos).
       if (v === "charge") { toast(`${m.a.nom} : choisis d'abord la charge (« pdc » pour le poids du corps)`); envoyerEtatPont(); }
       if (v !== "noter") break;
-      if (m.a.jour === jour) { sauver(); pontFait = m.a.id; reposDepuisAppli(m.a, { ts: m.ts, effort: true }); }
+      if (m.a.jour === jour) { sauver(); pontFait = m.a.id; reposDepuisAppli(m.a, { ts: m.ts, effort: true, bulle }); }
       else synchroniserApresLot();
       fait = true; break;
     }
@@ -3277,7 +3421,7 @@ function appliquerGeste(brut) {
       // est gardée (`avant` : tout appui de cet id fait avant elle), sinon la relève notait la série annulée.
       if (!ligneDAppui(m.id)) { ecrireOuDire(ANNULES, [...lire(ANNULES, []), { id: m.id, avant: m.ts }]); break; }
       fait = dernierAppui(m.id) && annulerAppui(m.id);
-      if (fait) toast("Montre : série annulée");
+      if (fait) toast(`${bulle ? "Bulle" : "Montre"} : série annulée`);
       break;
     }
     case "plus15": case "moins15": fait = ajusterRepos(m.g === "plus15" ? 15 : -15); break;
@@ -3385,7 +3529,7 @@ function rangDuGeste(m, ech, d = seanceDuJour()) {
 // démarrage et au retour à l'écran.
 let reception = null, rerecevoir = false, reposDuLot = null, enLot = false;
 // pontDgSur : le dernier geste d'un lot acquitté (séance en lieu sûr) ; pontSuspendu : un lot attend de l'être.
-let pontDgSur = pontDg, pontSuspendu = false;
+let pontDgSur = pontDg, bulleDgSur = bulleDg, pontSuspendu = false;
 function recevoirPont() {
   if (!pont) return Promise.resolve();
   if (reception) { rerecevoir = true; return reception; }
@@ -3408,7 +3552,7 @@ async function recevoirUneFois() {
   catch (e) { console.warn("messages de la montre non lus", e?.message); return; }
   if (!messages.length) return;
   // autres : les séances d'autres jours touchées par le lot (jour → séance), la même copie pour tous ses gestes.
-  const dg = pontDg, du = pontDiffere = { plan: false, repos: false, etat: false, salut: false, fin: false, sync: false, autres: new Map() };
+  const dg = pontDg, du = pontDiffere = { plan: false, repos: false, etat: false, salut: false, fin: false, sync: false, bulle: false, autres: new Map() };
   let agi = false;
   reposDuLot = null; enLot = true;
   try {
@@ -3448,18 +3592,19 @@ async function recevoirUneFois() {
       else if (du.salut) etatPontOuverture();
       else { if (pontDg !== dg || du.repos) envoyerReposPont(); if (du.plan) envoyerPlanPont(); }
       if (du.fin) programmerFinPont();
+      envoyerBulle();   // toujours : un geste sans effet ici doit aussi être tenu pour vu (dg, bdg)
       if (du.sync) synchroniser();
     } finally {
       // Mémoire pleine, séance ni écrite ni partie à la base : elle n'existe qu'en mémoire vive. Le lot reste dans
       // la file du pont et le dernier geste gardé revient à celui d'avant : l'appli tuée, tout est rejoué (ici, la
       // garde de dg en mémoire les écarte). Acquitté à une réception suivante, ou dès que la séance part (synchroniser).
       if (await seanceGardee()) {
-        if (pontSuspendu) { pontSuspendu = false; ecrire("carnet:montre-dg", pontDg); }
-        pontDgSur = pontDg;
+        if (pontSuspendu) { pontSuspendu = false; ecrire("carnet:montre-dg", pontDg); ecrire("carnet:bulle-dg", bulleDg); }
+        pontDgSur = pontDg; bulleDgSur = bulleDg;
         // acquitter absent (APK plus ancienne) : rien d'acquitté, la garde de dg écarte les gestes rendus de nouveau.
         await pont.acquitter?.({ jusqua: messages.at(-1).seq }).catch((e) => console.warn("acquittement refusé", e?.message));
       } else {
-        pontSuspendu = true; ecrire("carnet:montre-dg", pontDgSur);
+        pontSuspendu = true; ecrire("carnet:montre-dg", pontDgSur); ecrire("carnet:bulle-dg", bulleDgSur);
         console.warn("gestes de la montre non acquittés : la séance n'est ni écrite ni envoyée (mémoire pleine)");
       }
     }
@@ -3649,7 +3794,7 @@ function appliquerAppui(a, autres = new Map(), { duJourSur = false } = {}) {
 // minu.appui : l'id de l'appui, pour qu'annulerAppui arrête ce repos-là. Par le pont : `ts`, l'heure du geste
 // (ms), fait le début et la fin du repos ; `effort` pose la question de la réserve (comme validerSerie). Après un
 // échauffement (a.ech), le repos est marqué ech, et sans repos la suite ouverte est jugée de même.
-function reposDepuisAppli(a, { ts, effort = false } = {}) {
+function reposDepuisAppli(a, { ts, effort = false, bulle = false } = {}) {
   const enAttente = minu?.mode === "superset" ? minu.effort : null;   // comme validerSerie : la réserve de la première série de la paire
   const t = ts ?? a.ts * 1000;
   if (minu && !minu.appli && (minu.debut ?? minu.fin - minu.duree * 1000) > t) return;
@@ -3672,7 +3817,7 @@ function reposDepuisAppli(a, { ts, effort = false } = {}) {
     if (minu) arreterRepos();
     return;
   }
-  minu = { nom: a.nom, quoi: `Montre · ${a.nom}`, cible: "repos lancé par la montre", duree: a.repos, fin, restant: null,
+  minu = { nom: a.nom, quoi: `${bulle ? "Bulle" : "Montre"} · ${a.nom}`, cible: `repos lancé ${bulle ? "depuis la bulle" : "par la montre"}`, duree: a.repos, fin, restant: null,
            mode: "repos", impose: true, appli: true, appui: a.id };
   // Repos d'échauffement, comme cocherEchauffement : la série du même exercice suit, pas le partenaire du superset
   // (sans cela le plan renvoyé à la montre repartait du partenaire).
@@ -5013,7 +5158,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) {
   pontVisibleA = Date.now();
   charger(true); relireMontre(); if (minu) { garder(); ecranAllume(); } else programmerFinPont();
   if (pont) { pont.etat().then(lireNotifsPont).catch((e) => console.warn("état du pont non lu", e?.message));
-    recevoirPont().then(etatPontOuverture); } } });
+    recevoirPont().then(etatPontOuverture); reglerBulle(); } } });
 if (minu) garder(); else programmerFinPont();
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("sw.js");
@@ -5077,6 +5222,12 @@ async function majApk() {
   if (!r?.ok) toast(`Mise à jour de l'appli impossible : ${r?.raison || "raison inconnue"}`);
   return !!r?.ok;
 }
+// Sans la permission d'Android, « désactivée » mène à son réglage ; sinon le bouton allume ou éteint la bulle.
+$("#bulle").addEventListener("click", () => {
+  const on = !(bulleReglage?.permise && bulleReglage?.active);
+  reglerBulle({ active: on, demander: on && !bulleReglage?.permise });
+});
+reglerBulle();
 $("#maj").addEventListener("click", async (ev) => {
   const bouton = ev.currentTarget;
   bouton.textContent = "mise à jour…"; bouton.disabled = true;

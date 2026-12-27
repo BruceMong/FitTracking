@@ -33,6 +33,13 @@ service worker) pour noter ses séries au téléphone, à la salle, même sans r
   anglais, les muscles, trois consignes, l'erreur à éviter et le mémo de réglage. Textes dans `fiches.js`
   (clé = nom exact de `sante/sport/exercices.md`), photos de free-exercise-db (domaine public) dans
   `fiches/`, mises en cache à l'installation pour marcher sans réseau.
+- **Modèles 3D des fiches** (depuis le 2026-12-27) : 81 exercices sur 134 montrent le geste en 3D, à la place de la vidéo et
+  des photos : on tourne le corps au doigt, on isole un muscle, on compare une erreur fréquente au bon geste, ralenti et
+  pause. Tirés de [TalktoFit 3D Exercises](https://github.com/cihataykas/talktofit-3d-exercises) et de gym3d (licences MIT,
+  `trois/LICENCES.txt`), donc publiables ici. `modeles.js` : nom exact → modèle, notes et traductions ; `trois/` (18 Mo) est
+  écrit par `node outils/modeles-3d.mjs <copie du dépôt>`, jamais à la main. Le lecteur ne se charge qu'à la première fiche ;
+  les modèles du programme sont préchargés dans un cache qui survit aux versions. Sans WebGL ou sans réseau la première
+  fois : la vidéo, sinon les photos. Tests : `test/modeles-3d.test.mjs`.
 - **Vidéos des fiches** (depuis le 2026-12-09) : une courte vidéo de démonstration par exercice (mp4 en boucle, 30 à
   160 Ko), à la place des photos dans la fiche dès qu'elle est là. Tirées de l'appli RepLog (github.com/Nerumir/RepLog),
   qui les tient de movekit.com sans licence dite : elles ne sont donc **jamais dans ce dépôt** (public). Elles vivent dans
@@ -73,11 +80,20 @@ service worker) pour noter ses séries au téléphone, à la salle, même sans r
 - **Écran de fin de séance (v77, 2026-12-10)** : terminer au téléphone ouvre une feuille (`feuilleBilan`) : séries, durée, exercices
   mieux que la dernière fois, records avec ce qu'ils battent, paliers, trophées du jour, pas sur la carte, note. « Voir le bilan »
   la rouvre ; une fin venue de la montre ne l'ouvre pas d'elle-même. La durée d'une séance terminée ne bouge plus.
-- **Playlists (v78, 2026-12-19)** : dans Musique, « Motivation » et « Sport » (`carnet:listes-musique`, des noms de pistes). Dans
+- **Playlists (2026-12-19, en ligne depuis la v80)** : dans Musique, « Motivation » et « Sport » (`carnet:listes-musique`, des noms de pistes). Dans
   chaque ligne, la flamme et l'haltère rangent ou retirent la piste, qui peut être dans les deux. Une piste lancée depuis une
   playlist y enchaîne les suivantes ; regarder l'autre ne change pas ce qui joue. Des mp3 ajoutés depuis une playlist y sont
   rangés. ✕ (effacer du téléphone) n'est que dans « Toutes ». Icônes du lecteur dessinées (⏸ sortait en emoji sur Android).
   Tests : `test/musique.test.mjs`.
+- **Bulle flottante (v80, 2026-12-27, APK 3 seulement)** : séance en cours et carnet hors de l'écran, une bulle par-dessus les
+  autres applis montre le repos qui défile (vert et « +0:12 » une fois dépassé) ou la série à faire (« 3/4 »). Touchée : pause,
+  passer, ±15 s, réserve de la dernière série, répétitions − / +, « Série faite », annuler, ouvrir l'appli. Glissée sur la croix :
+  écartée jusqu'au prochain passage dans l'appli. La page dort alors : elle confie à la bulle le plan restant (`envoyerBulle`,
+  `etatBulle` de `pont.js`) à chaque changement, la bulle le déroule seule et range ses gestes (`src: "bulle"`, numérotés à part :
+  `carnet:bulle-dg`) dans la file de la montre, appliqués à leur heure au retour (`recevoirUneFois`). Limites tant que le carnet
+  n'est pas rouvert : la montre n'apprend pas les séries notées dans la bulle, et la charge ne se réajuste pas d'après la réserve.
+  Permission d'Android « par-dessus les autres applis » proposée dans la Liste ; bouton « Bulle » en bas de page. Android la masque
+  sur ses Réglages et ses demandes d'autorisation. Tests : `test/bulle.test.mjs`.
 - **Séance, deux vues** : l'onglet s'ouvre sur la vue **Exercice** (voir plus bas), ☰ bascule sur la **Liste** (une carte
   allégée par exercice : nom, dernière fois, mémo, cible, pastilles de séries ; un toucher sur la carte ouvre l'exercice).
   « Ajouter un exercice » est en bas de la Liste.

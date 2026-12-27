@@ -39,7 +39,23 @@ export function lireGeste(m) {
     sortie[champ] = m[champ];
   }
   if (typeof m.j === "string" && /^\d{4}-\d{2}-\d{2}$/.test(m.j)) sortie.j = m.j;
+  if (m.src === "bulle") sortie.src = "bulle";   // geste de la bulle du téléphone : sa propre numérotation
   return sortie;
+}
+
+/** L'état confié à la bulle flottante de l'APK (hors de l'appli, la page dort : la bulle déroule seule ce plan).
+ *  `etapes` : celles de planMontre, `charge` disant si la série porte une charge (la réserve se demande alors) ;
+ *  `repos` : comme messageRepos, sans la réserve ; `ef` : la série dont la réserve est demandée ; `dg` et `bdg` : les
+ *  derniers gestes de la montre et de la bulle déjà appliqués ici, pour que la bulle ne rejoue que les suivants. */
+export function etatBulle(plan, minu, { actif, dg, bdg, e }) {
+  const r = messageRepos(minu, { v: 0, dg, fait: null, e: null }).r;
+  return {
+    jour: plan.jour, actif: !!actif, dg, bdg,
+    etapes: plan.etapes.map(({ id, nom, quoi, txt, repos, ech, k, c, r, u, pas, inc }) =>
+      ({ id, nom, quoi, txt, repos, ech: !!ech, k, c, r, u: u ?? null, charge: pas > 0, inc: !!inc })),
+    repos: r && { fin: r.fin, duree: r.duree, restant: r.p, nom: r.nom },
+    ef: minu?.effort ? { nom: minu.effort.nom, k: minu.effort.i, e: e ?? null } : null,
+  };
 }
 
 /** Version d'état strictement croissante, même si l'horloge est figée ou reculée. */
