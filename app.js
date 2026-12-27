@@ -17,7 +17,7 @@ import { BAREMES, PALIERS, CONVERSIONS, BARRE_GUIDEE, niveauExo, viserSeuil, niv
 import { DECORS, etatCarte, svgCarte, bandeauDecors, texteCarte } from "./carte.js";
 import { visageTony, messagesTony, attendTony, erreurTony, marqueTony, seancePourTony } from "./tony.js";
 import { verdictAppui, placeAppui, noterAppui, finReposAppui, clePlan } from "./montre.js";
-import { lireGeste, messageRepos, messagePlan, versionSuivante } from "./pont.js";
+import { lireGeste, messageRepos, messagePlan, versionSuivante, etatBulle } from "./pont.js";
 
 const URL_API = "https://vesdcipjplvgdwfsvefq.supabase.co/rest/v1/rpc/";
 const PUBLIQUE = "sb_publishable_6sYHfOdCG9m-xAkfm8Zcwg_7F4ZKu2c";
@@ -105,6 +105,9 @@ const montre = false;   // carte « Valider depuis la montre » retirée le 2026
 // dernière version d'état envoyée ; pontFait : l'id de la dernière étape notée depuis le dernier plan envoyé.
 const pont = window.Capacitor?.Plugins?.Montre || null;
 let pontPresente, pontDg = lire("carnet:montre-dg", 0), pontV = lire("carnet:montre-v", 0), pontFait = null;
+// La bulle flottante de l'APK (envoyerBulle) : bulleDg, son dernier geste appliqué ; bulleReglage, { permise, active }
+// rendu par le plugin (null : pas d'APK, ou une APK d'avant la bulle).
+let bulleDg = lire("carnet:bulle-dg", 0), bulleVue = null, bulleDue = false, bulleReglage = null;
 let pontReposVu = null, pontPlanVu = null;   // derniers repos (hors v) et plan (clePlan) envoyés
 // Pendant un lot de gestes de la montre (recevoirUneFois), rien ne part : pontDiffere note ce qui est dû (plan,
 // repos, état complet, « bonjour », fin de repos à programmer), envoyé une fois à la fin du lot.
@@ -919,7 +922,7 @@ function dessiner(fond = false) {
   else if (verrou && !minu && (onglet !== "seance" || doc?.fin)) verrou.release?.().catch?.(() => {});   // hors séance, l'écran peut s'éteindre
   dessinerPage(fond === true); majGrand(true); majRepos(); majFeuille(); majTony();
   if (defileVers != null) { window.scrollTo(0, defileVers); defileVers = null; }
-  envoyerPlanPont();
+  envoyerPlanPont(); envoyerBulle();
 }
 
 // Un champ de la page en cours de saisie (note, poids, précision d'un repas) : la page n'est pas réécrite sous le
@@ -1031,6 +1034,7 @@ function dessinerPage(fond = false) {
   }
   if (faitesTot) h += `<p class="sous astuce">Glisser une série faite : vers la gauche pour la retirer, vers la droite pour la recopier.</p>`;
   h += `<button class="lien" id="ajouter">+ Ajouter un exercice</button>`;
+  h += carteBulle();
   if (s.fin) h += "";   // dit en haut de la Liste
   else if (finAConfirmer) h += `<div class="carte fin-seance"><b>Fin de séance ?</b><div class="sous">Les séries pas faites ne seront pas notées.</div>
     <div class="actions"><button data-fin-non>Annuler</button><button data-fin-oui>Terminer</button></div></div>`;
@@ -2387,6 +2391,8 @@ document.addEventListener("click", (ev) => {
     sauver();
   } else if (t.hasAttribute("data-masquer-finis")) {
     basculerFinis();
+  } else if (t.dataset.bulle) {
+    reglerBulle(t.dataset.bulle === "oui" ? { active: true, demander: true } : { active: false });
   } else if (t.hasAttribute("data-fin-seance")) {
     finAConfirmer = true;
   } else if (t.hasAttribute("data-fin-non")) {
@@ -3114,7 +3120,7 @@ function prevenirSW() {
   const serie = nom ? { nom, jour, id: idSerie(nom), ech: aFaire(nom).ech, txt: cibleTxt(nom), quand: quandSerie(nom) } : null;
   navigator.serviceWorker?.controller?.postMessage({ repos: repos ? minu.fin : ss && serie ? Date.now() : null,
     quoi: [minu?.quoi, minu?.cible].filter(Boolean).join(" · "), serie, toujours: montre });
-  envoyerReposPont(); programmerFinPont();
+  envoyerReposPont(); programmerFinPont(); envoyerBulle();
 }
 // Dans l'APK, la fin du repos est une notification native du pont (programmerFin, « Contrat commun ») : à
 // l'échéance, le pont la montre si l'appli montre est absente et la page cachée. Repos de la montre compris (le
@@ -3266,6 +3272,40 @@ function envoyerReposPont(force = false, essai = false) {
   pontReposVu = vu; m.v = versionPont();
   envoyerPont(m, "repos", essai);
 }
+// La bulle flottante (APK) : hors de l'appli, elle montre le chrono et la série à faire, et note « Série faite ».
+// La page dort alors : la bulle déroule seule le dernier état confié ici, et range ses gestes dans la file du pont,
+// avec ceux de la montre (recevoirUneFois les applique au retour, à leur heure). Confié à chaque changement, une
+// fois par geste du doigt : la page peut être quittée juste après, donc sans minuteur.
+function envoyerBulle() {
+  if (typeof pont?.bulle !== "function" || bulleDue) return;
+  bulleDue = true;
+  Promise.resolve().then(() => {
+    bulleDue = false;
+    if (pontDiffere) { pontDiffere.bulle = true; return; }
+    const ef = minu?.effort, e = ef ? serieDEffort(ef)?.e ?? null : null;
+    const actif = !doc?.fin && (!!minu || !!doc?.exos?.some((x) => x.series?.length || x.ech?.length));
+    const etat = etatBulle(actif ? planMontre() : { jour, etapes: [] }, minu, { actif, dg: pontDg, bdg: bulleDg, e });
+    const vu = JSON.stringify(etat);
+    if (vu === bulleVue) return;
+    bulleVue = vu;
+    return pont.bulle({ etat }).catch((err) => { bulleVue = null; throw err; });
+  }).catch((err) => console.warn("bulle non mise à jour", err?.message));
+}
+// Le réglage de la bulle : permise (Android : « Afficher par-dessus les autres applis ») et active (son interrupteur).
+async function reglerBulle(demande = {}) {
+  if (typeof pont?.bulleReglage !== "function") return;
+  try { bulleReglage = await pont.bulleReglage(demande); } catch (e) { console.warn("réglage de la bulle", e?.message); return; }
+  const b = $("#bulle");
+  b.hidden = false;
+  b.textContent = bulleReglage.permise && bulleReglage.active ? "Bulle : activée" : "Bulle : désactivée";
+  if (onglet === "seance") dessiner(true);
+}
+// Tant qu'Android ne l'a pas permise, la Liste la propose ; « Non merci » ne la redemande plus (bouton en bas de page).
+function carteBulle() {
+  if (!bulleReglage || bulleReglage.permise || !bulleReglage.active) return "";
+  return `<div class="carte"><b>Le chrono hors de l'appli</b><div class="sous">Une bulle flottante : le repos qui défile, et « Série faite » sans rouvrir le carnet. Android demande de l'autoriser une fois.</div>
+    <div class="actions"><button data-bulle="non">Non merci</button><button data-bulle="oui">Autoriser</button></div></div>`;
+}
 // Pour chaque exercice du plan : nombre de séries (le N de quandSerie), superset actif, mesure.
 function exosPlan(plan) {
   const exos = {};
@@ -3337,10 +3377,12 @@ function rangerJournalMontre(m) {
 function appliquerGeste(brut) {
   const m = lireGeste(brut);
   if (!m) return "invalide";
-  if (m.n <= pontDg) return "doublon";
+  const bulle = m.src === "bulle";
+  if (m.n <= (bulle ? bulleDg : pontDg)) return "doublon";
   // Gardé tout de suite ; si l'écriture ne tient pas, c'est dit. Le lot n'est acquitté, et ce numéro laissé sur
   // le téléphone, que si la séance est en lieu sûr (recevoirUneFois) : sinon tout sera rejoué après un rechargement.
-  pontDg = m.n; ecrireOuDire("carnet:montre-dg", pontDg);
+  if (bulle) { bulleDg = m.n; ecrireOuDire("carnet:bulle-dg", bulleDg); }
+  else { pontDg = m.n; ecrireOuDire("carnet:montre-dg", pontDg); }
   // La boîte noire de la montre : rangée quel que soit son jour (elle raconte souvent la veille, un plantage).
   if (m.g === "journal") { rangerJournalMontre(m); return "applique"; }
   // Un geste d'un jour passé (lot lu le lendemain, la page rechargée sur le nouveau jour) ne s'applique pas à la
@@ -3367,7 +3409,7 @@ function appliquerGeste(brut) {
       // Charge à choisir : dit comme au téléphone, et l'état complet repart (la montre a déjà lancé son repos).
       if (v === "charge") { toast(`${m.a.nom} : choisis d'abord la charge (« pdc » pour le poids du corps)`); envoyerEtatPont(); }
       if (v !== "noter") break;
-      if (m.a.jour === jour) { sauver(); pontFait = m.a.id; reposDepuisAppli(m.a, { ts: m.ts, effort: true }); }
+      if (m.a.jour === jour) { sauver(); pontFait = m.a.id; reposDepuisAppli(m.a, { ts: m.ts, effort: true, bulle }); }
       else synchroniserApresLot();
       fait = true; break;
     }
@@ -3379,7 +3421,7 @@ function appliquerGeste(brut) {
       // est gardée (`avant` : tout appui de cet id fait avant elle), sinon la relève notait la série annulée.
       if (!ligneDAppui(m.id)) { ecrireOuDire(ANNULES, [...lire(ANNULES, []), { id: m.id, avant: m.ts }]); break; }
       fait = dernierAppui(m.id) && annulerAppui(m.id);
-      if (fait) toast("Montre : série annulée");
+      if (fait) toast(`${bulle ? "Bulle" : "Montre"} : série annulée`);
       break;
     }
     case "plus15": case "moins15": fait = ajusterRepos(m.g === "plus15" ? 15 : -15); break;
@@ -3487,7 +3529,7 @@ function rangDuGeste(m, ech, d = seanceDuJour()) {
 // démarrage et au retour à l'écran.
 let reception = null, rerecevoir = false, reposDuLot = null, enLot = false;
 // pontDgSur : le dernier geste d'un lot acquitté (séance en lieu sûr) ; pontSuspendu : un lot attend de l'être.
-let pontDgSur = pontDg, pontSuspendu = false;
+let pontDgSur = pontDg, bulleDgSur = bulleDg, pontSuspendu = false;
 function recevoirPont() {
   if (!pont) return Promise.resolve();
   if (reception) { rerecevoir = true; return reception; }
@@ -3510,7 +3552,7 @@ async function recevoirUneFois() {
   catch (e) { console.warn("messages de la montre non lus", e?.message); return; }
   if (!messages.length) return;
   // autres : les séances d'autres jours touchées par le lot (jour → séance), la même copie pour tous ses gestes.
-  const dg = pontDg, du = pontDiffere = { plan: false, repos: false, etat: false, salut: false, fin: false, sync: false, autres: new Map() };
+  const dg = pontDg, du = pontDiffere = { plan: false, repos: false, etat: false, salut: false, fin: false, sync: false, bulle: false, autres: new Map() };
   let agi = false;
   reposDuLot = null; enLot = true;
   try {
@@ -3550,18 +3592,19 @@ async function recevoirUneFois() {
       else if (du.salut) etatPontOuverture();
       else { if (pontDg !== dg || du.repos) envoyerReposPont(); if (du.plan) envoyerPlanPont(); }
       if (du.fin) programmerFinPont();
+      envoyerBulle();   // toujours : un geste sans effet ici doit aussi être tenu pour vu (dg, bdg)
       if (du.sync) synchroniser();
     } finally {
       // Mémoire pleine, séance ni écrite ni partie à la base : elle n'existe qu'en mémoire vive. Le lot reste dans
       // la file du pont et le dernier geste gardé revient à celui d'avant : l'appli tuée, tout est rejoué (ici, la
       // garde de dg en mémoire les écarte). Acquitté à une réception suivante, ou dès que la séance part (synchroniser).
       if (await seanceGardee()) {
-        if (pontSuspendu) { pontSuspendu = false; ecrire("carnet:montre-dg", pontDg); }
-        pontDgSur = pontDg;
+        if (pontSuspendu) { pontSuspendu = false; ecrire("carnet:montre-dg", pontDg); ecrire("carnet:bulle-dg", bulleDg); }
+        pontDgSur = pontDg; bulleDgSur = bulleDg;
         // acquitter absent (APK plus ancienne) : rien d'acquitté, la garde de dg écarte les gestes rendus de nouveau.
         await pont.acquitter?.({ jusqua: messages.at(-1).seq }).catch((e) => console.warn("acquittement refusé", e?.message));
       } else {
-        pontSuspendu = true; ecrire("carnet:montre-dg", pontDgSur);
+        pontSuspendu = true; ecrire("carnet:montre-dg", pontDgSur); ecrire("carnet:bulle-dg", bulleDgSur);
         console.warn("gestes de la montre non acquittés : la séance n'est ni écrite ni envoyée (mémoire pleine)");
       }
     }
@@ -3751,7 +3794,7 @@ function appliquerAppui(a, autres = new Map(), { duJourSur = false } = {}) {
 // minu.appui : l'id de l'appui, pour qu'annulerAppui arrête ce repos-là. Par le pont : `ts`, l'heure du geste
 // (ms), fait le début et la fin du repos ; `effort` pose la question de la réserve (comme validerSerie). Après un
 // échauffement (a.ech), le repos est marqué ech, et sans repos la suite ouverte est jugée de même.
-function reposDepuisAppli(a, { ts, effort = false } = {}) {
+function reposDepuisAppli(a, { ts, effort = false, bulle = false } = {}) {
   const enAttente = minu?.mode === "superset" ? minu.effort : null;   // comme validerSerie : la réserve de la première série de la paire
   const t = ts ?? a.ts * 1000;
   if (minu && !minu.appli && (minu.debut ?? minu.fin - minu.duree * 1000) > t) return;
@@ -3774,7 +3817,7 @@ function reposDepuisAppli(a, { ts, effort = false } = {}) {
     if (minu) arreterRepos();
     return;
   }
-  minu = { nom: a.nom, quoi: `Montre · ${a.nom}`, cible: "repos lancé par la montre", duree: a.repos, fin, restant: null,
+  minu = { nom: a.nom, quoi: `${bulle ? "Bulle" : "Montre"} · ${a.nom}`, cible: `repos lancé ${bulle ? "depuis la bulle" : "par la montre"}`, duree: a.repos, fin, restant: null,
            mode: "repos", impose: true, appli: true, appui: a.id };
   // Repos d'échauffement, comme cocherEchauffement : la série du même exercice suit, pas le partenaire du superset
   // (sans cela le plan renvoyé à la montre repartait du partenaire).
@@ -5058,7 +5101,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) {
   pontVisibleA = Date.now();
   charger(true); relireMontre(); if (minu) { garder(); ecranAllume(); } else programmerFinPont();
   if (pont) { pont.etat().then(lireNotifsPont).catch((e) => console.warn("état du pont non lu", e?.message));
-    recevoirPont().then(etatPontOuverture); } } });
+    recevoirPont().then(etatPontOuverture); reglerBulle(); } } });
 if (minu) garder(); else programmerFinPont();
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("sw.js");
@@ -5122,6 +5165,12 @@ async function majApk() {
   if (!r?.ok) toast(`Mise à jour de l'appli impossible : ${r?.raison || "raison inconnue"}`);
   return !!r?.ok;
 }
+// Sans la permission d'Android, « désactivée » mène à son réglage ; sinon le bouton allume ou éteint la bulle.
+$("#bulle").addEventListener("click", () => {
+  const on = !(bulleReglage?.permise && bulleReglage?.active);
+  reglerBulle({ active: on, demander: on && !bulleReglage?.permise });
+});
+reglerBulle();
 $("#maj").addEventListener("click", async (ev) => {
   const bouton = ev.currentTarget;
   bouton.textContent = "mise à jour…"; bouton.disabled = true;
