@@ -4631,7 +4631,7 @@ async function ecranAllume() {
 
 // ═══════════════════════════════════════════ Musique (lecteur privé, mp3 dans IndexedDB)
 // Les musiques de séance restent dans le navigateur du téléphone (jamais sur GitHub) : ajoutées une fois
-// par sélection de fichiers, stockées en IndexedDB (blobs), jouées hors-ligne. La playlist (l'ordre) et
+// par sélection de fichiers, stockées en IndexedDB (blobs), jouées hors-ligne. La liste entière (l'ordre), les deux playlists et
 // les réglages (aléatoire, piste en cours) sont dans localStorage. MediaSession = commandes sur l'écran
 // verrouillé et boutons casque. Rien n'est envoyé à un serveur.
 let mdb = null;
@@ -4661,6 +4661,32 @@ let reglMus = lire("carnet:musique", { alea: false, i: -1 });
 const sauverMus = () => ecrire("carnet:musique", reglMus);
 let musSupprConfirm = null, musSupprT = null;   // confirmation en deux temps avant de supprimer une piste
 const audioEl = () => document.getElementById("audio");
+// Les icônes du lecteur : dessinées, car ⏸ ou ⏮ sortent en emoji de couleur sur Android.
+const svgMus = (d, plein = true) => `<svg viewBox="0 0 24 24" class="${plein ? "plein" : ""}" aria-hidden="true">${d}</svg>`;
+const ICO_MUS = {
+  lecture: svgMus(`<path d="M8 5.5v13l10.5-6.5z"/>`),
+  pause: svgMus(`<rect x="6.5" y="5" width="3.6" height="14" rx="1.2"/><rect x="13.9" y="5" width="3.6" height="14" rx="1.2"/>`),
+  prec: svgMus(`<path d="M19 6v12l-9.5-6z"/><rect x="5" y="5.5" width="2.6" height="13" rx="1"/>`),
+  suiv: svgMus(`<path d="M5 6v12l9.5-6z"/><rect x="16.4" y="5.5" width="2.6" height="13" rx="1"/>`),
+  liste: svgMus(`<path d="M4 7h16M4 12h16M4 17h10"/>`, false),
+  motivation: svgMus(`<path d="M12 3c.6 3.4 5.5 5.6 5.5 10.6A5.5 5.5 0 0 1 12 20.5a5.5 5.5 0 0 1-5.5-5.7c0-2 1-3.5 2.200-4.6.3 1.5 1 2.3 1.9 2.7C10.200 9.300 10.600 5.600 12 3z"/>`, false),
+  sport: svgMus(`<path d="M3 10v4M6 7v10M18 7v10M21 10v4M6 12h12"/>`, false),
+};
+// Les deux playlists : des noms de pistes, dans l'ordre de la liste entière. Une piste peut être dans les deux.
+// reglMus.vue = celle affichée, reglMus.file = celle qui joue ("" : toutes) : ranger ses musiques ne change pas ce qui joue.
+const LISTES_MUS = { motivation: "Motivation", sport: "Sport" };
+const listesMus = () => ({ motivation: [], sport: [], ...lire("carnet:listes-musique", {}) });
+function pistesDe(id) {
+  const l = playlist();
+  if (!LISTES_MUS[id]) return l;
+  const dedans = new Set(listesMus()[id]);
+  return l.filter((nom) => dedans.has(nom));
+}
+function rangerPiste(nom, id) {   // dedans : retirée ; dehors : ajoutée
+  const t = listesMus();
+  t[id] = t[id].includes(nom) ? t[id].filter((x) => x !== nom) : [...t[id], nom];
+  ecrire("carnet:listes-musique", t);
+}
 const sansExt = (nom) => nom.replace(/\.[^.]+$/, "");
 let urlPiste = null;
 
@@ -4679,30 +4705,42 @@ async function jouerPiste(nom) {
   if (onglet === "musique") dessiner();
 }
 function basculerMus() {
-  const a = audioEl(), l = playlist();
-  if (!a.src) { if (l.length) jouerPiste(l[reglMus.i] || l[0]); return; }
+  const a = audioEl();
+  if (!a.src) {   // rien de chargé : la playlist affichée, ou celle de la dernière fois hors de l'onglet
+    if (onglet === "musique") reglMus.file = reglMus.vue || "";
+    const tout = playlist(), l = pistesDe(reglMus.file).length ? pistesDe(reglMus.file) : tout, nom = tout[reglMus.i];
+    if (l.length) jouerPiste(l.includes(nom) ? nom : l[0]);
+    return;
+  }
   if (a.paused) a.play().catch(() => {}); else a.pause();
   majMini();
 }
+// La piste d'après (d = 1) ou d'avant (-1) dans la playlist qui joue ; vidée entre-temps, toutes les pistes.
+function nomVoisin(d) {
+  const tout = playlist(), file = pistesDe(reglMus.file), l = file.length ? file : tout, nom = tout[reglMus.i];
+  if (reglMus.alea) {
+    const autres = l.filter((x) => x !== nom);
+    if (autres.length) return autres[Math.floor(Math.random() * autres.length)];
+  }
+  const rang = (x) => tout.indexOf(x);
+  return (d > 0 ? l.find((x) => rang(x) > reglMus.i) ?? l[0] : l.filter((x) => rang(x) < reglMus.i).at(-1) ?? l.at(-1)) ?? null;
+}
 function pisteVoisine(d) {
-  const l = playlist();
-  if (!l.length) return;
-  let i;
-  if (reglMus.alea && l.length > 1) { do { i = Math.floor(Math.random() * l.length); } while (i === reglMus.i); }
-  else i = ((reglMus.i + d) % l.length + l.length) % l.length;
-  jouerPiste(l[i]);
+  const nom = nomVoisin(d);
+  if (nom) jouerPiste(nom);
 }
 async function ajouterMusiques(files) {
-  const l = playlist();
+  const l = playlist(), vue = LISTES_MUS[reglMus.vue] ? reglMus.vue : "";   // ajoutées depuis une playlist : rangées dedans
   let n = 0;
   for (const f of files) {
     if (!/\.mp3$/i.test(f.name) && !/audio|mpeg/i.test(f.type)) continue;
     try { await pisteAjouter(f.name, f); } catch { continue; }
     if (!l.includes(f.name)) l.push(f.name);
+    if (vue && !listesMus()[vue].includes(f.name)) rangerPiste(f.name, vue);
     n++;
   }
   setPlaylist(l);
-  toast(`${n} musique${n > 1 ? "s" : ""} ajoutée${n > 1 ? "s" : ""}`);
+  toast(`${n} musique${n > 1 ? "s" : ""} ajoutée${n > 1 ? "s" : ""}${vue ? ` à « ${LISTES_MUS[vue]} »` : ""}`);
   majMini();
   if (onglet === "musique") dessiner();
 }
@@ -4719,11 +4757,17 @@ function annulerSuppr() {
 }
 async function supprimerMusique(nom) {
   try { await pisteSupprimer(nom); } catch {}
-  const l = playlist().filter((x) => x !== nom);
-  setPlaylist(l);
-  if (reglMus.i >= l.length) { reglMus.i = l.length - 1; sauverMus(); }
+  oublierPiste(nom);
   majMini();
   if (onglet === "musique") dessiner();
+}
+function oublierPiste(nom) {
+  const avant = playlist(), courante = avant[reglMus.i], l = avant.filter((x) => x !== nom);
+  setPlaylist(l);
+  for (const id in LISTES_MUS) if (listesMus()[id].includes(nom)) rangerPiste(nom, id);
+  // La piste en cours garde son titre : son rang baisse quand une piste d'avant elle disparaît.
+  reglMus.i = l.includes(courante) ? l.indexOf(courante) : Math.min(reglMus.i, l.length - 1);
+  sauverMus();
 }
 function majMedia(nom) {
   if (!("mediaSession" in navigator)) return;
@@ -4739,11 +4783,11 @@ function majMini() {
   if (!l.length) { el.className = "miniplayer"; el.innerHTML = ""; return; }
   const nom = l[reglMus.i] || null, joue = a.src && !a.paused;
   el.className = "miniplayer actif";
-  el.innerHTML = `<button data-mus="prec" aria-label="Précédent">⏮</button>`
-    + `<button data-mus="play" class="play" aria-label="${joue ? "Pause" : "Lecture"}">${joue ? "⏸" : "▶"}</button>`
-    + `<button data-mus="suiv" aria-label="Suivant">⏭</button>`
+  el.innerHTML = `<button data-mus="prec" aria-label="Précédent">${ICO_MUS.prec}</button>`
+    + `<button data-mus="play" class="play" aria-label="${joue ? "Pause" : "Lecture"}">${joue ? ICO_MUS.pause : ICO_MUS.lecture}</button>`
+    + `<button data-mus="suiv" aria-label="Suivant">${ICO_MUS.suiv}</button>`
     + `<div class="titre">${nom ? esc(sansExt(nom)) : "Choisis une musique"}</div>`
-    + `<button data-onglet="musique" class="liste" aria-label="Playlist">☰</button>`;
+    + `<button data-onglet="musique" class="liste" aria-label="Playlist">${ICO_MUS.liste}</button>`;
 }
 function musique() {
   const l = playlist(), a = audioEl();
@@ -4752,12 +4796,22 @@ function musique() {
     + `<button class="mus-alea ${reglMus.alea ? "on" : ""}" data-mus="alea">🔀 Aléatoire</button></div>`;
   if (!l.length)
     return h + `<p class="mus-vide">Aucune musique pour l'instant. « Ajouter des musiques » puis choisis tes mp3 depuis le téléphone : ils restent dans l'appli, se lisent hors-ligne et ne sont envoyés nulle part.</p>`;
-  h += `<div class="mus-liste">` + l.map((nom, i) =>
-    `<div class="mus-piste ${i === reglMus.i ? "courant" : ""}" data-mus="jouer" data-nom="${esc(nom)}">`
-    + `<span class="mus-i">${i === reglMus.i && a.src && !a.paused ? "▶" : i + 1}</span>`
+  const vue = LISTES_MUS[reglMus.vue] ? reglMus.vue : "", t = listesMus(), vues = pistesDe(vue);
+  const filtre = (id, nom, n) => `<button class="${vue === id ? "choisi" : ""}" data-mus="vue" data-liste="${id}" aria-pressed="${vue === id}">${ICO_MUS[id] || ""}${nom} <span>${n}</span></button>`;
+  h += `<div class="mus-listes">${filtre("", "Toutes", l.length)}${Object.entries(LISTES_MUS).map(([id, nom]) => filtre(id, nom, pistesDe(id).length)).join("")}</div>`;
+  if (!vues.length)
+    return h + `<p class="mus-vide">Aucune musique dans « ${LISTES_MUS[vue]} ». Dans « Toutes », touche l'icône ${LISTES_MUS[vue]} à droite d'une musique pour la ranger ici.</p>`;
+  const courante = l[reglMus.i];
+  h += `<div class="mus-liste">` + vues.map((nom, i) =>
+    `<div class="mus-piste ${nom === courante ? "courant" : ""}" data-mus="jouer" data-nom="${esc(nom)}">`
+    + `<span class="mus-i">${nom === courante && a.src && !a.paused ? ICO_MUS.lecture : i + 1}</span>`
     + `<span class="mus-nom">${esc(sansExt(nom))}</span>`
-    + `<button class="mus-suppr ${musSupprConfirm === nom ? "confirm" : ""}" data-mus="suppr" data-nom="${esc(nom)}" aria-label="Supprimer">${musSupprConfirm === nom ? "Supprimer ?" : "✕"}</button></div>`).join("")
-    + `</div><p class="mus-pied">${l.length} musique${l.length > 1 ? "s" : ""} · stockées dans le téléphone</p>`;
+    + Object.entries(LISTES_MUS).map(([id, titre]) => { const dedans = t[id].includes(nom);
+      return `<button class="mus-ranger ${dedans ? "on" : ""}" data-mus="ranger" data-liste="${id}" data-nom="${esc(nom)}" aria-pressed="${dedans}" aria-label="${titre}">${ICO_MUS[id]}</button>`; }).join("")
+    // ✕ efface la piste du téléphone : pas dans une playlist, où il se lirait « retirer d'ici » (l'icône allumée le fait).
+    + (vue ? "" : `<button class="mus-suppr ${musSupprConfirm === nom ? "confirm" : ""}" data-mus="suppr" data-nom="${esc(nom)}" aria-label="Supprimer">${musSupprConfirm === nom ? "Supprimer ?" : "✕"}</button>`)
+    + `</div>`).join("")
+    + `</div><p class="mus-pied">${vues.length} musique${vues.length > 1 ? "s" : ""} · stockées dans le téléphone</p>`;
   return h;
 }
 function musiqueClic(ev) {
@@ -4776,13 +4830,16 @@ function musiqueClic(ev) {
   else if (a === "suiv") pisteVoisine(1);
   else if (a === "prec") pisteVoisine(-1);
   else if (a === "alea") { reglMus.alea = !reglMus.alea; sauverMus(); if (onglet === "musique") dessiner(); }
-  else if (a === "jouer") jouerPiste(b.dataset.nom);
+  else if (a === "vue") { reglMus.vue = b.dataset.liste; sauverMus(); dessiner(); }
+  else if (a === "ranger") { rangerPiste(b.dataset.nom, b.dataset.liste); dessiner(); }
+  else if (a === "jouer") { reglMus.file = reglMus.vue || ""; jouerPiste(b.dataset.nom); }
 }
 audioEl().addEventListener("ended", () => pisteVoisine(1));
 audioEl().addEventListener("play", majMini);
 audioEl().addEventListener("pause", majMini);
 document.getElementById("fichier-musique").addEventListener("change", (ev) => {
-  if (ev.target.files?.length) ajouterMusiques(ev.target.files);
+  // Copie : vider le champ, juste après, vide aussi ev.target.files, et seule la première piste était ajoutée.
+  if (ev.target.files?.length) ajouterMusiques([...ev.target.files]);
   ev.target.value = "";
 });
 document.addEventListener("click", musiqueClic);

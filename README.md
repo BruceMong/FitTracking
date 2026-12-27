@@ -73,6 +73,11 @@ service worker) pour noter ses séries au téléphone, à la salle, même sans r
 - **Écran de fin de séance (v77, 2026-12-10)** : terminer au téléphone ouvre une feuille (`feuilleBilan`) : séries, durée, exercices
   mieux que la dernière fois, records avec ce qu'ils battent, paliers, trophées du jour, pas sur la carte, note. « Voir le bilan »
   la rouvre ; une fin venue de la montre ne l'ouvre pas d'elle-même. La durée d'une séance terminée ne bouge plus.
+- **Playlists (v78, 2026-12-19)** : dans Musique, « Motivation » et « Sport » (`carnet:listes-musique`, des noms de pistes). Dans
+  chaque ligne, la flamme et l'haltère rangent ou retirent la piste, qui peut être dans les deux. Une piste lancée depuis une
+  playlist y enchaîne les suivantes ; regarder l'autre ne change pas ce qui joue. Des mp3 ajoutés depuis une playlist y sont
+  rangés. ✕ (effacer du téléphone) n'est que dans « Toutes ». Icônes du lecteur dessinées (⏸ sortait en emoji sur Android).
+  Tests : `test/musique.test.mjs`.
 - **Séance, deux vues** : l'onglet s'ouvre sur la vue **Exercice** (voir plus bas), ☰ bascule sur la **Liste** (une carte
   allégée par exercice : nom, dernière fois, mémo, cible, pastilles de séries ; un toucher sur la carte ouvre l'exercice).
   « Ajouter un exercice » est en bas de la Liste.
