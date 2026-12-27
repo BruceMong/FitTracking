@@ -1,7 +1,7 @@
 // Hors ligne : l'appli elle-même vient du cache (la salle capte mal), les appels à la base
 // passent toujours par le réseau — les séances en attente sont gardées par app.js.
-const VERSION = "fittracking-v77";
-const FICHIERS = ["./", "index.html", "app.js", "fiches.js", "pictos.js", "corps.js", "niveaux.js", "carte.js", "montre.js", "pont.js", "tony.js", "tony/neutre.jpg", "tony/content.jpg", "tony/sceptique.jpg", "tony/severe.jpg", "tony/repos.jpg", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png", "polices/sora-600.woff2", "polices/sora-700.woff2"];
+const VERSION = "fittracking-v79";
+const FICHIERS = ["./", "index.html", "app.js", "fiches.js", "modeles.js", "trois/catalogue.js", "pictos.js", "corps.js", "niveaux.js", "carte.js", "montre.js", "pont.js", "tony.js", "tony/neutre.jpg", "tony/content.jpg", "tony/sceptique.jpg", "tony/severe.jpg", "tony/repos.jpg", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png", "polices/sora-600.woff2", "polices/sora-700.woff2"];
 // Les photos des fiches d'exercice (~1 Mo), en cache dès l'installation : la salle capte mal.
 const IMAGES = [
   "fiches/Band_Pull_Apart-0.jpg",
@@ -161,7 +161,7 @@ self.addEventListener("install", (e) => {
 
 self.addEventListener("activate", (e) => {
   e.waitUntil(caches.keys()
-    .then((ks) => Promise.all(ks.filter((k) => k !== VERSION && k !== MONTRE && k !== VIDEOS).map((k) => caches.delete(k))))
+    .then((ks) => Promise.all(ks.filter((k) => k !== VERSION && k !== MONTRE && k !== VIDEOS && k !== MODELES).map((k) => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 
@@ -173,7 +173,8 @@ self.addEventListener("activate", (e) => {
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET" || url.origin !== location.origin) return;
-  e.respondWith(caches.open(VERSION).then(async (c) => {
+  const en3d = /\/trois\/(?:data\/|lecteur\.js$)/.test(url.pathname);
+  e.respondWith(caches.open(en3d ? MODELES : VERSION).then(async (c) => {
     const garde = await c.match(e.request, { ignoreSearch: true });
     if (garde) return garde;
     try {
@@ -199,6 +200,9 @@ let attente = null;
 const MONTRE = "carnet-montre";
 // Les vidéos des fiches (app.js, `videoDe`) : lues dans la base avec la clé, gardées d'une version à l'autre.
 const VIDEOS = "carnet-videos";
+// Les modèles 3D (trois/) et leur lecteur : gardés d'une version à l'autre, pris à l'ouverture d'une fiche ou préchargés par
+// la page. Le nom suit leur contenu (écrit par outils/modeles-3d.mjs) : changés, ils sont repris au serveur.
+const MODELES = "carnet-3d-6841c6a7bb";
 const lireMontre = async (cle) => { const r = await (await caches.open(MONTRE)).match(cle); return r ? r.json() : []; };
 const ecrireMontre = async (cle, v) => (await caches.open(MONTRE)).put(cle, new Response(JSON.stringify(v)));
 const journal = async (quoi) => ecrireMontre("journal", [...(await lireMontre("journal")), { t: Date.now(), quoi }].slice(-12));

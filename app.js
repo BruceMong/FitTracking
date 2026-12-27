@@ -10,6 +10,7 @@
 // dès que le réseau revient. Une séance = un document par jour, réécrit en entier.
 
 import { FICHES, SOINS, DEMOS } from "./fiches.js";
+import { MODELES, NOTES_3D, MUSCLES_3D, ERREURS_3D } from "./modeles.js";
 import { pictosDe } from "./pictos.js";
 import { CORPS } from "./corps.js";
 import { BAREMES, PALIERS, CONVERSIONS, BARRE_GUIDEE, niveauExo, viserSeuil, niveauxParGroupe, texteNote, palierDeNote, trophees } from "./niveaux.js";
@@ -2588,7 +2589,10 @@ let videosPrechargees = false;
 async function prechargerVideos() {
   if (videosPrechargees || !cle || typeof caches === "undefined") return;
   videosPrechargees = true;
-  const ids = [...new Set(Object.values(ctx?.programme || {}).flat().map((n) => DEMOS[n]).filter(Boolean))];
+  const noms = [...new Set(Object.values(ctx?.programme || {}).flat())];
+  await precharger3d(noms);
+  // La vidéo ne sert plus que de secours : préchargée seulement pour un exercice sans modèle 3D.
+  const ids = [...new Set(noms.filter((n) => !MODELES[n] || !peut3d()).map((n) => DEMOS[n]).filter(Boolean))];
   for (const id of ids) if (!(await videoEnCache(id))) { await videoDe(id); if (videosAbsentes.has(id) && !navigator.onLine) break; }
 }
 // La fiche ouverte : sa vidéo à la place des photos, dès qu'elle est là ; sinon les photos restent.
@@ -2606,11 +2610,108 @@ async function montrerDemo(nom) {
   v.play?.()?.catch?.(() => {});
 }
 
+// ───── Le modèle 3D de la fiche (modeles.js, trois/) : le geste animé, qu'on tourne au doigt, les muscles colorés, les
+// erreurs fréquentes montrées sur le corps. Il remplace photos et vidéo dès qu'il est prêt ; sans WebGL ou sans réseau la
+// première fois, la vidéo puis les photos restent. Le lecteur (three.js) ne se charge qu'à la première fiche ouverte.
+let lecteur3d = null, demande3d = 0;
+const peut3d = () => typeof WebGL2RenderingContext !== "undefined" && typeof DecompressionStream !== "undefined";
+function arreter3d() {
+  demande3d++;
+  const l = lecteur3d;
+  lecteur3d = null;
+  if (!l) return;
+  l.dispose();
+  l.renderer?.forceContextLoss?.();   // rendre tout de suite la carte graphique : les contextes WebGL sont comptés
+}
+function html3d(nom, m) {
+  const note = NOTES_3D[nom];
+  return `<div class="f-scene"><canvas aria-label="Modèle 3D : ${esc(nom)}. Glisser pour tourner."></canvas>
+      <div class="f-lecture"><button data-3d-vitesse aria-pressed="false">Ralenti</button><button data-3d-pause>Pause</button></div></div>
+    <div class="f-puces" role="group" aria-label="Muscles">${m.muscles.map(([x, part], i) => `<button data-3d-muscle="${i + 1}" aria-pressed="false"><i style="opacity:${Math.max(.3, part)}"></i>${esc(MUSCLES_3D[x] || x)}</button>`).join("")}</div>
+    <div class="f-titre">Voir une erreur</div>
+    <div class="f-puces" role="group" aria-label="Erreurs fréquentes">${m.erreurs.map(([, , x], i) => `<button data-3d-erreur="${i}" aria-pressed="false">${esc(ERREURS_3D[x] || x)}</button>`).join("")}</div>
+    <div class="f-onglets f-compare" hidden><button data-3d-faux="1" class="choisi">L'erreur</button><button data-3d-faux="0">Le bon geste</button></div>
+    ${note ? `<div class="sous">${esc(note)}</div>` : ""}`;
+}
+async function montrer3d(nom) {
+  const id = MODELES[nom];
+  if (!id || !peut3d()) return false;
+  const moi = demande3d;
+  let l = null;
+  try {
+    const [{ CATALOGUE }, { ExercisePlayer }] = await Promise.all([import("./trois/catalogue.js"), import("./trois/lecteur.js")]);
+    const m = CATALOGUE[id], bloc = document.createElement("div");
+    if (moi !== demande3d) return true;   // la fiche a été fermée ou changée entre-temps
+    bloc.className = "f-3d";
+    bloc.innerHTML = html3d(nom, m);
+    const toile = bloc.querySelector("canvas");
+    l = new ExercisePlayer(toile, { data: "trois/data", accent: "#f0443a" });
+    toile.style.touchAction = "pan-y";   // glisser à l'horizontale tourne le corps, à la verticale fait défiler la fiche
+    await l.load(id, "male", m.muscles.map((x) => x[1]));
+    if (moi !== demande3d) { l.dispose(); l.renderer?.forceContextLoss?.(); return true; }
+    const fc = $("#fiche-contenu"), place = fc.querySelector(".f-images, .f-pictos, .f-demo");
+    if (place) place.replaceWith(bloc); else fc.prepend(bloc);
+    fc.prepend(...fc.querySelectorAll("h2, .f-en"));   // le nom au-dessus : le modèle et ses boutons le repousseraient hors de l'écran
+    lecteur3d = l;
+    bloc.addEventListener("click", (ev) => clic3d(ev, bloc, m));
+    return true;
+  } catch (err) {
+    console.warn("modèle 3D indisponible", err);
+    try { l?.dispose(); l?.renderer?.forceContextLoss?.(); } catch {}
+    return moi !== demande3d;
+  }
+}
+function clic3d(ev, bloc, m) {
+  const b = ev.target.closest("button"), l = lecteur3d;
+  if (!b || !l) return;
+  const d = b.dataset, enfonce = b.getAttribute("aria-pressed") === "true";
+  const presser = (sel, x) => bloc.querySelectorAll(sel).forEach((y) => y.setAttribute("aria-pressed", String(y === x)));
+  const comparer = (faux) => bloc.querySelectorAll("[data-3d-faux]").forEach((y) => y.classList.toggle("choisi", y.dataset["3dFaux"] === (faux ? "1" : "0")));
+  const erreur = (i) => { const [e, region] = m.erreurs[i]; return { id: e, region }; };
+  if ("3dPause" in d) {
+    if (l.playing) l.pause(); else l.play();
+    b.textContent = l.playing ? "Pause" : "Lecture";
+  } else if ("3dVitesse" in d) {
+    l.speed = enfonce ? 1 : 0.4;
+    b.setAttribute("aria-pressed", String(!enfonce));
+  } else if (d["3dMuscle"]) {   // un muscle seul ; le retoucher les remontre tous
+    presser("[data-3d-erreur]", null);
+    bloc.querySelector(".f-compare").hidden = true;
+    l.compare(null);
+    presser("[data-3d-muscle]", enfonce ? null : b);
+    l.select(enfonce ? 0 : Number(d["3dMuscle"]));
+  } else if (d["3dErreur"]) {
+    presser("[data-3d-muscle]", null);
+    l.select(0);
+    presser("[data-3d-erreur]", enfonce ? null : b);
+    bloc.querySelector(".f-compare").hidden = enfonce;
+    comparer(true);
+    l.compare(enfonce ? null : erreur(Number(d["3dErreur"])));
+  } else if (d["3dFaux"]) {
+    const choisie = bloc.querySelector('[data-3d-erreur][aria-pressed="true"]');
+    if (!choisie) return;
+    comparer(d["3dFaux"] === "1");
+    l.compare(erreur(Number(choisie.dataset["3dErreur"])), d["3dFaux"] === "1");
+  }
+}
+// Les modèles du programme, un fichier à la fois, par le service worker qui les garde : prêts à la salle.
+async function precharger3d(noms) {
+  if (!peut3d() || !navigator.serviceWorker?.controller || navigator.connection?.saveData) return;
+  try {
+    const { CATALOGUE } = await import("./trois/catalogue.js");
+    const ids = [...new Set(noms.map((n) => MODELES[n]).filter(Boolean))];
+    const f = new Set(ids.length ? ["trois/lecteur.js", "trois/data/skins/male.jpg"] : []);
+    for (const id of ids) for (const x of CATALOGUE[id].fichiers) f.add(`trois/data/${x}.gz`);
+    for (const u of f) if (!(await caches.match(u))) await (await fetch(u)).arrayBuffer();
+  } catch {}   // réseau coupé : la suite à la prochaine ouverture
+}
+
 // Fiche d'un exercice : la machine en photo (départ, arrivée), son nom anglais pour la reconnaître
 // ou demander à la salle, les muscles, trois consignes, l'erreur à éviter, et le mémo de réglage.
 // Les exercices de posture viennent de reels : `dosage` (séries, durée tenue) et `reels` (la vidéo
 // d'origine, la meilleure démonstration du geste) ; `img` manque quand free-exercise-db n'a pas l'exercice.
 function ouvrirFiche(nom) {
+  arreter3d();
   const f = FICHES[nom], mm = memo(nom);
   // Les photos de free-exercise-db, ou à défaut les schémas dessinés (pictos.js) : un rappel d'un coup d'œil.
   const images = f.img ? `<div class="f-images">${[0, 1].map((i) => `<figure><img src="fiches/${f.img}-${i}.jpg" alt="" loading="lazy"><figcaption>${i ? "arrivée" : "départ"}</figcaption></figure>`).join("")}</div>` : pictosDe(nom);
@@ -2634,8 +2735,9 @@ function ouvrirFiche(nom) {
   $("#fiche-contenu").dataset.nom = nom;
   $("#fiche").showModal();
   $("#fiche").scrollTop = 0;   // une fiche s'ouvre toujours en haut, sur les images
-  montrerDemo(nom);
+  montrer3d(nom).then((ok) => { if (!ok) montrerDemo(nom); });
 }
+$("#fiche").addEventListener("close", arreter3d);
 // Un jour du calendrier (Progrès) : sa séance, en lecture seule. Le détail vient des séances connues du téléphone
 // (90 jours côté serveur) ; plus ancien, il ne reste que le type et le nombre de séries (calendrier du PC).
 function ouvrirJour(iso) {

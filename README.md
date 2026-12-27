@@ -33,6 +33,13 @@ service worker) pour noter ses séries au téléphone, à la salle, même sans r
   anglais, les muscles, trois consignes, l'erreur à éviter et le mémo de réglage. Textes dans `fiches.js`
   (clé = nom exact de `sante/sport/exercices.md`), photos de free-exercise-db (domaine public) dans
   `fiches/`, mises en cache à l'installation pour marcher sans réseau.
+- **Modèles 3D des fiches** (depuis le 2026-12-27) : 81 exercices sur 134 montrent le geste en 3D, à la place de la vidéo et
+  des photos : on tourne le corps au doigt, on isole un muscle, on compare une erreur fréquente au bon geste, ralenti et
+  pause. Tirés de [TalktoFit 3D Exercises](https://github.com/cihataykas/talktofit-3d-exercises) et de gym3d (licences MIT,
+  `trois/LICENCES.txt`), donc publiables ici. `modeles.js` : nom exact → modèle, notes et traductions ; `trois/` (18 Mo) est
+  écrit par `node outils/modeles-3d.mjs <copie du dépôt>`, jamais à la main. Le lecteur ne se charge qu'à la première fiche ;
+  les modèles du programme sont préchargés dans un cache qui survit aux versions. Sans WebGL ou sans réseau la première
+  fois : la vidéo, sinon les photos. Tests : `test/modeles-3d.test.mjs`.
 - **Vidéos des fiches** (depuis le 2026-12-09) : une courte vidéo de démonstration par exercice (mp4 en boucle, 30 à
   160 Ko), à la place des photos dans la fiche dès qu'elle est là. Tirées de l'appli RepLog (github.com/Nerumir/RepLog),
   qui les tient de movekit.com sans licence dite : elles ne sont donc **jamais dans ce dépôt** (public). Elles vivent dans
