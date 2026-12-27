@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { chargerCarnet } from "./banc.mjs";
-import { JOUR, DC, TRI, ctxPush, avecCtxSansSs, enCours } from "./fixtures.mjs";
+import { JOUR, DC, TRI, ctxPush, avecCtx, avecCtxSansSs, enCours } from "./fixtures.mjs";
 
 const q = JSON.stringify;
 const avecCle = (plus = {}) => avecCtxSansSs({ "carnet:cle": "cle-essai", ...plus });
@@ -230,16 +230,40 @@ test("superset : la réserve de la première série de la paire est redemandée 
   assert.doesNotMatch(b.json(`corpsGrand("repos")`), /data-effort-avant/);
 });
 
-test("repos fini : la série se valide d'ici, un seul bouton (plus de « Go »)", async () => {
+test("repos fini : « Go » d'abord, sans rien noter ; « Série faite » sur l'écran suivant (Bruce, 2026-12-27)", async () => {
   const b = await chargerCarnet({ stockage: avecCle(vueExo) });
   b.evaluer(`dessiner(); validerSerie(${q(DC)}); minu.fin = Date.now() - 1000`);
   const h = b.json(`corpsGrand("fini")`);
-  assert.match(h, /data-g="faite">Série 2 faite/);
-  assert.doesNotMatch(h, /data-g="go"/);   // audit du 2026-12-08 : un seul mot pour reprendre
-  assert.match(h, /data-pm="c"/);
-  b.evaluer(`clicGrand({ target: { closest: (s) => (s === "[data-g]" ? { dataset: { g: "faite" } } : null) } })`);
-  assert.equal(b.json(`doc.exos[0].series.length`), 2);
-  assert.equal(b.json("minu.mode"), "repos");
+  assert.match(h, /data-g="go">Go</);
+  assert.doesNotMatch(h, /data-cocher|Série 2 faite/);
+  b.evaluer(`clicGrand({ target: { closest: (s) => (s === "[data-g]" ? { dataset: { g: "go" } } : null) } })`);
+  assert.equal(b.json(`doc.exos[0].series.length`), 1);
+  assert.equal(b.json("minu"), null);
+  assert.match(b.json(`corpsGrand(etatGrand())`), /data-cocher>Série 2 faite/);
+});
+
+test("un second appui juste après un bouton du bas ne compte pas ; −15 / +15 se touchent à la suite", async () => {
+  const b = await chargerCarnet({ stockage: avecCle(vueExo) });
+  const appui = (min, t) => b.evaluer(`ecranChangeA ??= -Infinity; filtrerRebond({ stopPropagation() {}, preventDefault() {}, target: { closest: () => ({ dataset: ${JSON.stringify(min ? { min } : {})} }) } }, ${t})`);
+  assert.equal(appui(null, 10000), false);
+  assert.equal(appui(null, 10300), true);
+  assert.equal(appui(null, 10800), false);
+  assert.equal(appui("-15", 12000), false);
+  assert.equal(appui("-15", 12100), false);
+});
+
+test("« Go » de la ligne compacte (Liste, autre onglet) ouvre l'écran de la série", async () => {
+  const b = await chargerCarnet({ stockage: avecCle(vueExo) });
+  b.evaluer(`dessiner(); validerSerie(${q(DC)}); minu.fin = Date.now() - 1000; onglet = "musique"; dessiner();
+    clicMinuteur({ target: { closest: (s) => (s === "[data-min]" ? { dataset: { min: "stop" } } : null) } })`);
+  assert.deepEqual(b.json("[onglet, vue, grandVu, minu]"), ["seance", "exercice", true, null]);
+});
+
+test("superset : pas de pile de plaques sous la question de la réserve", async () => {
+  const b = await chargerCarnet({ stockage: avecCtx({ "carnet:cle": "cle-essai", ...vueExo }) });
+  b.evaluer(`ouvert = "Triceps poulie basse"; dessiner(); validerSerie("Triceps poulie basse"); dessiner()`);
+  assert.equal(b.json("minu.mode"), "superset");
+  assert.doesNotMatch(b.json(`corpsGrand("serie")`), /g-pile/);
 });
 
 test("posture sans schéma : le dosage de la fiche fait le schéma (2 × 15), et le bilan ne parle pas de lest", async () => {

@@ -4154,7 +4154,13 @@ function clicMinuteur(ev) {
   const a = b.dataset.min;
   // Comme « Go / Passer » de la vue Exercice : l'exercice proposé s'ouvre (après une paire de superset, la ligne
   // compacte laissait sinon l'autre exercice de la paire, et l'ordre s'inversait).
-  if (a === "stop") return passerRepos() || arreterRepos();
+  if (a === "stop") {
+    const repos = minu.mode === "repos", fait = passerRepos() || arreterRepos();
+    // « Go » (ou « Passer ») depuis la Liste ou un autre onglet : l'écran de la série, pour la faire puis la valider. La ligne
+    // disparaissait sans rien ouvrir (2026-12-27).
+    if (repos && !grandVu && exoGrand()) { allerAuRepos(); dessiner(); }
+    return fait;
+  }
   if (a === "repos-seul") {   // débrancher le superset pour la séance et faire un repos normal
     const from = minu.ssFrom, partner = minu.nom;
     if (from && partner) couperSuperset(from, partner, true);
@@ -4236,6 +4242,7 @@ function allerExercice(nom) {
   exoChoisi = minu ? null : nom;   // avec un minuteur, il ressortirait après « Go »
   if (!minu && resteSeries(nom)) { ouvert = nom; oublierChoixSuivant(); }
   vueAuto = false; vue = "exercice"; ecrire("carnet:vue", { vue, jour });
+  ecranChangeA = Date.now();   // un second appui sur la carte tomberait dans la vue qui vient de s'ouvrir
 }
 // L'exercice choisi à la montre (« Exercices ») : le téléphone se place dessus, comme si on l'avait touché ici (demande
 // de Bruce du 2026-12-07 : « si je sélectionne un autre exo sur ma montre, même si je ne l'ai pas commencé, l'app
@@ -4252,6 +4259,7 @@ function allerAuRepos() {
   // partenaire d'un superset ou le choix fait à la montre.
   finAConfirmer = false; consulte = null; exoChoisi = null;
   vueAuto = false; vue = "exercice"; ecrire("carnet:vue", { vue, jour });
+  ecranChangeA = Date.now();
 }
 function allerListe() { vueAuto = false; vue = "liste"; exoChoisi = null; ecrire("carnet:vue", { vue, jour }); }
 // ☰ et « Voir la séance » : l'entrée d'historique de la vue Exercice est retirée (history.back), et c'est son popstate
@@ -4358,7 +4366,8 @@ function reglageGrand(nom) {
 }
 
 // La charge dessinée à côté du réglage : pile de plaques, râtelier d'haltères, ou échelle de répétitions au poids du corps.
-// Seulement sur un écran assez haut (index.html) : en fenêtre réduite, les − / + suffisent.
+// Seulement sur un écran assez haut (720 px, index.html) : en fenêtre réduite, les − / + suffisent. Pas dans un superset : la question
+// de la réserve de l'autre exercice prend la place, et la pile poussait les répétitions hors de l'écran.
 function pileGrand(nom) {
   const { l, mode, pas } = aFaire(nom), { der } = lignesDe(nom);
   if (!l || mode !== "charge" || l.c == null) return "";
@@ -4485,7 +4494,7 @@ function corpsGrand(etat) {
       <div class="g-actions"><button class="g-second" data-reprendre>Reprendre la séance</button>
         <button class="g-principal" data-g="liste">Voir la séance</button></div>` : fini ? `<div class="g-milieu"></div>
       <div class="g-actions">${autre ? `<button class="g-second" data-g="suiv">Exercice suivant ›</button>` : ""}
-        <button class="g-principal" data-g="une-de-plus">+ une série</button></div>` : `<div class="g-milieu">${pileGrand(nom)}${reglageGrand(nom)}${
+        <button class="g-principal" data-g="une-de-plus">+ une série</button></div>` : `<div class="g-milieu">${ss ? "" : pileGrand(nom)}${reglageGrand(nom)}${
         aFaire(nom).mode === "charge" && aFaire(nom).l?.c === null ? `<button class="g-lien" data-g="pdc">Sans charge : au poids du corps</button>` : ""}</div>
       ${ss ? zone(false) : ""}
       <div class="g-actions">${ss ? `<button class="g-second" data-min="repos-seul">Couper le superset</button>` : ""}
@@ -4534,14 +4543,10 @@ function corpsGrand(etat) {
     ${infos}${pastillesGrand(titre, true)}
     <div class="g-milieu"><div class="g-chrono" id="g-chrono"></div><div class="g-ensuite">${ensuite}</div>
       ${change ? `<button class="g-lien" data-g="plus">+ une série de ${esc(minu.nom)}</button>` : ""}</div>`;
-  // Repos fini : la série se valide d'ici (réglage compris), sans arrêt intermédiaire : revenu de la machine, un seul
-  // toucher. (« Go » n'est plus là : il ne faisait qu'arrêter le clignotement, et un mot de plus pour « reprendre ».)
-  if (etat === "fini") {
-    if (!nom) return `${tete}${zone(false, titre, true)}<div class="g-actions"><button class="g-go" data-g="go">Continuer</button></div>`;
-    const { k0 } = lignesDe(nom), { ech } = aFaire(nom);
-    return `${tete}${zone(true, titre, true)}<div class="g-actions">
-      <button class="g-principal" data-g="faite">${ech ? "Échauffement fait" : `Série ${k0 + 1} faite`}</button></div>`;
-  }
+  // Repos fini : « Go », je commence ; « Série N faite » vient sur l'écran suivant, comme à la montre (demande de Bruce du
+  // 2026-12-27 : sans montre, « quand le temps est écoulé, je peux juste valider la série »). Retiré le 2026-12-08, il
+  // manquait : rien ne disait qu'on était en train de faire la série, et un appui de trop la notait.
+  if (etat === "fini") return `${tete}${zone(false, titre, true)}<div class="g-actions"><button class="g-go" data-g="go">${nom ? "Go" : "Continuer"}</button></div>`;
   return `${tete}${zone(true, titre, true)}<div class="g-actions g-quatre">
     <button class="g-second g-ajuste" data-min="-15">−15 s</button><button class="g-second" data-min="pause">${minu.restant != null ? "Reprendre" : "Pause"}</button>
     <button class="g-second g-ajuste" data-min="15">+15 s</button><button class="g-second" data-g="go">Passer</button></div>`;
@@ -4602,8 +4607,6 @@ function clicGrand(ev) {
   if (cran?.cran != null || cran?.barreau != null) return reglerCran(cran);
   if (g === "pdc") { const nom = exoAffiche(), { l, ech } = nom ? aFaire(nom) : {}; if (l) regler(nom, l.k, ech, "c", 0); return dessiner(); }
   if (g === "go") { passerRepos(); return dessiner(); }
-  // « Série N faite » de l'écran du repos fini : comme « Go » puis « Série faite ».
-  if (g === "faite") { passerRepos(); const nom = exoGrand(); if (nom) { if (aFaire(nom).ech) cocherEchauffement(nom); else validerSerie(nom); } return dessiner(); }
   // Dernier exercice fini : « Terminer la séance » la clôt pour de bon, comme « Fin de séance » de la Liste (heure
   // gardée, montre prévenue) ; avant, le bouton fermait seulement l'écran et la Liste proposait encore la fin.
   if (g === "terminer") { passerRepos(); terminerSeance(); allerListe(); dessiner(); return ouvrirBilan(); }
@@ -4621,6 +4624,19 @@ function clicGrand(ev) {
   clicMinuteur(ev);
 }
 $("#grand").addEventListener("click", clicGrand);
+// Un bouton du bas change l'écran, et le suivant arrive sous le doigt : un double appui notait la série après « Go »,
+// mettait le repos en pause après « Série faite », et terminait la séance après la dernière série (2026-12-27). Rien ne
+// répond pendant 0,7 s après un tel appui, ni après l'ouverture de la vue. « −15 / +15 » se touchent à la suite : libres.
+const REBOND = 700;
+let ecranChangeA = -Infinity;
+const rebond = (t) => t - ecranChangeA < REBOND;
+function filtrerRebond(ev, t = Date.now()) {
+  if (rebond(t)) { ev.stopPropagation(); ev.preventDefault(); return true; }
+  const b = ev.target.closest(".g-actions button");
+  if (b && !["-15", "15", "pause"].includes(b.dataset.min)) ecranChangeA = t;
+  return false;
+}
+$("#grand").addEventListener("click", (ev) => { filtrerRebond(ev); }, true);
 
 // ───────────────────────────────────────── Feuilles du bas
 // Une pastille de la vue Exercice ouvre sa série pour la corriger (feuille « série »), « ⋯ » les actions de

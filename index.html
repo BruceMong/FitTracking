@@ -710,7 +710,7 @@
   .g-milieu .g-pm { flex: none; width: 100%; max-width: 460px; margin: 0 auto; }
   /* La charge dessinée : à gauche du réglage, sur un écran assez haut. En dessous, les − / + restent seuls. */
   .g-pile { display: none; }
-  @media (min-height: 700px) and (min-width: 340px) and (max-aspect-ratio: 4/5) {
+  @media (min-height: 720px) and (min-width: 340px) and (max-aspect-ratio: 4/5) {
     .g-milieu:has(> .g-pile) { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 40%) minmax(0, 1fr); gap: 0 30px; align-items: stretch; justify-items: stretch; }
     .g-milieu:has(> .ratelier) { grid-template-columns: minmax(0, 48%) minmax(0, 1fr); gap: 0 18px; }
     .g-milieu:has(> .g-pile) .g-lien { grid-column: 1 / -1; }
@@ -741,9 +741,9 @@
     #grand .g-pile ~ .g-ligne { justify-content: space-between; gap: 10px; }
     .g-pile ~ .g-ligne .g-pm { grid-template-columns: 1fr 1fr; gap: 10px 6px; max-width: none; margin: 0; }
     .g-pile ~ .g-ligne .g-val { grid-column: 1 / -1; grid-row: 1; text-align: left; }
-    .g-pile ~ .g-ligne .g-val input { font-size: min(27vw, 14vh, 116px); line-height: .86; text-align: left; letter-spacing: -.02em; }
+    .g-pile ~ .g-ligne .g-val input { font-size: min(27vw, calc(24vh - 98px), 116px); line-height: .86; text-align: left; letter-spacing: -.02em; }
     .g-pile ~ .g-ligne .g-val small { font-size: 16px; }
-    #grand .g-pile ~ .g-ligne .g-pm button { height: clamp(52px, 7.5vh, 66px); font-size: 30px; }
+    #grand .g-pile ~ .g-ligne .g-pm button { height: clamp(44px, calc(12vh - 41px), 66px); font-size: 30px; }
   }
   .g-actions { display: flex; gap: 6px; }
   .g-actions > * { flex: 1; min-width: 0; }

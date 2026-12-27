@@ -69,8 +69,13 @@ service worker) pour noter ses séries au téléphone, à la salle, même sans r
   surveiller. Sofia Sans et Sofia Sans Extra Condensed (`polices/`, OFL). Séance : la silhouette en tête s'allume sur le
   muscle de l'exercice à faire, une ligne par exercice (charge en grand, une plaque par série). Vue Exercice : la charge se
   touche sur une pile de plaques (`plaques.js`), un râtelier pour les haltères (28 kg au plus), une échelle de répétitions au
-  poids du corps ; sous 700 px de haut, les − / + seuls. Les crans viennent de `pasDe`. Repos : quinze plaques qui se vident.
+  poids du corps ; sous 720 px de haut, les − / + seuls. Les crans viennent de `pasDe`. Repos : quinze plaques qui se vident.
   Progrès : quatre semaines sur le corps en tête, carte et trophées en bas. Musique : les ✕ derrière « Modifier la liste ».
+- **« Go » à la fin du repos (v83, 2026-12-27, demande de Bruce)** : repos fini, un seul bouton, « Go » (je commence) ; « Série N
+  faite » vient sur l'écran suivant, avec la pile, comme à la montre. Revient sur l'audit du 2026-12-08, qui l'avait retiré.
+  Depuis la Liste ou un autre onglet, « Go » et « Passer » ouvrent l'écran de la série. Un second appui dans les 0,7 s après un
+  bouton du bas ne compte pas (`filtrerRebond`) : il notait la série après « Go », mettait le repos en pause après « Série
+  faite » et terminait la séance après la dernière. La bulle de l'APK n'a pas encore « Go ».
 - **Barre d'onglets** : Séance, Santé, Progrès, Tony, Musique, fixe en bas de l'écran (56 px, cible tactile pleine).
   Un doigt glissé à l'horizontale passe aussi à l'onglet voisin (v74, 2026-12-10), sauf sur une série (retirer, recopier),
   l'en-tête de la vue Exercice (exercice suivant), une rangée qui défile encore, un champ ou une fenêtre ouverte. Tests :

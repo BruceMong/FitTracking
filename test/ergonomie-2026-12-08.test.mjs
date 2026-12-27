@@ -42,11 +42,11 @@ test("dernière série d'un exercice : l'écran est le sien tant que sa réserve
     assert.equal(titre(h), TRI);
     assert.deepEqual(pastillesDe(h), [TRI]);
     assert.match(h, /exercice suivant/);
-    assert.match(h, /data-pm="c"/);
+    if (e === "repos") assert.match(h, /data-pm="c"/);   // repos fini : « Go » d'abord, le réglage sur l'écran suivant
     assert.match(h, /\+ une série de Développé couché guidé/);
     assert.doesNotMatch(h, /data-effort=/);
   }
-  assert.match(b.json(`corpsGrand("fini")`), /data-g="faite">Série 1 faite/);
+  assert.match(b.json(`corpsGrand("fini")`), /data-g="go">Go</);
 });
 
 test("« Sans réponse » passe à l'exercice suivant ; la réserve reste vide, à corriger par sa pastille", async () => {
@@ -69,11 +69,10 @@ test("repos au milieu d'un exercice : la question, puis le réglage de la série
   assert.equal(titre(h), DC);
   assert.match(h, /data-effort=/);
   assert.doesNotMatch(h, /data-pm=/);
-  // Repos fini sans réponse : le réglage et « Série 2 faite » sont là quand même.
+  // Repos fini sans réponse : la question reste, « Go » mène à la série.
   h = b.json(`corpsGrand("fini")`);
   assert.match(h, /data-effort=/);
-  assert.match(h, /data-pm="c"/);
-  assert.match(h, /data-g="faite">Série 2 faite/);
+  assert.match(h, /data-g="go">Go</);
   reserve(b, 2);
   h = b.json(`corpsGrand("repos")`);
   assert.match(h, /data-pm="c"/);
@@ -96,8 +95,11 @@ test("superset : au repos de la paire, les deux réserves d'abord ; ensuite l'é
   assert.equal(titre(h), TRI);
   assert.deepEqual(pastillesDe(h), [TRI]);
   assert.match(h, /class="prochaine" data-pastille="1" data-pn="Triceps poulie basse"/);
-  assert.match(h, /data-g="faite">Série 2 faite/);
-  clicG(b, "faite");
+  assert.match(h, /data-g="go">Go</);
+  clicG(b, "go");
+  assert.equal(b.json("minu"), null);
+  assert.match(b.json(`corpsGrand("serie")`), /data-cocher>Série 2 faite/);
+  b.evaluer(`validerSerie(exoGrand()); dessiner()`);
   assert.equal(b.json(`doc.exos.find((e) => e.nom === ${q(TRI)}).series.length`), 2);
 });
 
