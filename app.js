@@ -365,7 +365,10 @@ function cible(der, nom) {
   // partie (« vise 4 séries (2 la dernière fois) » après une séance finie à 4).
   const duPC = h?.jour === der.jour && JSON.stringify(h.series) === JSON.stringify(der.series);
   const arret = joursDepuis(der.jour), pause = arret > PAUSE_JOURS;
-  const p = duPC && (!pause || h.prescription?.sens === "reprise") ? h.prescription : null;   // écrite avant que la pause soit longue
+  // Celle de Tony vaut 14 jours à partir du jour où il l'a écrite (`le`), même pour un exercice arrêté depuis plus longtemps : il
+  // connaissait la pause. Celle qui est calculée avant que la pause soit longue ne vaut plus.
+  const vaut = h?.source === "tony" ? !h.prescription?.le || joursDepuis(h.prescription.le) <= PAUSE_JOURS : !pause || h?.prescription?.sens === "reprise";
+  const p = duPC && vaut ? h.prescription : null;
   if (p?.rs?.length && p.c != null) return rendu(p.sens, p.c, p.rs, h.cible || "");
   const haut = Math.max(...charges);
   const aHaut = series.filter((s) => s[0] === haut).map((s) => s[1]);
@@ -505,11 +508,11 @@ function lignesDe(nom) {
   st.echEdits ||= {}; st.ech ||= 0;
   const mode = mesureDe(nom);
   const sc = schemaDe(nom);
-  let n = sc.series;
   // Sans historique, aucune charge proposée (c: null, « ? ») : elle est à choisir avant la première série.
-  const ci = der ? cible(der, nom) : mode === "charge" ? { sens: "premiere", c: null, r: sc.reps, rs: Array(n).fill(sc.reps),
+  const ci = der ? cible(der, nom) : mode === "charge" ? { sens: "premiere", c: null, r: sc.reps, rs: Array(sc.series).fill(sc.reps),
     texte: `première fois : prends une charge pour ~${sc.reps} répétitions à 2-3 en réserve` } : null;
-  if (ci?.sens === "reprise") n = ci.rs.length;   // après une longue pause, une série de moins
+  // Le nombre de séries de la consigne : celui de Tony (3×6 quand le schéma en dit 4), une de moins après une longue pause.
+  const n = ci?.rs?.length || sc.series;
   const pas = pasDe(nom);
   // Après la première série faite (sa réserve notée), les suivantes prennent la charge de l'autorégulation.
   const auto = mode === "charge" && faites.length === 1 ? autoregulation(nom, faites[0], ci?.rs?.[0] ?? sc.reps, pas, ["decharge", "reprise"].includes(ci?.sens)) : null;
@@ -723,10 +726,15 @@ function horodater(d) { d.maj = new Date(Math.max(Date.now(), (Date.parse(d.maj)
 // refuse, et les deux sont réunies (fusion.js) au lieu que la dernière écrite efface l'autre (audit du 2026-12-28 : une
 // case de Santé cochée sur un second appareil vidait la séance). Sans version connue (copie d'avant la v85), pas de garde.
 const COMMUN = "carnet:commun:";
-const poserCommun = (j, d, essais = []) => { if (!ecrire(COMMUN + j, { doc: d ?? null, essais }) && d) { try { localStorage.removeItem(COMMUN + j); } catch {} } };
+const communVif = {};   // la même, en mémoire vive : seule à rester quand la mémoire du téléphone est pleine
+const lireCommun = (j) => lire(COMMUN + j) || communVif[j] || null;
+const poserCommun = (j, d, essais = []) => {
+  communVif[j] = JSON.parse(JSON.stringify({ doc: d ?? null, essais }));
+  if (!ecrire(COMMUN + j, communVif[j])) { try { localStorage.removeItem(COMMUN + j); } catch {} }
+};
 // Avant la première écriture d'un jour : ce que le téléphone en a déjà, s'il est à jour de la base.
 function retenirCommun(j, dist = null) {
-  if (lire(COMMUN + j)) return;
+  if (lireCommun(j)) return;
   const local = lire(`carnet:seance:${j}`);
   if (local?.sale) return;
   poserCommun(j, local?.doc && (local.doc.maj || "") >= (dist?.maj || "") ? local.doc : dist);
@@ -734,9 +742,11 @@ function retenirCommun(j, dist = null) {
 let baseSansGarde = false;   // la base n'a pas encore la fonction qui compare (migration 2026-12-28) : envoi comme avant
 // Envoie la journée d. Rend null si la base l'a prise, sinon la version de la base, à réunir ; lève si l'envoi a raté.
 async function envoyerSeance(d) {
-  const envoye = JSON.parse(JSON.stringify(d)), j = envoye.jour, commun = lire(COMMUN + j);
+  const envoye = JSON.parse(JSON.stringify(d)), j = envoye.jour, commun = lireCommun(j);
   const params = { p_jour: j, p_doc: envoye };
-  if (commun) poserCommun(j, commun.doc, [...commun.essais, envoye].slice(-4));
+  // Le même document réessayé ne compte qu'une fois : sinon quelques échecs de réseau chassaient l'envoi réellement arrivé, et
+  // une série retirée depuis revenait.
+  if (commun && !commun.essais.some((x) => x.maj === envoye.maj)) poserCommun(j, commun.doc, [...commun.essais, envoye].slice(-12));
   try {
     if (commun && !baseSansGarde) {
       try { await api("carnet_ecrire", { ...params, p_base: commun.doc?.maj ?? "" }); }
@@ -751,7 +761,7 @@ async function envoyerSeance(d) {
 }
 // La base avait une autre version de la journée : les deux réunies. Rend la séance à garder et à renvoyer.
 function reunirAvec(ici, distant) {
-  const j = ici.jour, commun = lire(COMMUN + j);
+  const j = ici.jour, commun = lireCommun(j);
   // Un envoi d'ici arrivé sans que sa réponse le soit : c'est lui, la version commune.
   const arrive = commun?.essais?.find((x) => pareil(x, distant));
   const d = reunirSeances(arrive || commun?.doc, ici, distant);
@@ -759,26 +769,46 @@ function reunirAvec(ici, distant) {
   horodater(d);
   return d;
 }
-// La séance du jour, réunie : les questions en cours (réserve, « Ta série N ») suivent leur série.
-function reprendreReunie(distant) {
+// Remplace la séance du jour en mémoire : les questions en cours (réserve, « Ta série N ») suivent leur série.
+function changerDoc(neuf) {
   const series = ["effort", "effortAvant"].map((cle) => [cle, minu?.[cle], serieDEffort(minu?.[cle])]);
-  doc = reunirAvec(doc, distant);
+  doc = neuf;
   for (const [cle, ef, x] of series) {
     if (!x) continue;
     const i = doc.exos.find((e) => e.nom === ef.nom)?.series?.findIndex((y) => y.t === x.t && pareil(y, x)) ?? -1;
     if (i >= 0) ef.i = i; else delete minu[cle];
   }
-  if (minu) garder();
+  if (minu && series.some(([, , x]) => x)) garder();
   choisie = null;
+}
+function reprendreReunie(distant) {
+  changerDoc(reunirAvec(doc, distant));
   memoirePleine = !ecrireSeance(`carnet:seance:${jour}`, { doc, sale: true });
+  retenirVu();
   dessiner(true);
 }
+// Deux onglets du même navigateur partagent le stockage, pas la séance en mémoire : l'onglet resté en arrière écrivait sa
+// vieille copie par-dessus celle de l'autre, et l'envoyait en annonçant la version de l'autre (second audit du 2026-12-28).
+// docVu : la séance telle que cet onglet l'a lue ou écrite en dernier. Si le stockage en a une autre, elle est réunie à
+// celle d'ici : au retour à l'écran, dès que l'autre onglet écrit (« storage »), et avant toute écriture (sauver).
+let docVu = doc && JSON.parse(JSON.stringify(doc));
+function retenirVu() { docVu = JSON.parse(JSON.stringify(doc)); }
+function rattraperOnglet() {
+  const ecrit = memoirePleine ? null : lire(`carnet:seance:${jour}`)?.doc;
+  if (!ecrit || ecrit.maj === docVu?.maj || ecrit.maj === doc?.maj) return false;
+  changerDoc(doc && !pareil(doc, docVu) ? reunirSeances(docVu, doc, ecrit) : ecrit);
+  docVu = JSON.parse(JSON.stringify(ecrit));
+  return true;
+}
+window.addEventListener("storage", (ev) => { if (ev.key === `carnet:seance:${jour}` && rattraperOnglet()) dessiner(true); });
 function sauver() {
+  rattraperOnglet();
   retenirCommun(jour);
   { const err = erreursRecentes(); if (err.length) doc.err = err; }
   doc.type = typeReel(doc);
   horodater(doc);
   memoirePleine = !ecrireSeance(`carnet:seance:${jour}`, { doc, sale: true });
+  retenirVu();
   clearTimeout(envoi);
   envoi = setTimeout(synchroniser, 800);
   if (memoirePleine) direMemoirePleine(); else etat("attente", "à envoyer");
@@ -902,6 +932,7 @@ async function synchroniser() {
 // passe d'une appli à l'autre, et chaque retour retéléchargeait tout le contexte (~200 ko) sur le réseau de la salle.
 let chargement = Promise.resolve(), luServeur = false, luA = 0;
 async function charger(leger = false) {
+  if (rattraperOnglet()) dessiner(true);
   if (!(leger && luServeur && Date.now() - luA < 60000)) await (chargement = lireServeur());
   reveil++;
   synchroniser(); dessiner(true);
@@ -926,9 +957,10 @@ async function lireServeur() {
     if (serveur && !local?.sale && (!doc || (serveur.maj || "") > (doc.maj || ""))) {
       doc = serveur;
       ecrire(`carnet:seance:${jour}`, { doc, sale: false });
+      retenirVu();
     }
     // La version commune : celle que la base vient de rendre, sauf si un envoi d'ici, plus récent, l'a déjà dépassée.
-    if (!lire(`carnet:seance:${jour}`)?.sale && (serveur?.maj || "") >= (lire(COMMUN + jour)?.doc?.maj || "")) poserCommun(jour, serveur);
+    if (!lire(`carnet:seance:${jour}`)?.sale && (serveur?.maj || "") >= (lireCommun(jour)?.doc?.maj || "")) poserCommun(jour, serveur);
     // Le type proposé à l'ouverture venait du cache du téléphone : tant que rien n'est noté ni choisi, il suit
     // la rotation telle que le serveur la connaît (séance racontée au PC, premier lancement).
     if (typeAuto && doc && !doc.exos.length && !local && !serveur) { const t = prochaine(); doc.type = t === "repos" ? "autre" : t; }
@@ -1057,7 +1089,8 @@ let police = 1;
 function mesurerPolice() {
   const e = document.createElement("i");
   e.className = "sonde-police"; document.body.append(e);
-  const z = e.offsetHeight / 100;
+  // La taille calculée, elle, suit l'agrandissement ; la hauteur en « em » suit la taille demandée (Chromium) et ne voyait rien.
+  const z = Math.max(e.offsetHeight, parseFloat(getComputedStyle(e).fontSize) || 0) / 100;
   e.remove();
   police = z > 1 && z < 4 ? z : 1;
   document.documentElement.style.setProperty("--zoom", police.toFixed(2));
@@ -1328,7 +1361,7 @@ function courbe(titre, points, { fmt = (v) => String(Math.round(v)), refs = [], 
   if (bande) svg += `<rect x="${G}" y="${Y(bande[1])}" width="${W - G - 6}" height="${Y(bande[0]) - Y(bande[1])}" fill="rgba(213,217,210,.1)"/>`;
   for (const r of refs) svg += `<line x1="${G}" x2="${W - 6}" y1="${Y(r)}" y2="${Y(r)}" stroke="var(--jaune)" stroke-dasharray="4 4" stroke-width="1"/>`;
   for (const v of [hi - m, (hi + lo) / 2, lo + m])
-    svg += `<text x="${G - 4}" y="${Y(v) + 4}" fill="var(--doux)" font-size="10" text-anchor="end">${esc(fmt(v))}</text>`;
+    svg += `<text x="${G - 4}" y="${Y(v) + 4}" fill="var(--doux)" font-size="12" text-anchor="end">${esc(fmt(v))}</text>`;
   svg += `<line x1="${G}" x2="${G}" y1="4" y2="${H - 16}" stroke="var(--ligne)"/>`;
   let chemin = "", prec = null;
   for (const [d, v] of pts) {
@@ -1338,8 +1371,8 @@ function courbe(titre, points, { fmt = (v) => String(Math.round(v)), refs = [], 
   }
   svg += `<path d="${chemin}" fill="none" stroke="${couleur}" stroke-width="2" stroke-linejoin="round"/>`;
   for (const [d, v] of pts) svg += `<circle cx="${X(d).toFixed(1)}" cy="${Y(v).toFixed(1)}" r="${pts.length > 40 ? 1.5 : 2.5}" fill="${couleur}"/>`;
-  svg += `<text x="${G}" y="${H - 3}" fill="var(--doux)" font-size="10">${jj(debut.toISOString())}</text>`;
-  svg += `<text x="${W - 6}" y="${H - 3}" fill="var(--doux)" font-size="10" text-anchor="end">${jj(jour)}</text></svg>`;
+  svg += `<text x="${G}" y="${H - 3}" fill="var(--doux)" font-size="12">${jj(debut.toISOString())}</text>`;
+  svg += `<text x="${W - 6}" y="${H - 3}" fill="var(--doux)" font-size="12" text-anchor="end">${jj(jour)}</text></svg>`;
   const vals = pts.map((p) => p[1]);
   const moy = vals.reduce((a, b) => a + b, 0) / vals.length;
   return `<div class="carte graphe"><h4>${esc(titre)}</h4>${svg}<div class="chiffres">dernière ${esc(fmt(vals[vals.length - 1]))}
@@ -1366,13 +1399,13 @@ function courbeParSerie(nom, seances) {
   const Y = (v) => 6 + (hi - v) / (hi - lo) * (H - 24);
   const iDe = Object.fromEntries(ss.map((p, i) => [p[0], i]));
   let svg = `<svg viewBox="0 0 ${W} ${H}">`;
-  for (const v of [hi - m, lo + m]) svg += `<text x="${G - 4}" y="${Y(v) + 4}" fill="var(--doux)" font-size="10" text-anchor="end">${Math.round(v)}</text>`;
+  for (const v of [hi - m, lo + m]) svg += `<text x="${G - 4}" y="${Y(v) + 4}" fill="var(--doux)" font-size="12" text-anchor="end">${Math.round(v)}</text>`;
   for (const l of lignes) {
     svg += `<path d="${l.pts.map(([d, v], k) => `${k ? "L" : "M"}${X(iDe[d]).toFixed(1)},${Y(v).toFixed(1)}`).join(" ")}" fill="none" stroke="${l.coul}" stroke-width="2" stroke-linejoin="round"/>`;
     for (const [d, v] of l.pts) svg += `<circle cx="${X(iDe[d]).toFixed(1)}" cy="${Y(v).toFixed(1)}" r="2.5" fill="${l.coul}"/>`;
   }
-  svg += `<text x="${G}" y="${H - 3}" fill="var(--doux)" font-size="10">${jj(ss[0][0])}</text>`;
-  svg += `<text x="${W - 8}" y="${H - 3}" fill="var(--doux)" font-size="10" text-anchor="end">${jj(ss[n - 1][0])}</text></svg>`;
+  svg += `<text x="${G}" y="${H - 3}" fill="var(--doux)" font-size="12">${jj(ss[0][0])}</text>`;
+  svg += `<text x="${W - 8}" y="${H - 3}" fill="var(--doux)" font-size="12" text-anchor="end">${jj(ss[n - 1][0])}</text></svg>`;
   const der = ss[n - 1][3];
   return `<div class="carte graphe"><h4>${esc(nom)} — série par série</h4>${svg}
     <div class="legende">${lignes.map((l) => `<span><i style="background:${l.coul}"></i>série ${l.n}</span>`).join("")}</div>
@@ -1385,9 +1418,9 @@ function barresSemaines(semaines) {
   semaines.forEach(([d, n], i) => {
     const h = n / hi * (H - 30);
     svg += `<rect x="${(5 + i * lb + 2).toFixed(1)}" y="${(H - 18 - h).toFixed(1)}" width="${(lb - 4).toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="var(--accent)"/>`;
-    if (n) svg += `<text x="${(5 + i * lb + lb / 2).toFixed(1)}" y="${(H - 21 - h).toFixed(1)}" fill="var(--texte)" font-size="10" text-anchor="middle">${n}</text>`;
+    if (n) svg += `<text x="${(5 + i * lb + lb / 2).toFixed(1)}" y="${(H - 21 - h).toFixed(1)}" fill="var(--texte)" font-size="12" text-anchor="middle">${n}</text>`;
     if (i % 2 === semaines.length % 2 || semaines.length < 8)
-      svg += `<text x="${(5 + i * lb + lb / 2).toFixed(1)}" y="${H - 4}" fill="var(--doux)" font-size="9" text-anchor="middle">${jj(d)}</text>`;
+      svg += `<text x="${(5 + i * lb + lb / 2).toFixed(1)}" y="${H - 4}" fill="var(--doux)" font-size="11" text-anchor="middle">${jj(d)}</text>`;
   });
   return svg + "</svg>";
 }
@@ -2257,7 +2290,7 @@ function sante() {
     const obj = S.objectifs.map((x) => ({ ...x, ok: etatGeste("objectifs", x.texte, x.fait) }));
     h += section("objectifs", `Objectifs <small class="du">${obj.filter((x) => x.ok).length}/${obj.length}</small>`, () => `<div class="carte">`
       + obj.map((x) => `<button class="case ${x.ok ? "faite" : ""}" data-objectif="${esc(x.texte)}"><i>${x.ok ? "✓" : ""}</i>
-        <span><b>${esc(x.texte)}</b>${x.ok && x.le ? `<span class="sous">atteint le ${esc(x.le)}</span>` : ""}</span></button>`).join("") + `</div>`);
+        <span><b>${esc(x.texte)}</b>${x.ok && x.le ? `<span class="sous">atteint le ${jj(x.le)}</span>` : ""}</span></button>`).join("") + `</div>`);
   }
 
   // Les tendances, sur la période choisie.
@@ -2357,7 +2390,7 @@ function partenaireEnRetard(nom) {
 }
 // Le partenaire n'a plus rien à enchaîner : ses séries sont faites, ou il est arrêté pour aujourd'hui (menu ⋯). Arrêté, il
 // était encore enchaîné : l'enchaînement tombait aussitôt, sans repos et sans demander la réserve (audit du 2026-12-10).
-const partenaireFini = (part) => (doc?.exos?.find((x) => x.nom === part)?.series?.length || 0) >= schemaDe(part).series || !resteSeries(part);
+const partenaireFini = (part) => (doc?.exos?.find((x) => x.nom === part)?.series?.length || 0) >= lignesDe(part).n || !resteSeries(part);
 // Ce qui suit la série que noterSerie vient de noter, sans aucun effet :
 // - { quoi: "superset", part } : le partenaire est encore en retard, on l'enchaîne sans repos ;
 // - { quoi: "fin", autre } : l'exercice est fini ; autre : un autre exercice affiché a encore des séries ;
@@ -2386,9 +2419,11 @@ function validerSerie(nom) {
   // Première fois, charge pas encore choisie (« ? ») : rien n'est noté, la charge d'abord (vide = poids du corps).
   if (chargeInconnue(nom, lignesDe(nom).k0)) {
     // Dans la vue Exercice, le « ? » ressort : un message cachait la consigne qui dit quelle charge choisir.
-    const el = grandVu ? document.querySelector("#grand .g-val [data-champ=c]") : null;
-    if (el?.classList) { el.classList.remove("a-choisir"); void el.offsetWidth; el.classList.add("a-choisir"); navigator.vibrate?.(60); }
-    else toast("Choisis d'abord la charge (0 pour le poids du corps)");
+    // Après le réaffichage qui suit le geste : il effaçait l'effet du premier appui.
+    if (grandVu) { navigator.vibrate?.(60); setTimeout(() => {
+      const el = document.querySelector("#grand .g-val [data-champ=c]");
+      if (el?.classList) { el.classList.remove("a-choisir"); void el.offsetWidth; el.classList.add("a-choisir"); }
+    }, 0); } else toast("Choisis d'abord la charge (0 pour le poids du corps)");
     return;
   }
   // En superset, la série du premier exercice vient d'être faite « sans repos » : sa réserve n'a pas eu le temps
@@ -2583,6 +2618,11 @@ document.addEventListener("click", (ev) => {
   animerGeste(t);
 });
 
+// Un champ de charge ou de répétitions touché est sélectionné en entier : taper 40 remplace 32,5 (cela donnait 3240,5). Au
+// « click » du toucher qui donne le doigt au champ, après que le navigateur a posé son curseur.
+let champNeuf = null;
+document.addEventListener("focusin", (ev) => { champNeuf = ev.target.dataset?.champ ? ev.target : null; if (champNeuf) ev.target.select?.(); });
+document.addEventListener("click", (ev) => { if (champNeuf && ev.target === champNeuf) { champNeuf.select?.(); champNeuf = null; } });
 document.addEventListener("change", (ev) => {
   if (ev.target.dataset.champ) {
     // La charge ou les répétitions tapées (vue Exercice, feuille d'une série), validées par « OK » du clavier ou en
@@ -2591,7 +2631,9 @@ document.addEventListener("change", (ev) => {
     const row = ev.target.closest(".ls"), nom = row.dataset.nom, champ = ev.target.dataset.champ;
     const brut = ev.target.value.trim().replace(",", ".").toLowerCase();
     const v = champ === "c" && (brut === "" || brut === "pdc") ? 0 : parseFloat(brut);
-    if (Number.isFinite(v)) regler(nom, Number(row.dataset.ligne), !!row.dataset.ech, champ, v);
+    const max = champ === "c" ? 500 : mesureDe(nom) === "duree" ? 900 : 100;
+    if (Number.isFinite(v) && (v < (champ === "c" ? 0 : 1) || v > max)) { ev.target.value = ev.target.defaultValue; toast(champ === "c" ? "Charge refusée : entre 0 et 500 kg" : `Refusé : entre 1 et ${max}`); }
+    else if (Number.isFinite(v)) regler(nom, Number(row.dataset.ligne), !!row.dataset.ech, champ, v);
     ev.target.blur();
     setTimeout(dessiner, 0);
   }
@@ -2908,8 +2950,19 @@ function ouvrirJour(iso) {
   $("#fiche-contenu").innerHTML = htmlJour(iso);
   $("#fiche-contenu").dataset.demos = "[]";
   $("#fiche-contenu").dataset.nom = "";
-  $("#fiche").showModal();
+  if ($("#fiche").open !== true) $("#fiche").showModal();
   $("#fiche").scrollTop = 0;
+}
+// Des séries en toutes lettres : « 30 kg : 6 (2 en réserve), 6 (1), 6 (à fond) ».
+function seriesEnClair(series) {
+  const blocs = [];
+  let dit = false;
+  for (const x of series) {
+    if (blocs.at(-1)?.c !== x.c) blocs.push({ c: x.c, l: [] });
+    blocs.at(-1).l.push(`${x.r}${x.e == null ? "" : x.e === 0 ? " (à fond)" : ` (${x.e === 4 ? "4 ou plus" : x.e}${dit ? "" : " en réserve"})`}`);
+    if (x.e > 0) dit = true;
+  }
+  return blocs.map((b) => `${b.c === 0 ? "poids du corps" : `${kg(b.c)} kg`} : ${b.l.join(", ")}`).join(" · ");
 }
 function htmlJour(iso) {
   const s = toutesSeances().find((x) => x.jour === iso), mj = muscuParJour()[iso], ex = excuses()[iso];
@@ -2921,14 +2974,16 @@ function htmlJour(iso) {
     const n = exos.reduce((a, e) => a + e.series.length, 0);
     h += `<div class="f-dosage">${esc(s.type)} · ${n} séries${s.hp ? " · pas comptée dans les progrès" : ""}</div><div class="bilan">`
       + exos.map((e) => `<div class="b-exo"><b>${esc(e.nom)}</b>${e.hp ? ` <span class="tag jaune">pas compté</span>` : ""}
-          <div>${e.ech?.length ? `<span class="sous">(é ${esc(formatSeries(e.ech.map((x) => [x.c, x.r])))})</span> ` : ""}${
-            esc(e.series.some((x) => x.u === "s") ? e.series.map((x) => `${x.r} s`).join(", ") : formatSeries(e.series.map((x) => [x.c, x.r]), e.series.map((x) => x.e ?? null)))}</div>
+          <div>${esc(e.series.some((x) => x.u === "s") ? e.series.map((x) => `${x.r} s`).join(", ") : seriesEnClair(e.series))}</div>
+          ${e.ech?.length ? `<div class="sous">échauffement : ${esc(formatSeries(e.ech.map((x) => [x.c, x.r])))}</div>` : ""}
           ${e.note ? `<div class="remarque">Note : ${esc(e.note)}</div>` : ""}</div>`).join("") + `</div>`;
     if (s.note) h += `<div class="f-titre">Note de séance</div><div>${esc(s.note)}</div>`;
-  } else if (mj) h += `<div class="f-dosage">${esc(mj.type)} · ${mj.series} séries</div><div class="sous">Le détail de cette séance n'est plus sur le téléphone : il est dans seances.md, sur le PC.</div>`;
+  } else if (mj) h += `<div class="f-dosage">${esc(mj.type)} · ${mj.series} séries</div><div class="sous">Le détail de cette séance n'est plus sur le téléphone, il est gardé sur le PC.</div>`;
   if (course) h += `<div class="f-titre">Course</div><div>${virgule(course[1])} km en ${Math.round(course[2])} min</div>`;
   if (!ex && !exos.length && !mj && !course) h += `<div class="sous">Rien de noté ce jour-là.</div>`;
-  return h;
+  // Les cases du calendrier sont petites : le jour d'à côté s'atteint d'ici.
+  const voisin = (n) => new Date(Date.parse(iso) + n * 864e5).toISOString().slice(0, 10), apres = voisin(1);
+  return h + `<div class="j-voisins"><button data-cal="${voisin(-1)}">‹ jour d'avant</button>${apres <= jour ? `<button data-cal="${apres}">jour d'après ›</button>` : ""}</div>`;
 }
 // Fiche de soin (le « i » d'une case de peau de la routine) : les étapes en détail, dans la même bulle.
 // Tant que le gel nettoyant est à acheter (une ligne « à acheter » de la routine), l'étape 1 dit eau tiède.
@@ -3591,7 +3646,7 @@ function appliquerGeste(brut) {
     case "plus15": case "moins15": fait = ajusterRepos(m.g === "plus15" ? 15 : -15); break;
     case "pause": fait = pauseRepos(m.ts); break;
     case "reprendre": fait = reprendreRepos(m.ts); break;
-    case "passer": fait = minu?.mode === "repos" && passerRepos(); break;
+    case "passer": ecrire(GO, m.ts); fait = minu?.mode === "repos" && passerRepos(); break;
     case "regler": {
       if (!connu(m.nom)) break;
       const { L, W } = lignesDe(m.nom), k = rangDuGeste(m, m.ech);
@@ -3929,6 +3984,7 @@ function appliquerAppui(a, autres = new Map(), { duJourSur = false } = {}) {
     }
   }
   const ligne = noterAppui(d, a);
+  if (auJour) { if (!a.ech && a.ts != null) Object.assign(ligne, heureDeGo(a.ts * 1000)); try { localStorage.removeItem(GO); } catch {} }
   if (auJour && !a.ech && ssActif(a.nom)) {
     const part = partenaireSuperset(a.nom), e = d.exos.find((x) => x.nom === a.nom), pExo = d.exos.find((x) => x.nom === part);
     e.ss = clefSuperset(a.nom, part); if (pExo) pExo.ss = e.ss;
@@ -4143,11 +4199,11 @@ function reprendreRepos(t = Date.now()) {
 }
 // « Go » / « Passer » / « Sans repos » de la vue Exercice : le repos s'arrête, l'exercice proposé s'ouvre.
 // L'heure de « Go » (ou « Passer ») touché au téléphone : le début de la série suivante, notée avec elle (champ go). Sans elle,
-// le rapport comptait la durée de la série dans le repos. À la montre et à la bulle : pas encore.
+// le rapport comptait la durée de la série dans le repos. La montre et la bulle l'envoient aussi (geste « passer », à son heure).
 const GO = "carnet:go";
 const partir = () => ecrire(GO, Date.now());
-function heureDeGo() {
-  const a = lire(GO), t = Date.now();
+function heureDeGo(t = Date.now()) {
+  const a = lire(GO);
   return a && a <= t && t - a < 15 * 60000 && jourDeTs(a) === jour ? { go: new Date(a).toTimeString().slice(0, 8) } : {};
 }
 function passerRepos() {
@@ -4562,7 +4618,7 @@ function consigne(ci, der, sc) {
   if (ci.sens === "decharge") return `séance légère à ${kg(ci.c)} kg, sans forcer : pas de progrès sur les 3 dernières`;
   if (ci.sens === "reprise") return `${kg(ci.c)} kg au lieu de ${kg(haut)}, ${ci.rs.length} séries : ${joursDepuis(der.jour)} jours sans cet exercice, on reprend en douceur`;
   if (ci.sens === "premiere") return `première fois : choisis une charge que tu pourrais soulever ${sc.reps + 2} ou ${sc.reps + 3} fois, et arrête-toi à ${sc.reps}`;
-  if (ci.sens === "garde" && !/haltères les plus lourds/.test(ci.texte)) return der.series.length < sc.series ? `même charge que la dernière fois, en faisant les ${sc.series} séries` : "même charge que la dernière fois";
+  if (ci.sens === "garde" && !/haltères les plus lourds/.test(ci.texte)) return der.series.length < (ci.rs?.length ?? sc.series) ? `même charge que la dernière fois, en faisant les ${ci.rs?.length ?? sc.series} séries` : "même charge que la dernière fois";
   return ci.texte;
 }
 function infosGrand(nom, s) {
@@ -5168,8 +5224,8 @@ let musModif = false;   // « Modifier » : les ✕ d'effacement, cachés sinon 
 function musique() {
   const l = playlist(), a = audioEl();
   let h = `<div class="mus-haut">`
-    + `<button class="mus-ajouter" id="mus-ajouter">+ Ajouter des musiques</button>`
-    + `<button class="mus-alea ${reglMus.alea ? "on" : ""}" data-mus="alea" aria-pressed="${!!reglMus.alea}">Aléatoire</button></div>`;
+    + `<button class="mus-ajouter${l.length ? "" : " vide"}" id="mus-ajouter">+ Ajouter des musiques</button>`
+    + (!l.length ? "</div>" : `<button class="mus-alea ${reglMus.alea ? "on" : ""}" data-mus="alea" aria-pressed="${!!reglMus.alea}">Aléatoire</button></div>`);
   if (!l.length)
     return h + `<p class="mus-vide">Aucune musique pour l'instant. « Ajouter des musiques » puis choisis tes mp3 depuis le téléphone : ils restent dans l'appli, se lisent hors-ligne et ne sont envoyés nulle part.</p>`;
   const vue = LISTES_MUS[reglMus.vue] ? reglMus.vue : "", t = listesMus(), vues = pistesDe(vue);

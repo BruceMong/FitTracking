@@ -2,7 +2,7 @@
 // (migration 2026-12-28). Audit du 2026-12-28 : une case de Santé cochée sur le second vidait la séance.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chargerCarnet } from "./banc.mjs";
+import { chargerCarnet, StockageFactice } from "./banc.mjs";
 import { DC, avecCtx } from "./fixtures.mjs";
 
 const q = JSON.stringify, copie = (x) => JSON.parse(JSON.stringify(x));
@@ -71,4 +71,37 @@ test("base d'avant la migration : l'envoi passe sans comparer, comme avant", asy
   A.evaluer(`validerSerie(${q(DC)})`); await envoyer(A);
   assert.equal(nb(seule(b)), 1);
   assert.equal(A.json("baseSansGarde"), true);
+});
+
+// Deux onglets du même navigateur : stockage partagé, séance en mémoire propre à chacun.
+async function onglets(b) {
+  const p = new StockageFactice(), o = () => chargerCarnet({ stockage: avecCtx({ "carnet:cle": "cle-essai" }), reponses: b.reponses, partage: p });
+  const A = await o(), B = await o();
+  for (const c of [A, B]) { c.evaluer("void charger()"); await c.attendre(); }
+  return { p, A, B, garde: () => JSON.parse(p.getItem("carnet:seance:2026-11-09")).doc };
+}
+const plusTard = (c, min) => c.evaluer(`Date.now = () => ${Date.parse("2026-11-09T17:00:00+01:00")} + ${min} * 60000`);
+test("deux onglets : une case touchée sur l'onglet en retard, avant sa relecture du serveur, garde les séries", async () => {
+  const b = base(), { A, B, garde } = await onglets(b);
+  A.evaluer(`for (let i = 0; i < 3; i++) validerSerie(${q(DC)})`); await envoyer(A);
+  plusTard(B, 30); B.evaluer(`geste("journal", "Énergie", 4)`); await envoyer(B);
+  assert.equal(nb(seule(b)), 3); assert.equal(nb(garde()), 3); assert.equal(nb(B.json("doc")), 3);
+  assert.equal(seule(b).journal["Énergie"].v, 4);
+});
+test("deux onglets : modifiés chacun de son côté, puis une série retirée : rien ne se perd, rien ne revient", async () => {
+  const b = base(), { A, B, garde } = await onglets(b);
+  A.evaluer(`validerSerie(${q(DC)}); doc.exos[0].series[0].t = "10:00:00"; sauver(); validerSerie(${q(DC)})`); await envoyer(A);
+  plusTard(B, 30); B.evaluer("rattraperOnglet()"); assert.equal(nb(B.json("doc")), 2);
+  B.evaluer(`retirerSerie(${q(DC)}, 0); sauver()`); await envoyer(B);
+  plusTard(A, 40); A.evaluer(`geste("journal", "Énergie", 4)`); await envoyer(A);
+  assert.equal(nb(seule(b)), 1); assert.equal(nb(garde()), 1); assert.equal(seule(b).journal["Énergie"].v, 4);
+});
+test("réponse perdue, série retirée, puis longtemps sans réseau : elle ne revient pas", async () => {
+  const b = base(), A = await ouvrir(b), vrai = b.reponses.carnet_ecrire;
+  b.perdre = 1; A.evaluer(`validerSerie(${q(DC)})`); await envoyer(A);
+  A.evaluer(`retirerSerie(${q(DC)}, 0); sauver()`);
+  b.reponses.carnet_ecrire = () => { throw { status: 503, message: "réseau coupé" }; };
+  for (let i = 0; i < 8; i++) await envoyer(A);
+  b.reponses.carnet_ecrire = vrai; await envoyer(A);
+  assert.equal(nb(seule(b)), 0); assert.equal(nb(A.json("doc")), 0);
 });

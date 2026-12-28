@@ -53,7 +53,7 @@ function elementFactice() {
 
 // localStorage factice : les valeurs sont des propriétés propres énumérables (Object.keys(localStorage)),
 // les méthodes sont sur le prototype.
-class StockageFactice {
+export class StockageFactice {
   getItem(k) { return Object.prototype.hasOwnProperty.call(this, k) ? this[k] : null; }
   setItem(k, v) { this[k] = String(v); }
   removeItem(k) { delete this[k]; }
@@ -191,14 +191,14 @@ export function deplier(m) {
   });
 }
 
-export async function chargerCarnet({ maintenant = "2026-11-09T17:00:00+01:00", stockage = {}, reponses = {}, pont = null } = {}) {
+export async function chargerCarnet({ maintenant = "2026-11-09T17:00:00+01:00", stockage = {}, reponses = {}, pont = null, partage = null } = {}) {
   const appels = [];
   const messagesSW = [];
   const vibrations = [];   // navigator.vibrate, dès le chargement d'app.js
   const minuteurs = new Map();
   let prochainMinuteur = 1;
 
-  const localStorage = new StockageFactice();
+  const localStorage = partage ?? new StockageFactice();   // partage : le stockage d'un autre carnet, deux onglets du même navigateur
   for (const [k, v] of Object.entries(stockage)) localStorage.setItem(k, JSON.stringify(v));
 
   const caches = cachesFactices();

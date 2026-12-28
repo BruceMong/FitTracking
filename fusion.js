@@ -44,6 +44,11 @@ function reunir(b, l, d) {
   if (pareil(l, d)) return copie(l);
   if (b !== undefined && pareil(l, b)) return copie(d);
   if (b !== undefined && pareil(d, b)) return copie(l);
+  // Un exercice vidé de sa dernière série quitte la séance : c'est une liste vide, pas un refus de ce que l'autre a ajouté.
+  if (b !== undefined && Array.isArray(b?.series) && (l === undefined || d === undefined)) {
+    const sans = { ...b, series: [], ...(b.ech ? { ech: [] } : {}) }, r = reunir(b, l ?? sans, d ?? sans);
+    return r.series?.length || r.ech?.length || r.note ? r : undefined;
+  }
   if (l === undefined) return copie(d);   // retiré ici, mais changé là-bas depuis (ou jamais connu) : gardé
   if (d === undefined) return copie(l);
   if (Array.isArray(l) && Array.isArray(d)) return listes(Array.isArray(b) ? b : [], l, d);

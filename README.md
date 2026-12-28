@@ -71,6 +71,19 @@ service worker) pour noter ses séries au téléphone, à la salle, même sans r
   touche sur une pile de plaques (`plaques.js`), un râtelier pour les haltères (28 kg au plus), une échelle de répétitions au
   poids du corps ; sous 720 px de haut, les − / + seuls. Les crans viennent de `pasDe`. Repos : quinze plaques qui se vident.
   Progrès : quatre semaines sur le corps en tête, carte et trophées en bas. Musique : les ✕ derrière « Modifier la liste ».
+- **Second audit, sur la v85 (v86, 2026-12-28)** :
+  - *Deux onglets du même navigateur* : ils partagent le stockage, pas la séance en mémoire ; celui en retard reprend celle de l'autre avant
+    d'écrire (`rattraperOnglet`, `docVu`). Une série retirée ne revient plus après une réponse perdue et une longue coupure ; la version
+    commune est aussi gardée en mémoire vive (mémoire du téléphone pleine).
+  - *Tony* : son nombre de séries est celui de l'exercice (3×6 prescrit, 3 préparées). Sa charge vaut 14 jours à partir du jour où il l'a
+    écrite (`prescription.le`), même après une longue pause : la règle de reprise ne la remplace plus.
+  - *Vrai repos* : « Go » de la montre et de la bulle noté aussi, à l'heure du geste ; en superset, le repos part de la série du partenaire.
+  - *Police agrandie* : la sonde de la v85 ne voyait rien ; elle lit la taille calculée. Simulée par `text-size-adjust`, pas encore vue
+    sur le téléphone.
+  - *Saisie* : un champ de charge ou de répétitions touché est sélectionné en entier (taper 40 donnait 3240,5) ; hors bornes, refusé et dit.
+  - *Finitions* : « ? » qui ressort dès le premier appui, séance d'un autre jour en toutes lettres avec jour d'avant et d'après,
+    chiffres des courbes à 12 px, Musique vide avec son bouton en jaune.
+  - *Alertes du serveur* : `carnet-sync` notifie une fois chaque erreur nouvelle du téléphone, et une sauvegarde de plus de 36 h.
 - **Audit bugs, ergonomie, améliorations (v85, 2026-12-28)** ; tests `test/audit-v85.test.mjs`, `test/deux-appareils.test.mjs`, `test/fusion.test.mjs` :
   - *Deux appareils sur la même journée* : une case de Santé cochée sur un carnet resté ouvert ailleurs vidait la séance. Chaque envoi dit
     la version dont il part (`p_base`) ; si la base en a une autre, elle refuse (`CA409`) et le carnet réunit les deux (`fusion.js`, à partir
@@ -88,7 +101,7 @@ service worker) pour noter ses séries au téléphone, à la salle, même sans r
     `herdr-sante`. Les deux versions de la règle se comparent sur `test/cas-charges.json`, calculé par le serveur ; le militaire plafonne
     à 28 kg et peut monter de deux crans, comme au serveur.
   - *Vrai repos* : l'heure de « Go » (ou « Passer ») au téléphone est notée avec la série suivante (champ `go`) ; `sante-rapport` en tire le
-    repos sans la durée de la série. Montre et bulle : pas encore.
+    repos sans la durée de la série. Montre et bulle : depuis la v86.
   - *Journal des erreurs* : les 30 dernières (`carnet:erreurs`), jointes à la séance (champ `err`), lues par `carnet-sync --erreurs`.
   - *Avant de publier* : `outils/hooks/pre-push` lance les tests et refuse un fichier préchargé changé sans nouvelle `VERSION`
     (`git config core.hooksPath outils/hooks`, une fois par copie).

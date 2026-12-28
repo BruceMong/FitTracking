@@ -83,3 +83,35 @@ test("Progrès : le repère tombe dans la case de son niveau", async () => {
   const b = await ouvrir(), pos = (note) => Number(b.json(`blocNiveau(${q(DC)}, { note: ${note}, palier: 1, suivant: null, valeur: 1, seuils: [] })`).match(/left:([\d.]+)%/)[1]);
   assert.equal(pos(1), 0); assert.equal(pos(2.8), 36); assert.equal(pos(4.5), 70); assert.equal(pos(5), 90);
 });
+
+// Second audit du 2026-12-28 (v86).
+const poserHist = (b, h) => b.evaluer(`ctx.historique[${q(DC)}] = { jour: "2026-10-20", series: [[42.5, 6], [42.5, 6], [42.5, 6], [42.5, 6]], ...${q(h)} }; ctx.progres = {}; distantes = []; saisie = {}; histAvant.h = {}`);
+const vu = (b) => b.json(`(() => { const { ci, L, n } = lignesDe(${q(DC)}); return [ci.sens, ci.c, n, L.length]; })()`);
+test("Tony : son nombre de séries est celui de l'exercice, et l'exercice finit là", async () => {
+  const b = await ouvrir();
+  poserHist(b, { jour: "2026-11-05", source: "tony", cible: "Tony : 42,5 kg, 3×6", prescription: { sens: "garde", c: 42.5, rs: [6, 6, 6], le: "2026-11-05" } });
+  assert.deepEqual(vu(b), ["garde", 42.5, 3, 3]);
+  b.evaluer(`for (let i = 0; i < 3; i++) validerSerie(${q(DC)})`);
+  assert.equal(b.json(`resteSeries(${q(DC)})`), false);
+});
+test("Tony : sa charge écrite pendant une longue pause est gardée ; périmée ou calculée avant, c'est la reprise", async () => {
+  const b = await ouvrir(), p = { sens: "baisse", c: 40, rs: [6, 6, 6, 6] };
+  poserHist(b, { source: "tony", prescription: { ...p, le: "2026-11-08" } }); assert.deepEqual(vu(b).slice(0, 3), ["baisse", 40, 4]);
+  poserHist(b, { source: "tony", prescription: { ...p, le: "2026-10-21" } }); assert.equal(vu(b)[0], "reprise");
+  poserHist(b, { source: "calcul", prescription: p }); assert.equal(vu(b)[0], "reprise");
+});
+test("« Go » de la montre : son heure est notée avec la série qui suit, pas avec la première", async () => {
+  const b = await ouvrir(), T = Date.parse("2026-11-09T17:00:00+01:00");
+  b.evaluer(`appliquerAppui({ id: "a", jour, nom: ${q(DC)}, k: 0, c: 42.5, r: 6, ts: ${T / 1000 - 300}, t: "16:55:00", quand: "x", repos: 150, vm: 2 }, new Map(), { duJourSur: true });
+    appliquerGeste({ type: "geste", n: 1000, g: "passer", ts: ${T - 150000} });
+    appliquerAppui({ id: "b", jour, nom: ${q(DC)}, k: 1, c: 42.5, r: 6, ts: ${T / 1000 - 110}, t: "16:58:10", quand: "x", repos: 150, vm: 2 }, new Map(), { duJourSur: true })`);
+  assert.deepEqual(b.json("doc.exos[0].series.map((s) => s.go ?? null)"), [null, "16:57:30"]);
+  assert.equal(b.json("lire(GO)"), null);
+});
+test("séries en clair, charge hors bornes refusée", async () => {
+  const b = await ouvrir();
+  assert.equal(b.json(`seriesEnClair([{ c: 30, r: 6, e: 2 }, { c: 30, r: 6, e: 1 }, { c: 27.5, r: 5, e: 0 }, { c: 0, r: 8 }])`), "30 kg : 6 (2 en réserve), 6 (1) · 27,5 kg : 5 (à fond) · poids du corps : 8");
+  const avant = b.json(`lignesDe(${q(DC)}).L[0].c`);
+  b.taper(DC, 0, "c", "3240,5"); assert.equal(b.json(`lignesDe(${q(DC)}).L[0].c`), avant);
+  b.taper(DC, 0, "c", "40"); assert.equal(b.json(`lignesDe(${q(DC)}).L[0].c`), 40);
+});

@@ -107,7 +107,7 @@ test("un jour du calendrier : sa séance en lecture seule, réserves comprises",
   const b = await chargerCarnet({ stockage: avecCle({ "carnet:seance:2026-11-05": { doc, sale: false } }) });
   const h = b.json(`htmlJour("2026-11-05")`);
   assert.match(h, /push · 2 séries/);
-  assert.match(h, /42,5×6@2, 5@0/);
+  assert.match(h, /42,5 kg : 6 \(2 en réserve\), 5 \(à fond\)/);
   assert.match(h, /bonne forme/);
   assert.match(b.json("progres()"), /data-cal="2026-11-05"/);
 });

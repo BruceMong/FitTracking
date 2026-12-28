@@ -37,3 +37,9 @@ test("fusion : l'ordre des clés rendu par la base ne compte pas pour un changem
   const base = doc([ex("A", s("18:00:00", 6))]), distant = JSON.parse(JSON.stringify({ maj: base.maj, exos: [{ series: [{ t: "18:00:00", r: 6, c: 30 }], nom: "A" }], note: "", type: "push", jour: base.jour }));
   assert.deepEqual(reunirSeances(base, doc([]), distant).exos, []);   // retirée ici, inchangée là-bas : retirée
 });
+test("fusion : un exercice vidé ici garde ce que l'autre y a ajouté, pas la série retirée ; vidé sans rien d'autre, il part", () => {
+  const base = doc([ex("A", s("18:00:00", 1))]);
+  assert.deepEqual(rs(reunirSeances(base, doc([]), doc([ex("A", s("18:00:00", 1), s("18:05:00", 2))]))), [2]);
+  assert.deepEqual(rs(reunirSeances(base, doc([ex("A", s("18:00:00", 1), s("18:05:00", 2))]), doc([]))), [2]);
+  assert.deepEqual(reunirSeances(base, doc([]), doc([ex("A", s("18:00:00", 1))], { note: "x" })).exos, []);
+});
