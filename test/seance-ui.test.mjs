@@ -27,7 +27,7 @@ test("exercices en pause : une ligne repliée, la raison dedans", async () => {
   assert.doesNotMatch(liste(sans), /class="pause"/);
 });
 
-test("vue Exercice : l'état d'envoi seul sur sa ligne n'a pas de « · » devant ; au poids du corps, pas de « kg » sous « pdc »", async () => {
+test("vue Exercice : l'état d'envoi seul sur sa ligne n'a pas de « · » devant ; au poids du corps, la charge est un lest", async () => {
   const b = await chargerCarnet({ stockage: avecCle() });
   b.evaluer(`etat("attente", "à envoyer")`);
   assert.match(b.json("suiviGrand(seanceDuJour(), true)"), /data-seul="1">à envoyer</);
@@ -37,14 +37,14 @@ test("vue Exercice : l'état d'envoi seul sur sa ligne n'a pas de « · » devan
   assert.match(s.json("suiviGrand(seanceDuJour(), true)"), /séance : 1\/\d+ séries[^<]*<span id="g-etat" class="gris"> · à envoyer</);
   assert.match(b.json(`reglageGrand(${q(DC)})`), /<small>kg<\/small>/);
   b.evaluer(`regler(${q(DC)}, aFaire(${q(DC)}).l.k, false, "c", 0)`);
-  assert.match(b.json(`reglageGrand(${q(DC)})`), /placeholder="pdc"[^>]*><small><\/small>/);
+  assert.match(b.json(`reglageGrand(${q(DC)})`), /Lest<[\s\S]*placeholder="0"[^>]*><small>kg<\/small>/);
 });
 
 test("repos : « Ensuite » donne la charge et les répétitions avant le nom de l'exercice (c'est le nom qui est coupé sur une ligne courte)", async () => {
   // Paire de superset active (avecCtx) : après la série d'élévations, le repos annonce le triceps.
   const b = await chargerCarnet({ stockage: avecCle() });
-  b.evaluer(`allerExercice(${q(TRI)}); dessiner(); validerSerie(${q(TRI)}); dessiner(); validerSerie(${q(ELE)}); dessiner()`);
+  b.evaluer(`allerExercice(${q(TRI)}); dessiner(); validerSerie(${q(TRI)}); dessiner(); validerSerie(${q(ELE)}); dite(); dite(); dessiner()`);
   assert.equal(b.json("minu.mode"), "repos");
   const h = b.json(`corpsGrand("repos")`);
-  assert.match(h, /Ensuite : <b>20 kg × 12<\/b> · Triceps poulie basse/);
+  assert.match(h, /<b>Triceps poulie basse<\/b>[\s\S]*Ensuite, série 2 : <b>20 kg × 12<\/b>/);
 });

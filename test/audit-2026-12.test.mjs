@@ -219,12 +219,13 @@ test("superset : la réserve de la première série de la paire est redemandée 
   const b = await chargerCarnet({ stockage: avecCtxSansSs({ "carnet:cle": "cle-essai", ...vueExo, "carnet:ss-on:2026-11-09": ["Triceps poulie basse + Élévations latérales"] }) });
   b.evaluer(`dessiner(); ouvert = ${q(TRI)}; validerSerie(${q(TRI)})`);
   assert.equal(b.json("minu.mode"), "superset");
-  assert.match(b.json(`corpsGrand("serie")`), /Triceps poulie basse : combien tu aurais pu/);   // titre : Élévations
+  assert.doesNotMatch(b.json(`corpsGrand("serie")`), /data-effort/);   // on enchaîne : la question attend le repos de la paire
   b.evaluer(`validerSerie("Élévations latérales")`);
   assert.equal(b.json("minu.effortAvant.nom"), TRI);
   const h = b.json(`corpsGrand("repos")`);
   assert.match(h, /data-effort-avant="2"/);
-  assert.match(h, /Triceps poulie basse : combien/);
+  assert.match(h, /<b>Triceps poulie basse<\/b>/);   // une série à la fois, sous le nom de son exercice
+  assert.match(h, /Ta série 1/);
   b.evaluer(`clicMinuteur({ target: { closest: (s) => (s === "[data-effort-avant]" ? { dataset: { effortAvant: "2" } } : null) } })`);
   assert.equal(b.json(`doc.exos.find((e) => e.nom === ${q(TRI)}).series[0].e`), 2);
   assert.doesNotMatch(b.json(`corpsGrand("repos")`), /data-effort-avant/);
@@ -233,18 +234,20 @@ test("superset : la réserve de la première série de la paire est redemandée 
 test("repos fini : « Go » d'abord, sans rien noter ; « Série faite » sur l'écran suivant (Bruce, 2026-12-27)", async () => {
   const b = await chargerCarnet({ stockage: avecCle(vueExo) });
   b.evaluer(`dessiner(); validerSerie(${q(DC)}); minu.fin = Date.now() - 1000`);
+  assert.match(b.json(`corpsGrand("fini")`), /data-dire-r=[\s\S]*data-g="go">Go</);   // pas encore répondu : « Go » est là quand même
+  b.evaluer("dite()");
   const h = b.json(`corpsGrand("fini")`);
   assert.match(h, /data-g="go">Go</);
   assert.doesNotMatch(h, /data-cocher|Série 2 faite/);
   b.evaluer(`clicGrand({ target: { closest: (s) => (s === "[data-g]" ? { dataset: { g: "go" } } : null) } })`);
   assert.equal(b.json(`doc.exos[0].series.length`), 1);
   assert.equal(b.json("minu"), null);
-  assert.match(b.json(`corpsGrand(etatGrand())`), /data-cocher>Série 2 faite/);
+  assert.match(b.json(`corpsGrand(etatGrand())`), /data-cocher>J'ai fini la série 2/);
 });
 
 test("un second appui juste après un bouton du bas ne compte pas ; −15 / +15 se touchent à la suite", async () => {
   const b = await chargerCarnet({ stockage: avecCle(vueExo) });
-  const appui = (min, t) => b.evaluer(`ecranChangeA ??= -Infinity; filtrerRebond({ stopPropagation() {}, preventDefault() {}, target: { closest: () => ({ dataset: ${JSON.stringify(min ? { min } : {})} }) } }, ${t})`);
+  const appui = (min, t) => b.evaluer(`ecranChangeA ??= -Infinity; filtrerRebond({ stopPropagation() {}, preventDefault() {}, target: { closest: (s) => (s === ".g-actions button" ? { dataset: ${JSON.stringify(min ? { min } : {})} } : null) } }, ${t})`);
   assert.equal(appui(null, 10000), false);
   assert.equal(appui(null, 10300), true);
   assert.equal(appui(null, 10800), false);
@@ -259,11 +262,56 @@ test("« Go » de la ligne compacte (Liste, autre onglet) ouvre l'écran de la s
   assert.deepEqual(b.json("[onglet, vue, grandVu, minu]"), ["seance", "exercice", true, null]);
 });
 
-test("superset : pas de pile de plaques sous la question de la réserve", async () => {
-  const b = await chargerCarnet({ stockage: avecCtx({ "carnet:cle": "cle-essai", ...vueExo }) });
-  b.evaluer(`ouvert = "Triceps poulie basse"; dessiner(); validerSerie("Triceps poulie basse"); dessiner()`);
-  assert.equal(b.json("minu.mode"), "superset");
-  assert.doesNotMatch(b.json(`corpsGrand("serie")`), /g-pile/);
+// ----- « Une série se dit après l'avoir faite » (Bruce, 2026-12-28) -----
+const toucheG = (b, sel, dataset) => b.evaluer(`clicGrand({ target: { closest: (s) => (s.split(", ").includes(${q(sel)}) ? { dataset: ${JSON.stringify(dataset)} } : null) } })`);
+
+test("avant la série : la charge se règle, les répétitions sont un objectif sans − / +", async () => {
+  const b = await chargerCarnet({ stockage: avecCle(vueExo) });
+  b.evaluer("dessiner()");
+  const h = b.json(`corpsGrand("serie")`);
+  assert.match(h, /Mets<[\s\S]*data-pm="c"[\s\S]*Vise<\/small><b>6<\/b>/);
+  assert.doesNotMatch(h, /data-pm="r"|data-effort/);
+});
+test("après la série : répétitions et charge corrigées sur la série faite, puis la réserve ; jamais sur la suivante", async () => {
+  const b = await chargerCarnet({ stockage: avecCle(vueExo) });
+  b.evaluer(`dessiner(); validerSerie(${q(DC)}); dessiner()`);
+  let h = b.json(`corpsGrand("repos")`);
+  assert.match(h, /Ta série 1/);
+  assert.match(h, /data-dire-r="6" class="choisi"/);
+  assert.doesNotMatch(h, /data-pm=|Ensuite/);              // rien sur la série suivante
+  toucheG(b, "[data-dire-r]", { direR: "4" });
+  toucheG(b, "[data-dire-c]", { direC: "-1" });
+  assert.deepEqual(b.json("doc.exos[0].series.map((x) => [x.c, x.r])"), [[40, 4]]);
+  assert.equal(b.json(`lignesDe(${q(DC)}).L[1].r`), 6);     // l'objectif de la suivante ne bouge pas
+  assert.equal(b.json("aDire()"), "effort");                // on reste là tant que la réserve n'est pas donnée
+  b.evaluer(`clicMinuteur({ target: { closest: (s) => (s === "[data-effort]" ? { dataset: { effort: "1" } } : null) } })`);
+  assert.equal(b.json("aDire()"), null);
+  h = b.json(`corpsGrand("repos")`);
+  assert.match(h, /Série 1 notée<\/small><b>40 kg × 4, 1 en réserve/);
+  assert.match(h, /Ensuite, série 2 : <b>40 kg × 6/);
+  // « Corriger » y revient, et la réponse ramène au repos.
+  toucheG(b, "[data-corriger]", { corriger: "effort" });
+  assert.equal(b.json("aDire()"), "effort");
+  b.evaluer(`clicMinuteur({ target: { closest: (s) => (s === "[data-effort]" ? { dataset: { effort: "1" } } : null) } })`);
+  assert.equal(b.json("aDire()"), null);
+});
+test("douze répétitions proposées, celles faites toujours dedans", async () => {
+  const b = await chargerCarnet({ stockage: avecCle(vueExo) });
+  assert.deepEqual(b.json("choixReps(5, 5)"), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+  assert.deepEqual(b.json("[choixReps(12, 12)[0], choixReps(12, 12).at(-1)]"), [6, 17]);
+  for (const r of [1, 3, 8, 20, 40]) assert.ok(b.json(`choixReps(${r}, 12)`).includes(r), String(r));
+});
+test("réserve donnée à la montre : le téléphone ne la redemande pas ; superset : une série à la fois, dans l'ordre", async () => {
+  const b = await chargerCarnet({ stockage: avecCle(vueExo) });
+  b.evaluer(`dessiner(); validerSerie(${q(DC)}); noterReserve(${q(DC)}, 0, 2, { signaler: false })`);
+  assert.equal(b.json("aDire()"), null);
+  const c = await chargerCarnet({ stockage: avecCtx({ "carnet:cle": "cle-essai", ...vueExo }) });
+  c.evaluer(`ouvert = ${q(TRI)}; dessiner(); validerSerie(${q(TRI)}); validerSerie("Élévations latérales"); dessiner()`);
+  assert.equal(c.json("aDire()"), "effortAvant");
+  c.evaluer("dite()");
+  assert.equal(c.json("aDire()"), "effort");
+  c.evaluer("dite()");
+  assert.equal(c.json("aDire()"), null);
 });
 
 test("posture sans schéma : le dosage de la fiche fait le schéma (2 × 15), et le bilan ne parle pas de lest", async () => {

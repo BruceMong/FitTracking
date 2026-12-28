@@ -26,7 +26,7 @@ test("repos, réserve attendue : la carte d'un autre exercice l'ouvre ; « Retou
   assert.match(html, /data-g="repos"/);
   assert.match(html, /data-g="go"[^>]*>Commencer/);
   clicG(b, "repos");
-  assert.equal(b.json("bilanAvantSuite().length"), 1);        // la réserve du développé est toujours demandée
+  assert.equal(b.json("aDire()"), "effort");        // la réserve du développé est toujours demandée
   assert.equal(b.json("exoDuTitre()"), DC);
 });
 test("repos, réserve attendue : « Commencer » arrête le repos et mène à la série de l'exercice touché", async () => {
@@ -34,7 +34,7 @@ test("repos, réserve attendue : « Commencer » arrête le repos et mène à la
   toucher(b, ELE); clicG(b, "go");
   assert.equal(b.json("minu"), null);
   assert.equal(b.json("exoAffiche()"), ELE);
-  assert.match(ecran(b), /Série 1 faite/);
+  assert.match(ecran(b), /J'ai fini la série 1/);
 });
 test("repos, réserve donnée : la carte d'un exercice à faire mène à l'écran du repos qui l'annonce, pas à un écran de plus", async () => {
   const b = await seul(`validerSerie(${q(DC)}); noterReserve(${q(DC)}, 0, 2)`);
@@ -62,7 +62,7 @@ test("superset : chaque carte s'ouvre pendant l'enchaînement, et « Retour au s
   assert.equal(b.json("exoDuTitre()"), TRI);
   clicG(b, "repos");
   assert.equal(b.json("exoAffiche()"), ELE);
-  assert.match(ecran(b), /Série 1 faite/);
+  assert.match(ecran(b), /J'ai fini la série 1/);
 });
 test("superset actif, partenaire arrêté pour aujourd'hui : la série lance son repos et demande sa réserve", async () => {
   const b = await paire(`arreterExercice(${q(ELE)}); ouvert = ${q(TRI)}; validerSerie(${q(TRI)})`);
@@ -113,7 +113,7 @@ test("séance terminée : un exercice entamé s'ouvre pour être corrigé, sans 
   assert.ok(b.json("doc.fin"));                               // toujours terminée
   b.evaluer("reprendreSeance(); dessiner()");
   assert.equal(b.json("exoAffiche()"), DC);
-  assert.match(ecran(b), /Série 2 faite/);
+  assert.match(ecran(b), /J'ai fini la série 2/);
 });
 test("séance terminée : un exercice sans rien de fait garde son message", async () => {
   const b = await seul(`validerSerie(${q(DC)}); terminerSeance()`);
@@ -195,7 +195,7 @@ test("écran de fin : un autre exercice fini s'ouvre, et le menu ⋯ porte sur l
   b.evaluer(`plusDeFini(${q(TRI)}); dessiner()`);
   clicG(b, "go");
   assert.equal(b.json("exoAffiche()"), TRI);
-  assert.match(ecran(b), /Série 4 faite/);
+  assert.match(ecran(b), /J'ai fini la série 4/);
 });
 test("dernière série faite : un échauffement resté prévu ne bloque pas la fin de l'exercice", async () => {
   const b = await seul(`${finir(DC, 3)} passerRepos(); lignesDe(${q(DC)}).st.ech = 1; validerSerie(${q(DC)})`);

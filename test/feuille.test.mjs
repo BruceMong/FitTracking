@@ -40,7 +40,8 @@ test("corriger une série faite pendant le repos : pastilles à l'écran, plan c
   const b = await chargerCarnet({ stockage: avecCtx({ "carnet:cle": "cle-essai" }), pont: {} });
   b.evaluer(`validerSerie(${q(DC)}); dessiner()`);
   const fin = b.json("minu.fin");
-  // les pastilles de l'exercice sont sur l'écran du repos, avec le nom de leur exercice
+  // la série dite, les pastilles de l'exercice sont sur l'écran du repos, avec le nom de leur exercice
+  b.evaluer("dite(); dessiner()");
   const h = b.json(`corpsGrand("repos")`);
   assert.equal((h.match(/data-pastille=/g) || []).length, 4);
   assert.match(h, /data-pn="Développé couché guidé"/);
@@ -126,15 +127,18 @@ test("feuille d'une série : charge et répétitions en champs à taper", async 
   assert.match(champ(h, "r"), /value="6"/);
   assert.match(h, /data-pm="c"/);
 });
-test("vue Exercice : charge et répétitions en champs à taper", async () => {
+test("vue Exercice : la charge en champ à taper, les répétitions aussi pour un échauffement", async () => {
   const b = await chargerCarnet({ stockage: avecCtx({ "carnet:cle": "cle-essai", "carnet:vue": { vue: "exercice", jour: "2026-11-09" } }) });
   b.evaluer("dessiner()");
   const h = b.json(`corpsGrand("serie")`);
   assert.match(champ(h, "c"), /inputmode="decimal"/);
-  assert.match(champ(h, "c"), /placeholder="pdc"/);
+  assert.match(champ(h, "c"), /placeholder="0"/);
   assert.match(champ(h, "c"), /value="42,5"/);
-  assert.match(champ(h, "r"), /inputmode="numeric"/);
-  assert.match(champ(h, "r"), /enterkeyhint="done"/);
+  assert.equal(champ(h, "r") || null, null);
+  b.evaluer(`lignesDe(${q(DC)}).st.ech = 1`);
+  const e = b.json(`corpsGrand("serie")`);
+  assert.match(champ(e, "r"), /inputmode="numeric"/);
+  assert.match(champ(e, "r"), /enterkeyhint="done"/);
   assert.match(h, /data-pm="c" data-d="-1"/);
 });
 test("une charge tapée puis validée règle la série prévue, le champ est quitté et la vue redessinée", async () => {

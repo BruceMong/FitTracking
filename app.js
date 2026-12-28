@@ -4137,12 +4137,14 @@ function annulerAppui(id) {
 function clicMinuteur(ev) {
   const efA = ev.target.closest("[data-effort-avant]");
   if (efA && minu?.effortAvant) {
+    delete minu.corrige;
     const fait = noterReserve(minu.effortAvant.nom, minu.effortAvant.i, Number(efA.dataset.effortAvant));
     navigator.vibrate?.(20);
     return dessiner();
   }
   const ef = ev.target.closest("[data-effort]");
   if (ef && minu?.effort) {
+    delete minu.corrige;
     const fait = noterReserve(minu.effort.nom, minu.effort.i, Number(ef.dataset.effort));   // garde le minuteur
     if (fait) dessiner();
     navigator.vibrate?.(20);
@@ -4237,7 +4239,7 @@ function allerExercice(nom) {
   // montrer de séries). Avant le 2026-12-10, la carte de l'exercice qui venait de finir ramenait au suivant, et toutes les
   // cartes ramenaient à la question de la réserve tant qu'on n'y avait pas répondu.
   consulte = null;
-  const dejaMontre = exoDuTitre() === nom && new Set(bilanAvantSuite()?.map((ef) => ef.nom)).size < 2;
+  const dejaMontre = exoDuTitre() === nom;
   if (minu && !dejaMontre) consulte = { nom, minu };
   exoChoisi = minu ? null : nom;   // avec un minuteur, il ressortirait après « Go »
   if (!minu && resteSeries(nom)) { ouvert = nom; oublierChoixSuivant(); }
@@ -4361,13 +4363,16 @@ function reglageGrand(nom) {
   if (!l) return "";
   const pm = (champ, unite, pasTxt) => `<div class="g-pm"><button data-pm="${champ}" data-d="-1" aria-label="moins ${pasTxt}">−</button>
     <span class="g-val">${champValeur(champ, l, mode)}<small>${unite}</small></span><button data-pm="${champ}" data-d="1" aria-label="plus ${pasTxt}">+</button></div>`;
-  return `<div class="ls g-ligne" data-ligne="${l.k}" data-nom="${esc(nom)}" ${ech ? 'data-ech="1"' : ""}>
-    ${mode === "charge" ? pm("c", l.c === 0 ? "" : "kg", `${kg(pas)} kg`) : ""}${pm("r", mode === "duree" ? "s" : "rép.", mode === "duree" ? "5 secondes" : "une répétition")}</div>`;
+  // Une série avec charge : la charge se règle, les répétitions sont un objectif (elles se diront après, ecranDire). Un
+  // échauffement, une tenue ou un exercice sans charge n'ont pas cet écran : ce qui est affiché est noté, donc se règle.
+  const apres = mode === "charge" && !ech;
+  return `<div class="ls g-ligne${apres ? " g-avant" : ""}" data-ligne="${l.k}" data-nom="${esc(nom)}" ${ech ? 'data-ech="1"' : ""}>
+    ${apres ? `<div class="g-mets"><small class="g-mot">${l.c === 0 ? "Lest" : "Mets"}</small>${pm("c", "kg", `${kg(pas)} kg`).replace('placeholder="pdc"', 'placeholder="0"')}</div>
+      <div class="g-vise"><small class="g-mot">Vise</small><b>${l.r}</b><small>répétition${l.r > 1 ? "s" : ""}</small></div></div>` : `${mode === "charge" ? pm("c", l.c === 0 ? "" : "kg", `${kg(pas)} kg`) : ""}${pm("r", mode === "duree" ? "s" : "rép.", mode === "duree" ? "5 secondes" : "une répétition")}</div>`}`;
 }
 
 // La charge dessinée à côté du réglage : pile de plaques, râtelier d'haltères, ou échelle de répétitions au poids du corps.
-// Seulement sur un écran assez haut (720 px, index.html) : en fenêtre réduite, les − / + suffisent. Pas dans un superset : la question
-// de la réserve de l'autre exercice prend la place, et la pile poussait les répétitions hors de l'écran.
+// Seulement sur un écran assez haut (720 px, index.html) : en fenêtre réduite, les − / + suffisent.
 function pileGrand(nom) {
   const { l, mode, pas } = aFaire(nom), { der } = lignesDe(nom);
   if (!l || mode !== "charge" || l.c == null) return "";
@@ -4415,28 +4420,51 @@ function infosGrand(nom, s) {
 //    de superset) : l'écran est celui de la série jugée, la question en grand, « Ensuite » en une ligne. Répondre, ou
 //    « Sans réponse », passe au temps 2 ;
 // 2. sinon : l'écran de l'exercice à faire (titre, pastilles, cible et mémo s'il change, réglage, « Série N faite »).
-// Les réserves encore demandées par le repos en cours, dans l'ordre de la paire (effortAvant d'abord).
-function reservesEnAttente() {
-  if (!minu || minu.sansReponse) return [];
-  return [minu.effortAvant, minu.effort].filter((ef) => ef && serieDEffort(ef) && serieDEffort(ef).e == null);
+// Une série se dit après l'avoir faite (2026-12-28, demande de Bruce : « si je dois mettre les poids que j'ai faits, ou c'est
+// pour la prochaine »). La charge se choisit avant, les répétitions et la réserve se disent après, et chaque écran ne
+// parle que d'une série. « J'ai fini » la note tout de suite avec l'objectif (la montre et la bulle n'y voient aucune
+// différence) ; cet écran la corrige. aDire : le champ de minu (« effortAvant », la première d'une paire de superset,
+// puis « effort ») dont la série attend ; null une fois la réserve donnée, ou « Continuer » (ef.dit).
+function aDire() {
+  if ((minu?.mode !== "repos" && minu?.mode !== "fin") || consultation()) return null;
+  if (minu.corrige && serieDEffort(minu[minu.corrige])) return minu.corrige;
+  return ["effortAvant", "effort"].find((cle) => { const x = serieDEffort(minu[cle]); return x && x.e == null && !minu[cle].dit; }) || null;
 }
-// Temps 1 : les questions à poser avant de montrer l'exercice à faire, ou null.
-function bilanAvantSuite() {
-  if (minu?.mode !== "repos" || consultation()) return null;
-  const nom = exoAffiche(), q = reservesEnAttente();
-  return q.some((ef) => ef.nom !== nom) ? q : null;
+function dite() { const cle = aDire(); if (!cle) return; minu[cle].dit = true; delete minu.corrige; garder(); }
+// Les répétitions proposées : douze, l'objectif vers le milieu (on en fait plus souvent moins que plus).
+function choixReps(r, vise) {
+  const de = Math.max(1, Math.min(r, (vise ?? r) - 6));
+  return Array.from({ length: 12 }, (_, i) => Math.max(de, r - 11) + i);
 }
+function ecranDire(cle, etat, s) {
+  const ef = minu[cle], x = serieDEffort(ef), qr = questionReserve(x, ef), pas = kg(lignesDe(ef.nom).pas);
+  const quand = etat === "fin" ? "exercice terminé" : `${etat === "fini" ? "repos terminé" : minu.restant != null ? "repos en pause" : "repos"} <span id="g-chrono"></span>`;
+  return `<div class="g-tete"><div class="g-titre"><b>${esc(ef.nom)}</b><span>${quand}${suiviGrand(s)}</span></div>${OUTILS}</div>
+    <div class="g-dire"><div class="d-serie"><b>Ta série ${ef.i + 1}</b><div class="d-charge"><span>${x.c ? `à ${kg(x.c)} kg` : "au poids du corps"}</span>
+        <button data-dire-c="-1" aria-label="c'était ${pas} kg de moins">−</button><button data-dire-c="1" aria-label="c'était ${pas} kg de plus">+</button></div></div>
+      <div class="d-reps"><span>Combien de répétitions as-tu faites ?</span><div>${choixReps(x.r, ef.vise).map((n) =>
+        `<button data-dire-r="${n}" class="${n === x.r ? "choisi" : ""}" aria-pressed="${n === x.r}">${n}</button>`).join("")}</div></div>
+      <div class="g-reserve"><span>${qr.texte}</span><div class="choix">${boutonsReserve(cle === "effort" ? "data-effort" : "data-effort-avant", x.e, qr.rate)}</div></div></div>
+    <div class="g-actions">${etat === "fini" ? `<button class="g-go" data-g="go">Go</button>` : `<button class="g-second" data-g="dit">Continuer</button>`}</div>`;
+}
+// Pendant le repos, ce qui vient d'être noté, à corriger d'un appui.
+const notees = (titre) => ["effortAvant", "effort"].filter((cle) => serieDEffort(minu?.[cle])).map((cle) => {
+  const ef = minu[cle], x = serieDEffort(ef);
+  return `<div class="g-notee"><div><small>Série ${ef.i + 1} notée${ef.nom !== titre ? ` · ${esc(ef.nom)}` : ""}</small><b>${chargeTxt(x.c)} × ${x.r}${
+    x.e == null ? "" : x.e === 0 ? ", à fond" : `, ${x.e === 4 ? "4 ou plus" : x.e} en réserve`}</b></div><button data-corriger="${cle}">Corriger</button></div>`;
+}).join("");
 // L'exercice que l'écran montre en titre : c'est sur lui que porte le menu ⋯.
 function exoDuTitre() {
-  if (minu?.mode === "fin") return consultation() || minu.nom;
-  const q = bilanAvantSuite();
-  return q ? q.at(-1).nom : exoAffiche() || minu?.nom || null;
+  if (minu?.mode === "fin" && !aDire()) return consultation() || minu.nom;
+  const q = aDire();
+  return q ? minu[q].nom : exoAffiche() || minu?.nom || null;
 }
 
+// ☰ : la Liste des exercices ; ⋯ : les actions de l'exercice (au repos, de celui annoncé ensuite).
+const OUTILS = `<div class="g-outils"><button data-g="liste" aria-label="Liste des exercices">☰</button><button data-g="menu" aria-label="Actions de l'exercice">⋯</button></div>`;
 function corpsGrand(etat) {
-  const nom = exoAffiche(), s = seanceDuJour();
-  // ☰ : la Liste des exercices ; ⋯ : les actions de l'exercice (au repos, de celui annoncé ensuite).
-  const outils = `<div class="g-outils"><button data-g="liste" aria-label="Liste des exercices">☰</button><button data-g="menu" aria-label="Actions de l'exercice">⋯</button></div>`;
+  const nom = exoAffiche(), s = seanceDuJour(), outils = OUTILS, dire = etat === "serie" ? null : aDire();
+  if (dire) return ecranDire(dire, etat, s);
   // Un exercice consulté pendant le repos : ses séries à corriger (pastilles), et le retour au repos, chrono dedans.
   if (consultation()) {
     const tous = exosAffiches(s), groupe = groupeDe(nom), fini = !resteSeries(nom);
@@ -4451,30 +4479,6 @@ function corpsGrand(etat) {
       <div class="g-actions">${commencer ? `<button class="g-second" data-g="go">Commencer</button>` : ""}
         <button class="g-principal" data-g="repos">${retour}</button></div>`;
   }
-  const ef = minu?.effort, x = ef ? s.exos.find((e) => e.nom === ef.nom)?.series?.[ef.i] : null;
-  // La question de la réserve. `titre` : l'exercice que l'écran annonce en titre ; quand la série jugée est d'un
-  // autre (écran qui annonce déjà le suivant, enchaînement de superset), la question le nomme. Au repos d'une paire
-  // de superset, la réserve restée sans réponse de la première série est redemandée au-dessus (effortAvant).
-  const blocReserve = (e2, x2, attr, titre, nommer = false) => {
-    const qr = questionReserve(x2, e2), minus = (t) => t.charAt(0).toLowerCase() + t.slice(1);
-    const texte = nommer || e2.nom !== titre ? `${esc(e2.nom)} : ${minus(qr.texte)}` : qr.texte;
-    return `<div class="g-reserve"><span>${texte}</span><div class="choix">${boutonsReserve(attr, x2.e, qr.rate)}</div></div>`;
-  };
-  const efA = minu?.effortAvant, xA = serieDEffort(efA), sansRep = !!minu?.sansReponse;
-  // seulTitre : l'écran de l'exercice à faire (temps 2 du repos) ne garde que les questions de cet exercice ; celle,
-  // répondue, de l'exercice d'avant n'a plus sa place sous son titre.
-  const zone = (avecReglage, titre = nom, seulTitre = false) => {
-    const voit = (e2) => !seulTitre || e2?.nom === titre;
-    const deux = !!(xA && xA.e == null && x) && !sansRep && voit(efA) && voit(ef);   // deux questions : chacune nomme son exercice
-    const reserve = sansRep ? "" : (xA && xA.e == null && voit(efA) ? blocReserve(efA, xA, "data-effort-avant", titre, deux) : "") + (x && voit(ef) ? blocReserve(ef, x, "data-effort", titre, deux) : "");
-    // Une question sans réponse pendant le repos : le réglage de la série suivante attend la réponse (la réserve peut
-    // le changer : autorégulation), une chose à la fois (audit du 2026-12-08 : 13 boutons à l'écran). Repos fini, il
-    // est là quand même : on valide d'ici. Deux questions (paire de superset) : il attend la première réponse.
-    const attend = !sansRep && ((xA && xA.e == null && voit(efA)) || (etat === "repos" && x && x.e == null && voit(ef)));
-    const reglage = avecReglage && nom && !attend ? reglageGrand(nom) : "";
-    return reserve || reglage ? `<div class="g-zone ${(x && x.e == null) || (xA && xA.e == null) ? "question" : ""}">${reserve}${reglage}</div>` : "";
-  };
-
   if (etat === "serie") {
     if (!nom) return `<div class="g-tete"><div class="g-titre"><b>Séance terminée</b></div></div>
       <div class="g-milieu"><div class="g-bravo">✓</div></div>
@@ -4485,60 +4489,44 @@ function corpsGrand(etat) {
     // Fini : l'exercice touché dans la Liste pour être revu ou corrigé (exoAffiche) ; il n'est plus dans la suite.
     const fini = !suite.includes(nom), autre = suite.some((n) => n !== nom);
     const fl = (g, c) => (autre && !ss && !s.fin ? `<button class="g-fleche" data-g="${g}" aria-label="${g === "prec" ? "Exercice précédent" : "Exercice suivant"}">${c}</button>` : "");
-    const groupe = groupeDe(nom), infos = infosGrand(nom, s);
+    const infos = infosGrand(nom, s);
     return `<div class="g-tete">${fl("prec", "‹")}<div class="g-titre"><b>${esc(nom)}</b>
-        <span>${ss ? "superset, sans repos · " : ""}exercice ${tous.indexOf(nom) + 1} sur ${tous.length}${groupe ? ` · ${esc(groupe)}` : ""}${fini ? " · terminé ✓" : ""}</span></div>${fl("suiv", "›")}${outils}</div>
+        <span>${ss ? "superset, sans repos · " : ""}${fini || ech ? "" : `série ${k0 + 1} sur ${lignesDe(nom).L.length} · `}exercice ${tous.indexOf(nom) + 1}/${tous.length}${fini ? " · terminé ✓" : ""}</span></div>${fl("suiv", "›")}${outils}</div>
       <div class="g-infos">${suiviGrand(s, true)}${infos}</div>
       ${pastillesGrand(nom)}
       ${s.fin ? `<div class="g-milieu"></div>
       <div class="g-actions"><button class="g-second" data-reprendre>Reprendre la séance</button>
         <button class="g-principal" data-g="liste">Voir la séance</button></div>` : fini ? `<div class="g-milieu"></div>
       <div class="g-actions">${autre ? `<button class="g-second" data-g="suiv">Exercice suivant ›</button>` : ""}
-        <button class="g-principal" data-g="une-de-plus">+ une série</button></div>` : `<div class="g-milieu">${ss ? "" : pileGrand(nom)}${reglageGrand(nom)}${
+        <button class="g-principal" data-g="une-de-plus">+ une série</button></div>` : `<div class="g-milieu">${pileGrand(nom)}${reglageGrand(nom)}${
         aFaire(nom).mode === "charge" && aFaire(nom).l?.c === null ? `<button class="g-lien" data-g="pdc">Sans charge : au poids du corps</button>` : ""}</div>
-      ${ss ? zone(false) : ""}
       <div class="g-actions">${ss ? `<button class="g-second" data-min="repos-seul">Couper le superset</button>` : ""}
-        <button class="g-principal" ${ech ? "data-cocher-ech" : "data-cocher"}>${ech ? "Échauffement fait" : `Série ${k0 + 1} faite`}</button></div>`}`;
+        <button class="g-principal" ${ech ? "data-cocher-ech" : "data-cocher"}>${ech ? "Échauffement fait" : `J'ai fini la série ${k0 + 1}`}</button></div>`}`;
   }
   if (etat === "fin" && !nom) {
     return `<div class="g-tete"><div class="g-titre"><b>${esc(minu.nom)}</b><span>dernier exercice de la séance</span></div>${outils}</div>
       ${pastillesGrand(minu.nom, true)}
       <div class="g-milieu"><div class="g-bravo">✓</div><button class="g-lien" data-g="plus">+ une série de ${esc(minu.nom)}</button></div>
-      ${zone(false, minu.nom)}
+      ${notees(minu.nom)}
       <div class="g-actions"><button class="g-principal" data-g="terminer">Terminer la séance</button></div>`;
   }
   if (etat === "fin") {
     return `<div class="g-tete"><div class="g-titre"><b>${esc(minu.nom)}</b><span>exercice terminé</span></div>${outils}</div>
       ${pastillesGrand(minu.nom, true)}
       <div class="g-milieu"><div class="g-bravo">✓</div><div class="g-ensuite">Ensuite : <b>${esc(nom)}</b></div></div>
-      ${zone(false, minu.nom)}
+      ${notees(minu.nom)}
       <div class="g-actions g-trois"><button class="g-principal" data-min="repos2">Repos 2:00</button><button class="g-second" data-min="repos1">1:30</button>
         <button class="g-second" data-g="go">Passer</button></div>`;
   }
   const etatRepos = etat === "fini" ? "repos terminé" : minu.restant != null ? "repos en pause" : "repos";
-  const attente = bilanAvantSuite();
-  // Temps 1 : la série jugée (la dernière faite), ses pastilles, la question en grand ; la suite en une ligne.
-  if (attente) {
-    const juge = attente.at(-1).nom, paire = new Set(attente.map((ef) => ef.nom)).size > 1, fini = !resteSeries(juge);
-    const titre = paire ? attente.map((ef) => ef.nom).join(" + ") : juge;
-    const sous = `${paire ? "superset · " : fini ? "terminé ✓ · " : ""}${etatRepos}`;
-    const questions = attente.map((ef2) => blocReserve(ef2, serieDEffort(ef2), ef2 === efA ? "data-effort-avant" : "data-effort", titre, paire)).join("");
-    const ensuite = nom ? `Ensuite : <b>${esc(cibleTxt(nom))}</b> · ${esc(nom)}` : "Dernière série faite";
-    return `<div class="g-tete"><div class="g-titre"><b>${esc(titre)}</b><span>${esc(sous)}${suiviGrand(s)}</span></div>${outils}</div>
-      ${paire ? "" : pastillesGrand(juge, true)}
-      <div class="g-milieu"><div class="g-chrono" id="g-chrono"></div><div class="g-ensuite">${ensuite}</div>
-        ${fini && !paire ? `<button class="g-lien" data-g="plus">+ une série de ${esc(juge)}</button>` : ""}</div>
-      <div class="g-zone question">${questions}</div>
-      <div class="g-actions">${etat === "repos" ? `<button class="g-second" data-min="pause">${minu.restant != null ? "Reprendre" : "Pause"}</button>` : ""}
-        <button class="g-second" data-g="sans-reponse">Sans réponse ›</button></div>`;
-  }
-  // Temps 2 : l'exercice à faire. Changé (le précédent est fini) : sa cible et son mémo de réglage, pour aller à la
+  // Le repos : ce qui vient d'être noté, et la série suivante, chacune nommée. Changé (le précédent est fini) : sa cible et son mémo de réglage, pour aller à la
   // machine ; « + une série » de celui qui vient de finir reste à portée.
   const titre = nom || minu.nom, change = !!nom && nom !== minu.nom && !resteSeries(minu.nom);
   const sous = `${change ? "exercice suivant · " : ""}${etatRepos}`;
   const ci = change ? lignesDe(nom).ci : null, mm = change ? memo(nom) : "";
   const infos = ci || mm ? `<div class="g-infos">${ci ? `<div class="g-info ${ci.decharge ? "decharge" : ""}">→ ${esc(ci.texte)}</div>` : ""}${mm ? `<div class="g-memo">Réglage : ${esc(mm)}</div>` : ""}</div>` : "";
-  const ensuite = nom ? `Ensuite : <b>${esc(cibleTxt(nom))}</b>` : "Dernière série faite";
+  const { l: suivante, ech: echSuit } = nom ? aFaire(nom) : {};
+  const ensuite = nom ? `Ensuite, ${echSuit ? "échauffement" : `série ${suivante.k + 1}`} : <b>${esc(cibleTxt(nom))}</b>` : "Dernière série faite";
   const tete = `<div class="g-tete"><div class="g-titre"><b>${esc(titre)}</b><span>${esc(sous)}${suiviGrand(s)}</span></div>${outils}</div>
     ${infos}${pastillesGrand(titre, true)}
     <div class="g-milieu"><div class="g-chrono" id="g-chrono"></div><div class="g-ensuite">${ensuite}</div>
@@ -4546,8 +4534,8 @@ function corpsGrand(etat) {
   // Repos fini : « Go », je commence ; « Série N faite » vient sur l'écran suivant, comme à la montre (demande de Bruce du
   // 2026-12-27 : sans montre, « quand le temps est écoulé, je peux juste valider la série »). Retiré le 2026-12-08, il
   // manquait : rien ne disait qu'on était en train de faire la série, et un appui de trop la notait.
-  if (etat === "fini") return `${tete}${zone(false, titre, true)}<div class="g-actions"><button class="g-go" data-g="go">${nom ? "Go" : "Continuer"}</button></div>`;
-  return `${tete}${zone(true, titre, true)}<div class="g-actions g-quatre">
+  if (etat === "fini") return `${tete}<div class="g-actions"><button class="g-go" data-g="go">${nom ? "Go" : "Continuer"}</button></div>`;
+  return `${tete}${notees(titre)}<div class="g-actions g-quatre">
     <button class="g-second g-ajuste" data-min="-15">−15 s</button><button class="g-second" data-min="pause">${minu.restant != null ? "Reprendre" : "Pause"}</button>
     <button class="g-second g-ajuste" data-min="15">+15 s</button><button class="g-second" data-g="go">Passer</button></div>`;
 }
@@ -4580,12 +4568,12 @@ function majGrand(complet = false) {
     }
     if (nom) c.dataset.exo = nom; else delete c.dataset.exo;
   }
-  el.className = `ouvert ${signe} ${reste != null && reste > 0 && reste <= 10 ? "bientot" : ""} ${reste != null && reste < -90 ? "calme" : ""}`;
+  el.className = `ouvert ${signe} ${reste != null && reste > 0 && reste <= 10 ? "bientot" : ""} ${reste != null && reste < -90 ? "calme" : ""} ${etat !== "serie" && aDire() ? "dire" : ""}`;
   const v = Math.round(Math.abs(reste ?? 0)), ch = $("#g-chrono");
   if (ch) ch.textContent = `${(reste ?? 0) < 0 ? "+" : ""}${Math.floor(v / 60)}:${String(v % 60).padStart(2, "0")}`;
   const niv = $("#g-niveau");
   niv.style.transition = enRepos && !saut ? "" : "none";
-  niv.style.transform = `scaleY(${enRepos && minu.duree ? Math.max(0, Math.min(1, 1 - reste / minu.duree)) : 0})`;
+  niv.style.transform = `${etat !== "serie" && aDire() ? "scaleX" : "scaleY"}(${enRepos && minu.duree ? Math.max(0, Math.min(1, 1 - reste / minu.duree)) : 0})`;
 }
 
 function clicGrand(ev) {
@@ -4595,8 +4583,17 @@ function clicGrand(ev) {
   if (g === "une-de-plus") { plusDeFini(exoAffiche()); return dessiner(); }
   // ⋯ : l'exercice du titre (exoDuTitre) : au repos, celui dont on donne la réserve, puis celui à faire.
   if (g === "menu") { const nom = exoDuTitre(); if (nom) ouvrirFeuille(menuExo(nom), { quoi: "menu", nom }); return; }
-  // « Sans réponse » : la réserve reste à corriger par sa pastille ; l'écran passe à l'exercice à faire.
-  if (g === "sans-reponse") { if (minu) { minu.sansReponse = true; garder(); } return dessiner(); }
+  // « Continuer » : la réserve reste vide (à corriger par « Corriger » ou sa pastille) ; l'écran passe à la suite.
+  if (g === "dit") { dite(); return dessiner(); }
+  const cor = ev.target.closest("[data-corriger]")?.dataset.corriger;
+  if (cor && minu) { minu.corrige = cor; garder(); return dessiner(); }
+  const dire = ev.target.closest("[data-dire-r], [data-dire-c]")?.dataset, cle = dire && aDire();
+  if (cle && (dire.direR != null || dire.direC != null)) {
+    const ef = minu[cle], x = serieDEffort(ef);
+    if (dire.direR != null) regler(ef.nom, ef.i, false, "r", Number(dire.direR));
+    else regler(ef.nom, ef.i, false, "c", (x.c || 0) + Number(dire.direC) * lignesDe(ef.nom).pas);
+    return dessiner();
+  }
   const pastille = ev.target.closest("[data-pastille]");
   if (pastille?.dataset.pastille != null) {
     const nom = pastille.dataset.pn || exoAffiche(), k = Number(pastille.dataset.pastille), ech = !!pastille.dataset.ech;
@@ -4633,7 +4630,7 @@ const rebond = (t) => t - ecranChangeA < REBOND;
 function filtrerRebond(ev, t = Date.now()) {
   if (rebond(t)) { ev.stopPropagation(); ev.preventDefault(); return true; }
   const b = ev.target.closest(".g-actions button");
-  if (b && !["-15", "15", "pause"].includes(b.dataset.min)) ecranChangeA = t;
+  if ((b && !["-15", "15", "pause"].includes(b.dataset.min)) || ev.target.closest("[data-effort], [data-effort-avant]")) ecranChangeA = t;
   return false;
 }
 $("#grand").addEventListener("click", (ev) => { filtrerRebond(ev); }, true);

@@ -17,7 +17,7 @@ test("vue Exercice par défaut quand la séance a des séries à faire", async (
   const html = b.json(`corpsGrand("serie")`);
   assert.match(html, /data-g="liste"/);
   assert.match(html, /data-g="menu"/);
-  assert.match(html, /Série 1 faite/);
+  assert.match(html, /J'ai fini la série 1/);
   assert.equal((html.match(/data-pastille=/g) || []).length, 4);   // DC : 4 séries
   assert.doesNotMatch(html, /data-g="fermer"/);
 });
@@ -61,8 +61,8 @@ test("vue Exercice : en-tête, infos, pastilles, réglage puis bouton, dans cet 
   const b = await chargerCarnet({ stockage: avecCle() });
   b.evaluer("dessiner()");
   const html = b.json(`corpsGrand("serie")`);
-  const ordre = [/data-g="prec"/, /exercice 1 sur 3 · pecs/, /data-g="liste"/, /data-g="menu"/, /la dernière fois : 42,5×6, 6, 5, 5/,
-    /class="g-info[^"]*">→ reste à 42,5/, /data-pastille="0"/, /data-pm="c"/, /Série 1 faite/].map((r) => html.search(r));
+  const ordre = [/data-g="prec"/, /série 1 sur 4 · exercice 1\/3/, /data-g="liste"/, /data-g="menu"/, /la dernière fois : 42,5×6, 6, 5, 5/,
+    /class="g-info[^"]*">→ reste à 42,5/, /data-pastille="0"/, /data-pm="c"/, /J'ai fini la série 1/].map((r) => html.search(r));
   assert.ok(ordre.every((i) => i >= 0), JSON.stringify(ordre));
   assert.deepEqual(ordre, [...ordre].sort((x, y) => x - y));
   assert.match(html, /class="prochaine" data-pastille="0"/);
@@ -105,7 +105,7 @@ test("exercice fini : « + une série » en refait un exercice en cours", async 
   assert.equal(b.json("exoGrand()"), DC);
   const html = b.json(`corpsGrand("serie")`);
   assert.match(html, /data-cocher/);
-  assert.match(html, /Série 5 faite/);
+  assert.match(html, /J'ai fini la série 5/);
 });
 test("exercice fini : « Exercice suivant › » mène au suivant de la séance, le choix est oublié", async () => {
   const b = await chargerCarnet({ stockage: dcFini() });
@@ -217,11 +217,11 @@ test("pendant un repos, la carte de l'exercice du repos ramène simplement à l'
   const b = await chargerCarnet({ stockage: sansSs([{ nom: ELE, series: fois(3, 8, 12) }]) });
   b.evaluer(`dessiner(); validerSerie(${q(DC)}); allerListe(); dessiner(); allerExercice(${q(DC)}); dessiner()`);
   assert.equal(b.json("consultation()"), null);
-  assert.match(b.json(`corpsGrand(etatGrand())`), /data-g="go"/);
+  assert.match(b.json(`corpsGrand(etatGrand())`), /Ta série 1/);
 });
 // Salle, 2026-12-10 : l'exercice qu'on vient de finir est celui du repos ; sa carte ramenait à l'écran du repos, qui
 // annonce déjà le suivant, et il restait hors d'atteinte jusqu'à la fin de la transition.
-for (const reponse of ["minu.sansReponse = true", "serieDEffort(minu.effort).e = 2"])
+for (const reponse of ["minu.effort.dit = true", "serieDEffort(minu.effort).e = 2"])
   test(`repos de transition : la carte de l'exercice qui vient de finir le rouvre pour le corriger (${reponse})`, async () => {
     const b = await chargerCarnet({ stockage: sansSs([{ nom: DC, series: fois(3, 42.5, 6) }]) });
     b.evaluer(`dessiner(); validerSerie(${q(DC)}); ${reponse}; dessiner()`);
@@ -247,17 +247,19 @@ test("repos de transition, réserve pas encore donnée : la carte de l'exercice 
   b.evaluer(`dessiner(); validerSerie(${q(DC)}); allerListe(); dessiner(); ouvrirCarte(${q(DC)}); dessiner()`);
   assert.equal(b.json("consultation()"), null);
   const html = b.json("corpsGrand(etatGrand())");
-  assert.equal((html.match(/class="fait" data-pastille=/g) || []).length, 4);
-  assert.match(html, /data-g="sans-reponse"/);
+  assert.match(html, /Ta série 4/);
+  assert.match(html, /data-g="dit"/);
 });
 test("repos d'une paire de superset finie, les deux réserves demandées : chaque carte rouvre son exercice", async () => {
   const b = await chargerCarnet({ stockage: sansSs([{ nom: DC, series: fois(4, 42.5, 6) }, { nom: ELE, series: fois(3, 8, 12) }]) });
   b.evaluer(`dessiner(); lancerRepos(${q(ELE)}, "repos", ""); minu.effortAvant = { nom: ${q(DC)}, i: 3 }; minu.effort = { nom: ${q(ELE)}, i: 2 };
     for (const ef of [minu.effortAvant, minu.effort]) delete serieDEffort(ef).e; minu.mode = "repos"; dessiner()`);
-  assert.equal(b.json("bilanAvantSuite().length"), 2);
-  for (const nom of [DC, ELE]) {
+  assert.equal(b.json("aDire()"), "effortAvant");
+  // La carte de l'exercice dont la série est à dire ramène à cette question ; l'autre s'ouvre.
+  for (const [nom, vu] of [[DC, null], [ELE, ELE]]) {
     b.evaluer(`allerListe(); dessiner(); ouvrirCarte(${q(nom)}); dessiner()`);
-    assert.equal(b.json("consultation()"), nom);
+    assert.equal(b.json("consultation()"), vu);
+    assert.equal(b.json("exoDuTitre()"), nom);
   }
 });
 test("l'exercice corrigé pendant le repos est oublié avec ce repos : « Go » mène à la série suivante", async () => {
@@ -267,7 +269,7 @@ test("l'exercice corrigé pendant le repos est oublié avec ce repos : « Go » 
   assert.equal(b.json("consultation()"), null);
   assert.equal(b.json("exoAffiche()"), DC);
   const html = b.json(`corpsGrand("serie")`);
-  assert.match(html, /Série 2 faite/);
+  assert.match(html, /J'ai fini la série 2/);
   assert.doesNotMatch(html, /data-g="une-de-plus"/);
   assert.equal(b.json(`lignesDe(${q(ELE)}).st.extra`), 0);
   // un nouveau repos ne reprend pas l'ancien choix
@@ -282,7 +284,7 @@ test("écrans du repos : ⋯ porte sur l'exercice du titre, celui dont on donne 
   clicG(b, "menu");   // la réserve du développé est encore demandée : l'écran (et le menu) sont les siens
   assert.deepEqual(b.json("feuilleOuverte"), { quoi: "menu", nom: DC });
   b.evaluer("fermerFeuille()");
-  clicG(b, "sans-reponse");
+  clicG(b, "dit");
   clicG(b, "menu");
   assert.deepEqual(b.json("feuilleOuverte"), { quoi: "menu", nom: TRI });
   b.evaluer(`clicFeuille({ dataset: { superset: ${q(TRI)} }, hasAttribute: () => false, closest: () => null }, ${q(TRI)})`);
@@ -325,7 +327,7 @@ test("exercice fini : « + une série » du menu ⋯ en refait l'exercice en cou
   b.clic({}, ["data-plus-serie"], TRI);
   assert.equal(b.json("exoAffiche()"), TRI);
   assert.equal(b.json("exoGrand()"), TRI);
-  assert.match(b.json(`corpsGrand("serie")`), /Série 4 faite/);
+  assert.match(b.json(`corpsGrand("serie")`), /J'ai fini la série 4/);
 });
 
 test("la ligne de repos d'un autre onglet mène à l'écran du repos de la Séance", async () => {

@@ -743,8 +743,43 @@
     .g-pile ~ .g-ligne .g-val { grid-column: 1 / -1; grid-row: 1; text-align: left; }
     .g-pile ~ .g-ligne .g-val input { font-size: min(27vw, calc(24vh - 98px), 116px); line-height: .86; text-align: left; letter-spacing: -.02em; }
     .g-pile ~ .g-ligne .g-val small { font-size: 16px; }
+    .g-pile ~ .g-avant .g-mot { margin-bottom: 8px; } .g-pile ~ .g-avant > div { width: 100%; max-width: none; text-align: left; }
+    .g-pile ~ .g-avant > .g-vise { display: block; text-align: left; } .g-pile ~ .g-avant .g-vise b { display: block; font-size: min(27vw, calc(24vh - 98px), 116px); line-height: .86; letter-spacing: -.02em; margin-bottom: 8px; }
+    /* La pile choisit la charge : ses − / + feraient double emploi. Au poids du corps, ils règlent le lest. */
+    :is(.plaques, .ratelier) ~ .g-avant .g-pm button { display: none; }
     #grand .g-pile ~ .g-ligne .g-pm button { height: clamp(44px, calc(12vh - 41px), 66px); font-size: 30px; }
   }
+  /* Avant la série : « Mets » la charge, « Vise » les répétitions, sans − / + sur l'objectif. */
+  .g-mot { display: block; font-size: 17px; font-weight: 700; opacity: 1; }
+  #grand .g-avant { gap: clamp(8px, 2.4vh, 22px); }
+  .g-mets { width: 100%; max-width: 460px; } .g-avant > .g-vise { display: flex; align-items: baseline; justify-content: center; gap: 8px; font-size: 17px; }
+  .g-vise b { font: 800 clamp(26px, 10vw, 52px)/1 var(--titre); } .g-vise small { font-size: 17px; }
+  /* Après la série : ce qu'on a fait. */
+  .g-dire { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: space-evenly; gap: clamp(6px, 1.6vh, 18px); }
+  .d-serie b { display: block; font: 800 clamp(28px, 6.6vh, 54px)/1 var(--titre); }
+  .d-charge { display: flex; align-items: center; gap: 6px; font-size: 17px; } .d-charge span { flex: 1; }
+  #grand .d-charge button { width: 52px; height: 44px; padding: 0; font-size: 24px; line-height: 1; }
+  .d-reps > span, #grand .g-dire .g-reserve > span { display: block; margin: 0 0 10px; text-align: left; font-size: clamp(15px, 4.8vw, 19px); font-weight: 700; opacity: 1; }
+  .d-reps > div { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; }
+  #grand .d-reps button { height: clamp(44px, 7.4vh, 60px); padding: 0; font: 600 clamp(22px, 4vh, 30px)/1 var(--titre); }
+  #grand .d-reps button.choisi { background: var(--plaque); color: var(--encre); }
+  #grand .g-dire .g-reserve button { height: clamp(48px, 8.4vh, 68px); } .g-dire .choix { gap: 4px; }
+  #grand .g-dire ~ .g-actions .g-go { min-height: 76px; font-size: 34px; }
+  .g-dire ~ .g-actions .g-second { height: 56px; font-size: 18px; font-weight: 600; }
+  /* La jauge du repos se couche en haut pendant ce temps. */
+  #grand.repos.dire #g-corps { padding-left: clamp(8px, 3vw, 16px); padding-top: calc(28px + env(safe-area-inset-top)); }
+  #grand.repos.dire #g-jauge { left: clamp(8px, 3vw, 16px); right: clamp(8px, 3vw, 16px); top: calc(10px + env(safe-area-inset-top)); bottom: auto; width: auto; height: 10px;
+    -webkit-mask: repeating-linear-gradient(90deg, #000 0 calc(100% / 15 - 3px), transparent calc(100% / 15 - 3px) calc(100% / 15));
+    mask: repeating-linear-gradient(90deg, #000 0 calc(100% / 15 - 3px), transparent calc(100% / 15 - 3px) calc(100% / 15)); }
+  #grand.dire #g-niveau { transform-origin: left; }
+  .g-titre #g-chrono { display: inline; font-weight: 700; font-variant-numeric: tabular-nums; }
+  /* Pendant le repos : la série notée, puis la suivante. */
+  .g-notee { display: flex; align-items: center; gap: 12px; padding: 8px 0 0; border-top: 1px solid var(--ligne); }
+  .g-notee div { flex: 1; min-width: 0; } .g-notee small { display: block; font-size: 14px; color: var(--doux); } .g-notee b { font-size: 17px; font-weight: 600; }
+  #grand .g-notee button { min-height: 44px; padding: 0; background: none; font-size: 16px; text-decoration: underline; text-underline-offset: 4px; }
+  @media (max-height: 430px) { .g-notee { display: none; } }
+  /* Fenêtre courte : les questions défilent, « Continuer » reste en vue. */
+  @media (max-height: 620px) { .g-dire { justify-content: flex-start; overflow-y: auto; } .d-serie { display: flex; align-items: center; justify-content: space-between; gap: 12px; } .d-charge { flex: 1; } .d-charge span { text-align: right; } }
   .g-actions { display: flex; gap: 6px; }
   .g-actions > * { flex: 1; min-width: 0; }
   .g-quatre .g-second, .g-trois .g-second { height: clamp(48px, 9vh, 68px); font-size: clamp(14px, 4.2vw, 18px); padding: 0 4px; white-space: nowrap; }

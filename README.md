@@ -71,6 +71,13 @@ service worker) pour noter ses séries au téléphone, à la salle, même sans r
   touche sur une pile de plaques (`plaques.js`), un râtelier pour les haltères (28 kg au plus), une échelle de répétitions au
   poids du corps ; sous 720 px de haut, les − / + seuls. Les crans viennent de `pasDe`. Repos : quinze plaques qui se vident.
   Progrès : quatre semaines sur le corps en tête, carte et trophées en bas. Musique : les ✕ derrière « Modifier la liste ».
+- **Une série se dit après l'avoir faite (v84, 2026-12-28, demande de Bruce)** : on ne savait plus si les chiffres parlaient de la
+  série finie ou de la suivante. La charge se choisit avant (« Mets 32,5 kg, vise 5 »), les répétitions et la réserve se
+  disent après, et chaque écran ne parle que d'une série. « J'ai fini la série 3 » la note tout de suite avec l'objectif
+  (rien ne change pour la montre et la bulle), lance le repos et ouvre « Ta série 3 » (`ecranDire`) : répétitions, charge,
+  réserve. La réserve ou « Continuer » (`ef.dit`) mène au repos : « Série 3 notée · Corriger », puis « Ensuite, série 4 ». Repos
+  fini sans réponse : « Go » est sur le même écran. Superset : on enchaîne sans question, les deux séries se disent au repos
+  de la paire, l'une après l'autre. Échauffement, tenue, exercice sans charge : réglés avant, comme avant.
 - **« Go » à la fin du repos (v83, 2026-12-27, demande de Bruce)** : repos fini, un seul bouton, « Go » (je commence) ; « Série N
   faite » vient sur l'écran suivant, avec la pile, comme à la montre. Revient sur l'audit du 2026-12-08, qui l'avait retiré.
   Depuis la Liste ou un autre onglet, « Go » et « Passer » ouvrent l'écran de la série. Un second appui dans les 0,7 s après un

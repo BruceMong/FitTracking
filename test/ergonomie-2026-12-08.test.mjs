@@ -26,13 +26,11 @@ test("dernière série d'un exercice : l'écran est le sien tant que sa réserve
   for (const e of ["repos", "fini"]) {
     const h = b.json(`corpsGrand(${q(e)})`);
     assert.equal(titre(h), DC);
-    assert.deepEqual(pastillesDe(h), [DC]);
-    assert.match(h, /terminé ✓/);
+    assert.match(h, /Ta série 4/);
     assert.match(h, /data-effort="2"/);
-    assert.match(h, /Ensuite : <b>20 kg × 12<\/b> · Triceps poulie basse/);
-    assert.match(h, /data-g="sans-reponse"/);
+    assert.doesNotMatch(h, /Ensuite|Triceps/);           // un écran, une série
+    assert.match(h, e === "repos" ? /data-g="dit">Continuer/ : /data-g="go">Go/);
     assert.doesNotMatch(h, /data-pm=/);                  // pas le réglage du triceps sous le titre du développé
-    assert.doesNotMatch(h, /data-g="faite"|data-g="go"/); // ni de quoi valider le triceps : la question passe d'abord
   }
   // Répondre passe au temps 2 : tout parle du triceps.
   reserve(b, 2);
@@ -42,18 +40,19 @@ test("dernière série d'un exercice : l'écran est le sien tant que sa réserve
     assert.equal(titre(h), TRI);
     assert.deepEqual(pastillesDe(h), [TRI]);
     assert.match(h, /exercice suivant/);
-    if (e === "repos") assert.match(h, /data-pm="c"/);   // repos fini : « Go » d'abord, le réglage sur l'écran suivant
+    assert.doesNotMatch(h, /data-pm=/);                  // la charge se règle avant la série, après « Go »
     assert.match(h, /\+ une série de Développé couché guidé/);
     assert.doesNotMatch(h, /data-effort=/);
+    if (e === "repos") assert.match(h, /Série 4 notée · Développé couché guidé/);
   }
   assert.match(b.json(`corpsGrand("fini")`), /data-g="go">Go</);
 });
 
-test("« Sans réponse » passe à l'exercice suivant ; la réserve reste vide, à corriger par sa pastille", async () => {
+test("« Continuer » passe à l'exercice suivant ; la réserve reste vide, à corriger par sa pastille", async () => {
   const b = await chargerCarnet({ stockage: sansSs([{ nom: DC, series: fois(3, 42.5, 6) }]) });
   b.evaluer(`dessiner(); validerSerie(${q(DC)}); dessiner()`);
-  clicG(b, "sans-reponse");
-  assert.equal(b.json("minu.sansReponse"), true);
+  clicG(b, "dit");
+  assert.equal(b.json("minu.effort.dit"), true);
   assert.equal(titre(b.json(`corpsGrand("repos")`)), TRI);
   assert.equal(b.json(`doc.exos[0].series[3].e ?? null`), null);
   // Gardé avec le repos (rechargement), oublié au repos suivant.
@@ -75,7 +74,7 @@ test("repos au milieu d'un exercice : la question, puis le réglage de la série
   assert.match(h, /data-g="go">Go</);
   reserve(b, 2);
   h = b.json(`corpsGrand("repos")`);
-  assert.match(h, /data-pm="c"/);
+  assert.match(h, /Série 1 notée/);
   assert.match(h, /data-g="go">Passer/);
 });
 
@@ -85,11 +84,13 @@ test("superset : au repos de la paire, les deux réserves d'abord ; ensuite l'é
   assert.equal(b.json("minu.mode"), "repos");
   assert.equal(b.json("exoGrand()"), TRI);
   let h = b.json(`corpsGrand("fini")`);
-  assert.equal(titre(h), `${TRI} + ${ELE}`);
-  assert.match(h, /Triceps poulie basse : combien/);
-  assert.match(h, /Élévations latérales : combien/);
-  assert.doesNotMatch(h, /data-g="faite"/);
+  assert.equal(titre(h), TRI);
+  assert.match(h, /data-effort-avant=/);
+  assert.doesNotMatch(h, /data-effort=/);
   reserve(b, 2, "data-effort-avant");
+  h = b.json(`corpsGrand("fini")`);
+  assert.equal(titre(h), ELE);
+  assert.match(h, /data-effort=/);
   reserve(b, 1);
   h = b.json(`corpsGrand("fini")`);
   assert.equal(titre(h), TRI);
@@ -98,7 +99,7 @@ test("superset : au repos de la paire, les deux réserves d'abord ; ensuite l'é
   assert.match(h, /data-g="go">Go</);
   clicG(b, "go");
   assert.equal(b.json("minu"), null);
-  assert.match(b.json(`corpsGrand("serie")`), /data-cocher>Série 2 faite/);
+  assert.match(b.json(`corpsGrand("serie")`), /data-cocher>J'ai fini la série 2/);
   b.evaluer(`validerSerie(exoGrand()); dessiner()`);
   assert.equal(b.json(`doc.exos.find((e) => e.nom === ${q(TRI)}).series.length`), 2);
 });
@@ -145,6 +146,8 @@ test("dernier exercice de la séance : « + une série » en refait une, avec un
     { nom: ELE, series: fois(3, 8, 12) }]) });
   b.evaluer(`dessiner(); validerSerie(${q(DC)}); dessiner()`);
   assert.equal(b.json("etatGrand()"), "fin");
+  assert.match(b.json(`corpsGrand("fin")`), /Ta série 4/);
+  clicG(b, "dit");
   assert.match(b.json(`corpsGrand("fin")`), /data-g="plus">\+ une série de Développé couché guidé/);
   clicG(b, "plus");
   assert.equal(b.json("minu.mode"), "repos");
