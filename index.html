@@ -120,6 +120,9 @@
   #grand #g-etat { display: inline; font-size: inherit; opacity: 1; }
   #grand #g-etat.jaune { color: var(--jaune); } #grand #g-etat.rouge { color: var(--rouge); } #grand #g-etat.gris { opacity: .7; }
   .g-suivi:empty { display: none; }
+  /* « J'ai fini » touché sans charge choisie : le « ? » ressort. */
+  #grand .a-choisir { color: var(--accent); animation: a-choisir .22s ease-in-out 3; }
+  @keyframes a-choisir { 50% { transform: translateX(8px); } }
   .alerte { color: var(--jaune); }
   /* Minuteur de repos (« .repos » est déjà pris par le conseil du jour : renommé). */
   .minuteur { position: fixed; left: 12px; right: 12px; bottom: calc(68px + env(safe-area-inset-bottom));
@@ -698,7 +701,8 @@
   .g-reserve .choix { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: clamp(3px, 1.5vw, 6px); margin: 0; }
   #grand .g-reserve button { height: clamp(48px, 11vh, 84px); padding: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
   .g-reserve b { font-size: clamp(20px, 6.5vw, 30px); line-height: 1; }
-  .g-reserve small { font-size: 11px; opacity: .7; }
+  .g-reserve small { font-size: 13px; opacity: 1; color: var(--doux); }
+  #grand .g-reserve .choisi small { color: inherit; }
   #grand .g-reserve button.choisi { background: var(--plaque); color: var(--encre); }
   /* La ligne de réglage : mêmes gestes que dans la carte, mais à l'échelle du pouce. */
   #grand .g-ligne { display: flex; flex-wrap: wrap; justify-content: center; gap: clamp(6px, 1.6vh, 12px); width: 100%; min-height: 0; padding: 0; background: none; border: 0; }
@@ -709,7 +713,10 @@
     background: none; color: inherit; font: inherit; font-family: var(--titre); font-size: clamp(26px, 10vw, 52px); font-weight: 800; line-height: 1.05;
     font-variant-numeric: tabular-nums; text-align: center; }
   .g-val small { font-size: clamp(11px, 3.4vw, 14px); opacity: .9; }
-  .g-milieu .g-ligne { flex-direction: column; flex-wrap: nowrap; }
+  #grand .g-milieu .g-ligne { flex-direction: column; flex-wrap: nowrap; }
+  /* La police du téléphone agrandie (réglage d'Android) : la sonde la mesure (app.js, --zoom). Les très grands chiffres
+     ne grossissent pas, et cèdent même de la place au reste ; sans cela « Vise 5 » sortait de l'écran dès 115 %. */
+  .sonde-police { position: absolute; visibility: hidden; font-size: 100px; line-height: 1; height: 1em; width: 1px; }
   .g-milieu .g-pm { flex: none; width: 100%; max-width: 460px; margin: 0 auto; }
   /* La charge dessinée : à gauche du réglage, sur un écran assez haut. En dessous, les − / + restent seuls. */
   .g-pile { display: none; }
@@ -721,7 +728,7 @@
     #grand .g-pile button { flex: 1 1 0; min-height: 0; position: relative; display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 0 12px;
       background: var(--carte2); color: var(--doux); text-align: left; }
     #grand .g-pile button:active { transform: none; }
-    .g-pile b { font: 600 25px/1 var(--titre); font-variant-numeric: tabular-nums; } .g-pile small { font-size: 12px; }
+    .g-pile b { font: 600 calc(25px / var(--zoom, 1))/1 var(--titre); font-variant-numeric: tabular-nums; } .g-pile small { font-size: 12px; }
     #grand .g-pile .prise, #grand .g-pile .avant { background: var(--plaque); color: var(--encre); }
     #grand .g-pile .choisi { background: var(--accent); color: var(--encre); }
     /* La goupille. */
@@ -744,10 +751,11 @@
     #grand .g-pile ~ .g-ligne { justify-content: space-between; gap: 10px; }
     .g-pile ~ .g-ligne .g-pm { grid-template-columns: 1fr 1fr; gap: 10px 6px; max-width: none; margin: 0; }
     .g-pile ~ .g-ligne .g-val { grid-column: 1 / -1; grid-row: 1; text-align: left; }
-    .g-pile ~ .g-ligne .g-val input { font-size: min(27vw, calc(24vh - 98px), 116px); line-height: .86; text-align: left; letter-spacing: -.02em; }
+    .g-pile ~ .g-ligne .g-val input { font-size: calc(max(40px, min(27vw, 24vh - 98px, 116px) * (2.4 - 1.4 * var(--zoom, 1))) / var(--zoom, 1)); line-height: .86; text-align: left; letter-spacing: -.02em; }
+    .g-pile ~ .g-ligne .g-val input.long { font-size: calc(max(40px, min(22vw, 24vh - 98px, 96px) * (2.4 - 1.4 * var(--zoom, 1))) / var(--zoom, 1)); }   /* « 122,5 » */
     .g-pile ~ .g-ligne .g-val small { font-size: 16px; }
     .g-pile ~ .g-avant .g-mot { margin-bottom: 8px; } .g-pile ~ .g-avant > div { width: 100%; max-width: none; text-align: left; }
-    .g-pile ~ .g-avant > .g-vise { display: block; text-align: left; } .g-pile ~ .g-avant .g-vise b { display: block; font-size: min(27vw, calc(24vh - 98px), 116px); line-height: .86; letter-spacing: -.02em; margin-bottom: 8px; }
+    .g-pile ~ .g-avant > .g-vise { display: block; text-align: left; } .g-pile ~ .g-avant .g-vise b { display: block; font-size: calc(max(40px, min(27vw, 24vh - 98px, 116px) * (2.4 - 1.4 * var(--zoom, 1))) / var(--zoom, 1)); line-height: .86; letter-spacing: -.02em; margin-bottom: 8px; }
     /* La pile choisit la charge : ses − / + feraient double emploi. Au poids du corps, ils règlent le lest. */
     :is(.plaques, .ratelier) ~ .g-ligne .g-pm button[data-pm=c] { display: none; }
     #grand .g-pile ~ .g-ligne .g-pm button { height: clamp(44px, calc(12vh - 41px), 66px); font-size: 30px; }
@@ -758,17 +766,26 @@
   .g-mets { width: 100%; max-width: 460px; } .g-avant > .g-vise { display: flex; align-items: baseline; justify-content: center; gap: 8px; font-size: 17px; }
   .g-vise b { font: 800 clamp(26px, 10vw, 52px)/1 var(--titre); } .g-vise small { font-size: 17px; }
   /* Après la série : ce qu'on a fait. */
-  .g-dire { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: space-evenly; gap: clamp(6px, 1.6vh, 18px); }
-  .d-serie b { display: block; font: 800 clamp(28px, 6.6vh, 54px)/1 var(--titre); }
+  .g-dire { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: clamp(6px, 1.6vh, 18px); overflow-y: auto; }
+  .g-dire > * { margin-block: auto; flex: none; }   /* réparti s'il y a la place, défilant sinon : jamais sous « Continuer » */
+  .d-serie b { display: block; font: 800 calc(clamp(28px, 6.6vh, 54px) / var(--zoom, 1))/1 var(--titre); }
+  /* Superset : le nom de l'exercice en grand, « Ta série N » dessous. */
+  .paire .d-serie b { font-size: calc(clamp(26px, 5vh, 40px) / var(--zoom, 1)); overflow-wrap: anywhere; } .d-rang { display: block; margin-top: 4px; font-size: 19px; font-weight: 700; opacity: 1; }
   .d-charge { display: flex; align-items: center; gap: 6px; font-size: 17px; } .d-charge span { flex: 1; }
   #grand .d-charge button { width: 52px; height: 44px; padding: 0; font-size: 24px; line-height: 1; }
   .d-reps > span, #grand .g-dire .g-reserve > span { display: block; margin: 0 0 10px; text-align: left; font-size: clamp(15px, 4.8vw, 19px); font-weight: 700; opacity: 1; }
   .d-reps > div { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; }
-  #grand .d-reps button { height: clamp(44px, 7.4vh, 60px); padding: 0; font: 600 clamp(22px, 4vh, 30px)/1 var(--titre); }
+  #grand .d-reps button { height: clamp(44px, 7.4vh, 60px); padding: 0; font: 600 calc(clamp(22px, 4vh, 30px) / var(--zoom, 1))/1 var(--titre); }
   #grand .d-reps button.choisi { background: var(--plaque); color: var(--encre); }
   #grand .g-dire .g-reserve button { height: clamp(48px, 8.4vh, 68px); } .g-dire .choix { gap: 4px; }
   #grand .g-dire ~ .g-actions .g-go { min-height: 76px; font-size: 34px; }
   .g-dire ~ .g-actions .g-second { height: 56px; font-size: 18px; font-weight: 600; }
+  /* Police agrandie : « Ta série N » se resserre, pour que la réserve se touche sans faire défiler. */
+  .grande-police .g-dire { gap: 4px; }
+  .grande-police .d-reps > span, #grand:is(.grande-police *) .g-dire .g-reserve > span { margin-bottom: 4px; font-size: calc(clamp(15px, 4.8vw, 19px) / var(--zoom, 1)); }
+  .grande-police #grand .g-dire .g-reserve button { height: 48px; }
+  .grande-police .g-reserve b { font-size: calc(22px / var(--zoom, 1)); } .grande-police .g-reserve small { font-size: calc(13px / var(--zoom, 1)); }
+  .grande-police .g-dire ~ .g-actions .g-second { height: 48px; }
   /* La jauge du repos se couche en haut pendant ce temps. */
   #grand.repos.dire #g-corps { padding-left: clamp(8px, 3vw, 16px); padding-top: calc(28px + env(safe-area-inset-top)); }
   #grand.repos.dire #g-jauge { left: clamp(8px, 3vw, 16px); right: clamp(8px, 3vw, 16px); top: calc(10px + env(safe-area-inset-top)); bottom: auto; width: auto; height: 10px;
@@ -805,9 +822,9 @@
   #grand.fini::before { content: ""; position: absolute; inset: 0; pointer-events: none; animation: g-clignote 1s ease-in-out infinite; }
   #grand.fini .g-chrono { color: var(--accent); }
   #grand.fini.calme::before { animation: none; box-shadow: inset 0 0 0 8px var(--accent); }
-  @keyframes g-clignote { 0%, 42% { box-shadow: inset 0 0 0 14px var(--accent); background: #35300f; } 58%, 100% { box-shadow: inset 0 0 0 4px rgba(255, 201, 31, .4); background: var(--bg); } }
+  @keyframes g-clignote { 0%, 42% { box-shadow: inset 0 0 0 10px var(--accent); background: #35300f; } 58%, 100% { box-shadow: inset 0 0 0 4px rgba(255, 201, 31, .4); background: var(--bg); } }
   @media (prefers-reduced-motion: reduce) {
-    #grand.ouvert { animation: none; }
+    #grand.ouvert, #grand .a-choisir { animation: none; }
     #grand.fini::before { animation: none; box-shadow: inset 0 0 0 8px var(--accent); }
   }
   /* Hauteur moyenne (petit téléphone, fenêtre partagée) : question de la réserve, réglage et chrono tiennent ensemble

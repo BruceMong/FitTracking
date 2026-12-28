@@ -1,8 +1,8 @@
 // Hors ligne : l'appli elle-même vient du cache (la salle capte mal), les appels à la base
 // passent toujours par le réseau — les séances en attente sont gardées par app.js.
-const VERSION = "fittracking-v84";
-const FICHIERS = ["./", "index.html", "app.js", "fiches.js", "modeles.js", "trois/catalogue.js", "pictos.js", "corps.js", "plaques.js", "niveaux.js", "carte.js", "montre.js", "pont.js", "tony.js", "tony/neutre.jpg", "tony/content.jpg", "tony/sceptique.jpg", "tony/severe.jpg", "tony/repos.jpg", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png", "polices/sofia.woff2", "polices/sofia-extra-condensed.woff2"];
-// Les photos des fiches d'exercice (~1 Mo), en cache dès l'installation : la salle capte mal.
+const VERSION = "fittracking-v85";
+const FICHIERS = ["./", "index.html", "app.js", "fiches.js", "modeles.js", "trois/catalogue.js", "pictos.js", "corps.js", "plaques.js", "niveaux.js", "carte.js", "montre.js", "pont.js", "fusion.js", "tony.js", "tony/neutre.jpg", "tony/content.jpg", "tony/sceptique.jpg", "tony/severe.jpg", "tony/repos.jpg", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png", "polices/sofia.woff2", "polices/sofia-extra-condensed.woff2"];
+// Les photos des fiches d'exercice (~2,5 Mo), en cache dès l'installation : la salle capte mal.
 const IMAGES = [
   "fiches/Band_Pull_Apart-0.jpg",
   "fiches/Band_Pull_Apart-1.jpg",

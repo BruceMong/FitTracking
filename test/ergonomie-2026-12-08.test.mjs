@@ -84,12 +84,13 @@ test("superset : au repos de la paire, les deux réserves d'abord ; ensuite l'é
   assert.equal(b.json("minu.mode"), "repos");
   assert.equal(b.json("exoGrand()"), TRI);
   let h = b.json(`corpsGrand("fini")`);
-  assert.equal(titre(h), TRI);
+  assert.equal(titre(h), "Superset : 1 sur 2");
+  assert.match(h, /<b>Triceps poulie basse<\/b><span class="d-rang">Ta série 1/);
   assert.match(h, /data-effort-avant=/);
   assert.doesNotMatch(h, /data-effort=/);
   reserve(b, 2, "data-effort-avant");
   h = b.json(`corpsGrand("fini")`);
-  assert.equal(titre(h), ELE);
+  assert.equal(titre(h), "Superset : 2 sur 2");
   assert.match(h, /data-effort=/);
   reserve(b, 1);
   h = b.json(`corpsGrand("fini")`);

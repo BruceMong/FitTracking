@@ -71,6 +71,27 @@ service worker) pour noter ses séries au téléphone, à la salle, même sans r
   touche sur une pile de plaques (`plaques.js`), un râtelier pour les haltères (28 kg au plus), une échelle de répétitions au
   poids du corps ; sous 720 px de haut, les − / + seuls. Les crans viennent de `pasDe`. Repos : quinze plaques qui se vident.
   Progrès : quatre semaines sur le corps en tête, carte et trophées en bas. Musique : les ✕ derrière « Modifier la liste ».
+- **Audit bugs, ergonomie, améliorations (v85, 2026-12-28)** ; tests `test/audit-v85.test.mjs`, `test/deux-appareils.test.mjs`, `test/fusion.test.mjs` :
+  - *Deux appareils sur la même journée* : une case de Santé cochée sur un carnet resté ouvert ailleurs vidait la séance. Chaque envoi dit
+    la version dont il part (`p_base`) ; si la base en a une autre, elle refuse (`CA409`) et le carnet réunit les deux (`fusion.js`, à partir
+    de la dernière version commune, `carnet:commun:<jour>`) puis renvoie. Migration `2026-12-28-ecrire-sans-effacer.sql`, **pas encore
+    appliquée en production** : d'ici là, l'envoi passe sans comparer, comme avant.
+  - *Séance* : « Commencer / Continuer la séance » ouvre l'exercice (il ne faisait rien) ; « Couper le superset » garde « Ta série N » ; une
+    série recopiée ne déplace plus la question ; la note du bilan garde le clavier ; un seul verrou d'écran ; durée juste passé minuit ;
+    horloge reculée sans blocage.
+  - *Écrans* : le bouton jaune avant le mot de Tony, et Tony et la récupération sous les exercices une fois la séance commencée ; « Encore
+    fatigués : quadriceps 57 % » ; en superset, le nom de l'exercice en grand et « 1 sur 2 » ; « 122,5 » entier ; repère de niveau dans la
+    bonne case ; « force estimée » au lieu de « 1RM » ; le « ? » ressort au lieu d'un message quand la charge manque.
+  - *Police du téléphone agrandie* : mesurée par une sonde (`mesurerPolice`, `--zoom`, `.grande-police`) ; les très grands chiffres ne
+    grossissent pas en plus, et la pile laisse la place aux − / + quand la hauteur manque.
+  - *Reprise* : plus de 14 jours sans un exercice (`PAUSE_JOURS`), 10 % de moins (un cran au moins) et une série de moins, ici et dans
+    `herdr-sante`. Les deux versions de la règle se comparent sur `test/cas-charges.json`, calculé par le serveur ; le militaire plafonne
+    à 28 kg et peut monter de deux crans, comme au serveur.
+  - *Vrai repos* : l'heure de « Go » (ou « Passer ») au téléphone est notée avec la série suivante (champ `go`) ; `sante-rapport` en tire le
+    repos sans la durée de la série. Montre et bulle : pas encore.
+  - *Journal des erreurs* : les 30 dernières (`carnet:erreurs`), jointes à la séance (champ `err`), lues par `carnet-sync --erreurs`.
+  - *Avant de publier* : `outils/hooks/pre-push` lance les tests et refuse un fichier préchargé changé sans nouvelle `VERSION`
+    (`git config core.hooksPath outils/hooks`, une fois par copie).
 - **Audit d'ergonomie « utilisateur qui découvre » (v84, 2026-12-28)** : bouton « Commencer / Continuer la séance » et en-tête de
   colonnes dans la Liste ; consigne en une phrase (`consigne` : « 32,5 kg au lieu de 30 : tu as réussi la dernière fois ») au
   lieu de « 4×6 tenu → un cran… » (le texte complet reste celui du PC, dans le bilan) ; plus de « @2 » ni de « é » dans les

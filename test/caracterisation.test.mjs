@@ -20,7 +20,7 @@ test("validerSerie : série notée, repos de l'exercice, fin annoncée au servic
   assert.deepEqual(b.json(`seanceDuJour().exos[0].series`), [{ c: 42.5, r: 6, t: "17:00:00" }]);
   assert.equal(b.json(`minu.mode`), "repos");
   assert.equal(b.json(`minu.duree`), 150);
-  assert.equal(b.json(`minu.quoi`), "Développé couché guidé · série 2/4 ensuite");
+  assert.equal(b.json(`minu.quoi`), "Série 2/4 ensuite · Développé couché guidé");
   assert.equal(b.messagesSW.at(-1).repos, b.json(`minu.fin`));
 });
 

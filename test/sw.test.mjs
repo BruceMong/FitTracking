@@ -37,3 +37,9 @@ test("sw.js : chaque fichier référencé par index.html ou importé par un modu
 test("sw.js : pont.js est dans FICHIERS", () => {
   assert.ok(tableau("FICHIERS").includes("pont.js"));
 });
+
+test("chaque module importé par app.js est préchargé (sinon l'appli ne s'ouvre plus hors ligne ni dans l'APK)", async () => {
+  const { readFileSync } = await import("node:fs"), lireF = (f) => readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
+  const fichiers = lireF("sw.js").match(/^const FICHIERS = \[(.*)\];/m)[1];
+  for (const [, f] of lireF("app.js").matchAll(/^import .* from "\.\/([\w.-]+)";$/gm)) assert.ok(fichiers.includes(`"${f}"`), f);
+});

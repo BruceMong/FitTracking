@@ -179,7 +179,7 @@ test("plan compact rebâti à l'identique : « + une série », et superset aux 
 
 // ── Fin de repos dans l'APK (tâche 6) : le carnet programme la notification native de fin (programmerFin), et
 // ne sonne pas une seconde fois ce que le natif (notification du pont, ou vibration de la montre) a déjà sonné.
-const TITRE = "Repos terminé", TEXTE_DC = `${DC} · série 2/4 ensuite · 42,5 kg × 6`;
+const TITRE = "Repos terminé", TEXTE_DC = `Série 2/4 ensuite · ${DC} · 42,5 kg × 6`;
 // Sonneries de fin espionnées : la vibration de fin (le motif, pas les petites vibrations des boutons), le bip et
 // le flash de l'écran.
 const espionFin = (b) => b.evaluer(`globalThis.sonneries = [];
@@ -269,7 +269,7 @@ test("fin passée page cachée sans aucun tic : constatée au retour à l'écran
 });
 
 test("page rechargée après la fin (notification touchée, activité détruite) : pas de sonnerie ; Chrome : comme en v1", async () => {
-  const stockage = avecCtx({ "carnet:minuteur": { nom: DC, quoi: `${DC} · série 2/4 ensuite`, cible: "42,5 kg × 6",
+  const stockage = avecCtx({ "carnet:minuteur": { nom: DC, quoi: `Série 2/4 ensuite · ${DC}`, cible: "42,5 kg × 6",
     duree: 150, fin: T0 - 1000, restant: null, mode: "repos", impose: false, debut: T0 - 151000 } });
   const b = await chargerCarnet({ stockage, pont: { presente: false } });
   assert.equal(b.json("sonne"), true);
@@ -338,7 +338,7 @@ test("en pause, la fin figée ne compte pas : un −15 s qui épuise le restant 
 });
 
 test("programmerFin redonné au démarrage et au retour à l'écran (la fin meurt avec le service)", async () => {
-  const stocke = (fin) => avecCtx({ "carnet:minuteur": { nom: DC, quoi: `${DC} · série 2/4 ensuite`, cible: "42,5 kg × 6",
+  const stocke = (fin) => avecCtx({ "carnet:minuteur": { nom: DC, quoi: `Série 2/4 ensuite · ${DC}`, cible: "42,5 kg × 6",
     duree: 150, fin, restant: null, mode: "repos", impose: false, debut: fin - 150000 } });
   const b = await chargerCarnet({ stockage: stocke(T0 + 60000), pont: {} });
   assert.deepEqual(b.pont.fins, [{ fin: T0 + 60000, titre: TITRE, texte: TEXTE_DC }]);

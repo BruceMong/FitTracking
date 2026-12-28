@@ -233,7 +233,7 @@ export async function chargerCarnet({ maintenant = "2026-11-09T17:00:00+01:00", 
       return new Response(JSON.stringify(valeur ?? null), { status: 200, headers: { "Content-Type": "application/json" } });
     } catch (err) {
       if (err?.status == null) throw err;   // une vraie panne du banc ou du test, pas une réponse HTTP
-      return new Response(JSON.stringify({ code: err.code ?? null, message: err.message ?? "" }),
+      return new Response(JSON.stringify({ code: err.code ?? null, message: err.message ?? "", details: err.details ?? null }),
         { status: err.status, headers: { "Content-Type": "application/json" } });
     }
   }

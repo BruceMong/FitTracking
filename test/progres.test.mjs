@@ -69,11 +69,11 @@ test("progrès : un exercice ouvert montre repères et courbes ; au poids du cor
   let h = b.json("progres()");
   assert.match(h, /data-exo-graphe="Développé couché guidé" aria-expanded="true"/);
   for (const t of ["Dernière séance · 05/11", "Record</span><b>42,5 kg", "Depuis le 01/10</span><b class=\"vert\">\\+4,3 kg", "Prochaine fois → 42,5 kg : vise 6, 6, 6, 5",
-    "— 1RM estimé</h4>", "— série par série</h4>", "— charge la plus haute</h4>"]) assert.match(h, new RegExp(t));
+    "— force estimée</h4>", "— série par série</h4>", "— charge la plus haute</h4>"]) assert.match(h, new RegExp(t));
   b.evaluer(`exoGraphe = ${JSON.stringify(TRACTIONS)}`);
   h = b.json("progres()");
   assert.match(h, /Tractions — série par série/);
-  assert.doesNotMatch(h, /1RM estimé<\/h4>|charge la plus haute/);
+  assert.doesNotMatch(h, /force estimée<\/h4>|charge la plus haute/);
   b.evaluer(`exoGraphe = "Exercice disparu"`);
   assert.doesNotMatch(b.json("progres()"), /exo-detail/);
 });

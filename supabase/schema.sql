@@ -1,6 +1,7 @@
 -- Schéma de la base Supabase « carnet » (projet vesdcipjplvgdwfsvefq, eu-west-3), relevé le 2026-11-05, plus la montre le 2026-11-09,
 -- plus les vidéos des fiches le 2026-12-09 (migration 2026-12-09-videos.sql), plus la discussion avec Tony le 2026-12-10
 -- (migration 2026-12-10-tony.sql, appliquée en production le 2026-12-10).
+-- carnet_ecrire compare les versions depuis la migration 2026-12-28-ecrire-sans-effacer.sql (pas encore appliquée en production).
 -- Sert à recréer le projet à l'identique s'il était perdu, puis à y remettre les séances avec
 -- `carnet-sauvegarde --restaurer` (dépôt arch-config). Aucun secret ici : la base ne garde que
 -- l'empreinte SHA-256 de la clé, et elle est dans une table, pas dans ce fichier.
@@ -79,18 +80,25 @@ begin
                    from public.seances s where s.maj > p_depuis), '[]'::jsonb);
 end $function$;
 
-CREATE OR REPLACE FUNCTION public.carnet_ecrire(p_cle text, p_jour date, p_doc jsonb)
+-- p_base : la version (doc.maj) dont part l'envoi, '' pour « aucune » ; absente, l'envoi écrase sans comparer.
+CREATE OR REPLACE FUNCTION public.carnet_ecrire(p_cle text, p_jour date, p_doc jsonb, p_base text DEFAULT NULL)
  RETURNS timestamp with time zone
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO ''
 AS $function$
-declare t timestamptz;
+declare t timestamptz; autre jsonb;
 begin
   perform private.verifier(p_cle);
+  -- La comparaison et l'écriture d'un seul tenant : deux envois simultanés ne passent pas tous les deux.
   insert into public.seances as s (jour, doc, maj) values (p_jour, p_doc, now())
   on conflict (jour) do update set doc = excluded.doc, maj = now()
+    where p_base is null or coalesce(s.doc->>'maj', '') = p_base
   returning s.maj into t;
+  if t is null then
+    select s.doc into autre from public.seances s where s.jour = p_jour;
+    raise exception 'séance changée depuis la version lue' using errcode = 'CA409', detail = autre::text;
+  end if;
   return t;
 end $function$;
 

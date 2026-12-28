@@ -7,7 +7,7 @@
 #                      déjà là, puis cette migration jouée deux fois : rien de perdu, rejouable ; puis celles des vidéos et de Tony
 #   --rejeu          : schema.sql actuel + les migrations rejouées par-dessus (elles ne doivent rien casser)
 #   sans option      : les quatre, à la suite ; imprime « tests SQL : OK » seulement si tout passe.
-# Chaque mode finit par montre.sql, videos.sql (migration 2026-12-09) et tony.sql (discussion avec Tony, 2026-12-10).
+# Chaque mode finit par montre.sql, videos.sql (migration 2026-12-09) et tony.sql (discussion avec Tony, 2026-12-10), ecrire.sql (2026-12-28).
 set -euo pipefail
 ici="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 supabase="$(dirname "$ici")"
@@ -17,6 +17,7 @@ migration="$supabase/migrations/2026-11-09-montre.sql"
 migration_ts="$supabase/migrations/2026-12-02-montre-appuis-ts.sql"
 migration_videos="$supabase/migrations/2026-12-09-videos.sql"
 migration_tony="$supabase/migrations/2026-12-10-tony.sql"
+migration_ecrire="$supabase/migrations/2026-12-28-ecrire-sans-effacer.sql"
 
 mode="${1:-tout}"
 if [ "$mode" = tout ]; then
@@ -58,14 +59,16 @@ case "$mode" in
                    jouer < "$migration"
                    jouer < "$migration_ts"
                    jouer < "$migration_videos"
-                   jouer < "$migration_tony" ;;
+                   jouer < "$migration_tony"
+                   jouer < "$migration_ecrire" ;;
   --avant-ts)      git -C "$supabase" show "$avant_ts:supabase/schema.sql" | jouer
                    jouer < "$ici/avant-ts.sql"
                    jouer < "$migration_ts"
                    jouer < "$migration_ts"
                    jouer < "$ici/apres-ts.sql"
                    jouer < "$migration_videos"
-                   jouer < "$migration_tony" ;;
+                   jouer < "$migration_tony"
+                   jouer < "$migration_ecrire" ;;
   --rejeu)         jouer < "$supabase/schema.sql"
                    jouer < "$migration"
                    jouer < "$migration_ts"
@@ -73,10 +76,13 @@ case "$mode" in
                    jouer < "$migration_videos"
                    jouer < "$migration_videos"
                    jouer < "$migration_tony"
-                   jouer < "$migration_tony" ;;
+                   jouer < "$migration_tony"
+                   jouer < "$migration_ecrire"
+                   jouer < "$migration_ecrire" ;;
   *) echo "option inconnue : $mode" >&2; exit 2 ;;
 esac
 jouer < "$ici/montre.sql"
 jouer < "$ici/videos.sql"
 jouer < "$ici/tony.sql"
+jouer < "$ici/ecrire.sql"
 echo "tests SQL ($mode) : OK"

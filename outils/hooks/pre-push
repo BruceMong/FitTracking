@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Contrôle avant publication : un push sur main part au téléphone (GitHub Pages, puis l'APK). Refusé si les tests échouent, ou
+# si un fichier préchargé (FICHIERS et IMAGES de sw.js) a changé sans nouvelle VERSION : la mise à jour n'arriverait jamais.
+# Le contenu contrôlé est celui des commits poussés, pas du dossier de travail. À activer une fois par copie du dépôt :
+#   git config core.hooksPath outils/hooks
+# Passer outre, en connaissance de cause : git push --no-verify
+set -euo pipefail
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+zero=0000000000000000000000000000000000000000
+while read -r _ local cible distant; do
+  [ "$cible" = refs/heads/main ] || continue
+  [ "$local" != "$zero" ] || { echo "publication refusée : main serait supprimée" >&2; exit 1; }
+  version() { git show "$1:sw.js" | sed -n 's/^const VERSION = "\(.*\)";.*/\1/p'; }
+  if [ "$distant" != "$zero" ] && git cat-file -e "$distant^{commit}" 2>/dev/null; then
+    precharges="$(git show "$local:sw.js" | sed -n '/^const FICHIERS/p; /^const IMAGES/,/^\];/p' | grep -o '"[^"]*"' | tr -d '"')"
+    changes="$(git diff --name-only "$distant" "$local" | grep -Fxf <(echo "$precharges") || true)"
+    if [ -n "$changes" ] && [ "$(version "$local")" = "$(version "$distant")" ]; then
+      echo "publication refusée : VERSION de sw.js est restée à $(version "$local") alors que ces fichiers ont changé :" >&2
+      sed 's/^/  /' <<<"$changes" >&2
+      exit 1
+    fi
+  fi
+  essai="$(mktemp -d)"
+  trap 'rm -rf -- "$essai"' EXIT
+  git archive "$local" | tar -x -C "$essai"
+  if ! (cd "$essai" && TZ=Europe/Paris node --test test/*.test.mjs) > "$essai/tests.txt" 2>&1; then
+    echo "publication refusée : des tests échouent" >&2
+    grep '^✖' "$essai/tests.txt" | sort -u >&2 || tail -20 "$essai/tests.txt" >&2
+    exit 1
+  fi
+  echo "contrôle avant publication : $(version "$local"), $(sed -n 's/^ℹ pass //p' "$essai/tests.txt") tests réussis"
+done

@@ -19,6 +19,18 @@ test("liste : cartes cliquables, sans étiquettes de muscle ni record", async ()
   assert.doesNotMatch(h, /class="info"/);
   assert.match(h, /superset avec/);              // paire active dans avecCtx
 });
+test("liste : « Commencer / Continuer la séance » ouvre l'exercice à faire", async () => {
+  const b = await chargerCarnet({ stockage: avecCle() });
+  b.evaluer(`allerListe(); dessiner()`);
+  assert.equal(b.json("grandVu"), false);
+  b.clic({ aller: DC });
+  assert.equal(b.json("grandVu"), true);
+  assert.equal(b.json("exoGrand()"), DC);
+  b.evaluer(`validerSerie(${q(DC)}); arreterRepos(); allerListe(); dessiner()`);
+  assert.match(b.evaluer(`$("#app").innerHTML`), /<button class="gros" data-aller="Développé couché guidé">Continuer la séance/);
+  b.clic({ aller: DC });
+  assert.equal(b.json("grandVu"), true);
+});
 test("liste : superset coupé, rien à l'écran", async () => {
   const b = await chargerCarnet({ stockage: avecCtxSansSs({ "carnet:cle": "cle-essai" }) });
   b.evaluer(`allerListe(); dessiner()`);
