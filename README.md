@@ -71,6 +71,12 @@ service worker) pour noter ses séries au téléphone, à la salle, même sans r
   touche sur une pile de plaques (`plaques.js`), un râtelier pour les haltères (28 kg au plus), une échelle de répétitions au
   poids du corps ; sous 720 px de haut, les − / + seuls. Les crans viennent de `pasDe`. Repos : quinze plaques qui se vident.
   Progrès : quatre semaines sur le corps en tête, carte et trophées en bas. Musique : les ✕ derrière « Modifier la liste ».
+- **Audit d'ergonomie « utilisateur qui découvre » (v84, 2026-12-28)** : bouton « Commencer / Continuer la séance » et en-tête de
+  colonnes dans la Liste ; consigne en une phrase (`consigne` : « 32,5 kg au lieu de 30 : tu as réussi la dernière fois ») au
+  lieu de « 4×6 tenu → un cran… » (le texte complet reste celui du PC, dans le bilan) ; plus de « @2 » ni de « é » dans les
+  pastilles ; « hors progression » devient « ne pas compter dans mes progrès », « mémo » « réglage de la machine » ; la question
+  de fin de séance est amenée à l'écran ; Progrès explique la force estimée sans « 1RM », « Muscles en détail » replié ; la
+  tuile Nuit dit sa cible.
 - **Une série se dit après l'avoir faite (v84, 2026-12-28, demande de Bruce)** : on ne savait plus si les chiffres parlaient de la
   série finie ou de la suivante. La charge se choisit avant (« Mets 32,5 kg, vise 5 »), les répétitions et la réserve se
   disent après, et chaque écran ne parle que d'une série. « J'ai fini la série 3 » la note tout de suite avec l'objectif

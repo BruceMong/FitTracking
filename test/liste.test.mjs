@@ -13,7 +13,8 @@ test("liste : cartes cliquables, sans étiquettes de muscle ni record", async ()
   const b = await chargerCarnet({ stockage: avecCle() });
   b.evaluer(`allerListe(); dessiner()`);
   const h = b.evaluer(`$("#app").innerHTML`);
-  assert.equal((h.match(/data-aller=/g) || []).length, 3);
+  assert.equal((h.match(/class="carte exo[^>]*data-aller=/g) || []).length, 3);
+  assert.match(h, /<button class="gros" data-aller="Développé couché guidé">Commencer la séance/);   // le premier geste, dit
   assert.doesNotMatch(h, /record \d/);
   assert.doesNotMatch(h, /class="info"/);
   assert.match(h, /superset avec/);              // paire active dans avecCtx

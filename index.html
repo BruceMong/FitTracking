@@ -72,6 +72,7 @@
   .carte.exo.en-cours { background: var(--carte); }
   .carte.exo:active { background: var(--carte2); }
   .exo.fait .nom, .exo.fait .e-charge { color: var(--doux); }
+  .l-tete { display: grid; grid-template-columns: minmax(0, 1fr) auto 129px; gap: 0 10px; margin-top: 16px; padding-bottom: 8px; font-size: 13px; color: var(--doux); }
   .e-nom .sous { font-size: 13px; margin-top: 3px; }
   .e-charge { font: 800 37px/1 var(--titre); font-variant-numeric: tabular-nums; }
   .e-charge.monte { color: var(--accent); }
@@ -746,7 +747,7 @@
     .g-pile ~ .g-avant .g-mot { margin-bottom: 8px; } .g-pile ~ .g-avant > div { width: 100%; max-width: none; text-align: left; }
     .g-pile ~ .g-avant > .g-vise { display: block; text-align: left; } .g-pile ~ .g-avant .g-vise b { display: block; font-size: min(27vw, calc(24vh - 98px), 116px); line-height: .86; letter-spacing: -.02em; margin-bottom: 8px; }
     /* La pile choisit la charge : ses − / + feraient double emploi. Au poids du corps, ils règlent le lest. */
-    :is(.plaques, .ratelier) ~ .g-avant .g-pm button { display: none; }
+    :is(.plaques, .ratelier) ~ .g-ligne .g-pm button[data-pm=c] { display: none; }
     #grand .g-pile ~ .g-ligne .g-pm button { height: clamp(44px, calc(12vh - 41px), 66px); font-size: 30px; }
   }
   /* Avant la série : « Mets » la charge, « Vise » les répétitions, sans − / + sur l'objectif. */

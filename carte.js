@@ -151,7 +151,7 @@ export function bandeauDecors(etat) {
     const style = [
       "flex:1", "min-width:0", "text-align:center", "font-size:11px", "line-height:1.2", "padding:5px 0", "border-radius:7px",
       "white-space:nowrap", "overflow:hidden", "text-overflow:ellipsis",
-      atteint ? `background:${c}26;color:${c}` : "background:#1c1c1e;color:#9790b5",
+      atteint ? `background:${c}26;color:${c}` : "background:var(--carte2);color:var(--doux)",
       courant ? `box-shadow:inset 0 0 0 1.5px ${c};font-weight:700` : "",
     ].filter(Boolean).join(";");
     const titre = atteint ? `${d.nom}${date ? ` · atteint le ${jjmm(date)}` : ""}` : `${d.nom} · pas encore atteint`;

@@ -60,7 +60,8 @@ test("progrès : résumé, exercices rangés par séance du programme, les autre
   assert.match(h, /en pause/);
   assert.match(h, /<b>8 reps<\/b>/);
   assert.doesNotMatch(h, /exo-detail|choix-exo/);
-  for (const id of ["p-exos", "p-regul", "p-muscles"]) assert.match(h, new RegExp(`data-replie="${id}" aria-expanded="true"`));
+  assert.match(h, /data-replie="p-muscles" aria-expanded="false"/);   // la planche du haut montre déjà le mois
+  for (const id of ["p-exos", "p-regul"]) assert.match(h, new RegExp(`data-replie="${id}" aria-expanded="true"`));
 });
 
 test("progrès : un exercice ouvert montre repères et courbes ; au poids du corps, la seule courbe série par série", async () => {

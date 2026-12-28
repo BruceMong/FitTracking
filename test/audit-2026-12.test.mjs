@@ -112,14 +112,14 @@ test("un jour du calendrier : sa séance en lecture seule, réserves comprises",
   assert.match(b.json("progres()"), /data-cal="2026-11-05"/);
 });
 
-test("vue Exercice : l'avancement et ce qui n'est pas enregistré sont dans le sous-titre ; la dernière fois porte ses réserves", async () => {
+test("vue Exercice : l'avancement et ce qui n'est pas enregistré sont dans le sous-titre ; la dernière fois en clair, sans code de réserve", async () => {
   const ctx = { ...ctxPush, historique: { ...ctxPush.historique, [DC]: { ...ctxPush.historique[DC], rir: [2, 1, 0, null] } } };
   const b = await chargerCarnet({ stockage: { "carnet:cle": "cle-essai", "carnet:ctx": ctx, ...enCours([{ c: 42.5, r: 6, t: "16:00:00" }]) } });
   b.evaluer(`etat("attente", "à envoyer")`);
   const h = b.json(`corpsGrand("serie")`);
   assert.match(h, /1\/10 séries/);
   assert.match(h, /id="g-etat" class="gris"> · à envoyer</);
-  assert.match(h, /la dernière fois : 42,5×6@2, 6@1, 5@0, 5/);
+  assert.match(h, /la dernière fois : 42,5×6, 6, 5, 5 ·/);
 });
 
 test("première fois, sans charge : « au poids du corps » règle la série à pdc", async () => {
@@ -294,6 +294,16 @@ test("après la série : répétitions et charge corrigées sur la série faite,
   assert.equal(b.json("aDire()"), "effort");
   b.evaluer(`clicMinuteur({ target: { closest: (s) => (s === "[data-effort]" ? { dataset: { effort: "1" } } : null) } })`);
   assert.equal(b.json("aDire()"), null);
+});
+test("la consigne se lit sans connaître la notation ; les chiffres sont dans Mets et Vise", async () => {
+  const b = await chargerCarnet({ stockage: avecCle(vueExo) });
+  const dit = (sens, c, haut, n = 4) => b.json(`consigne(${JSON.stringify({ sens, c, texte: "texte" })}, { series: Array(${n}).fill([${haut}, 6]) }, { series: 4, reps: 6 })`);
+  assert.equal(dit("monte", 32.5, 30), "32,5 kg au lieu de 30 : tu as réussi la dernière fois");
+  assert.equal(dit("baisse", 20, 22), "20 kg au lieu de 22 : c'était trop lourd la dernière fois");
+  assert.equal(dit("garde", 22, 22), "même charge que la dernière fois");
+  assert.match(dit("garde", 22, 22, 2), /en faisant les 4 séries/);
+  assert.equal(dit("pdc", 0, 0), "texte");
+  assert.doesNotMatch(b.json(`corpsGrand("serie")`), /\d×\d+-\d|un cran|tenu/);
 });
 test("douze répétitions proposées, celles faites toujours dedans", async () => {
   const b = await chargerCarnet({ stockage: avecCle(vueExo) });
