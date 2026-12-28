@@ -115,3 +115,11 @@ test("séries en clair, charge hors bornes refusée", async () => {
   b.taper(DC, 0, "c", "3240,5"); assert.equal(b.json(`lignesDe(${q(DC)}).L[0].c`), avant);
   b.taper(DC, 0, "c", "40"); assert.equal(b.json(`lignesDe(${q(DC)}).L[0].c`), 40);
 });
+test("tour de taille : noté, refusé hors bornes, effacé, la dernière mesure affichée", async () => {
+  const b = await ouvrir();
+  b.evaluer(`ctx.taille_derniere = ["2026-11-02", 85]; tailleTapee = "84,55"; noterTaille()`);
+  assert.equal(b.json("doc.taille"), 84.6);
+  assert.match(b.json("carteTaille(doc)"), /dernier : 85(,0)? cm le 02\/11/);
+  b.evaluer(`tailleTapee = "8,4"; noterTaille()`); assert.equal(b.json("doc.taille"), 84.6);
+  b.evaluer(`tailleTapee = ""; noterTaille()`); assert.equal(b.json("doc.taille"), null);
+});

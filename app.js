@@ -1998,6 +1998,22 @@ function noterPoids() {
   if (!(v > 30 && v < 250)) { toast("Poids illisible : un nombre entre 30 et 250 kg"); return; }
   s.poids = v; poidsTape = null; sauver(); toast(`Poids noté : ${virgule(v, 2)} kg`);
 }
+// Le tour de taille (cm), même geste que le poids : le PC l'écrit dans tour-de-taille.md, que Tony lit.
+let tailleTapee = null;
+function noterTaille() {
+  const s = seanceDuJour(), brut = (tailleTapee ?? $("#taille").value ?? "").trim(), v = Math.round(parseFloat(brut.replace(",", ".")) * 10) / 10;
+  if (!brut) { if (s.taille != null) { s.taille = null; sauver(); toast("Tour de taille du jour effacé"); } tailleTapee = null; return; }
+  if (!(v >= 50 && v <= 180)) { toast("Tour de taille illisible : un nombre entre 50 et 180 cm"); return; }
+  s.taille = v; tailleTapee = null; sauver(); toast(`Tour de taille noté : ${virgule(v)} cm`);
+}
+function carteTaille(s) {
+  const der = toutesSeances().find((x) => x.jour < jour && x.taille), pc = ctx?.taille_derniere;
+  const t = der && (!pc || der.jour > pc[0]) ? [der.jour, der.taille] : pc;
+  return `<div class="carte"><b>Tour de taille</b> <span class="sous">${t ? `dernier : ${virgule(t[1])} cm le ${jj(t[0])}` : "aucune mesure"}</span>
+    <div class="sous" style="margin-top:6px">Mètre à hauteur du nombril, debout, ventre relâché, après avoir soufflé.</div>
+    <div class="ligne2"><input id="taille" inputmode="decimal" placeholder="cm, le matin à jeun" enterkeyhint="done" aria-label="Tour de taille en cm" value="${esc(tailleTapee ?? (s.taille ? virgule(s.taille) : ""))}">
+      <button data-taille-ok>OK</button></div></div>`;
+}
 function cartePoids(s) {
   const pes = pesees().at(-1) ?? null;
   const vieille = !pes || (new Date(jour) - new Date(pes[0])) / 864e5 > 7;
@@ -2284,7 +2300,7 @@ function sante() {
   { const pes = pesees().at(-1), dp = ctx.photo_derniere, du = [];
     if (!seanceDuJour().poids && (!pes || (new Date(jour) - new Date(pes[0])) / 864e5 > 7)) du.push("pesée");
     if (!dp || (new Date(jour) - new Date(dp)) / 864e5 >= 28) du.push("photos");
-    h += section("corps", `Poids et photos${du.length ? ` <small class="alerte du">${du.join(", ")} à faire</small>` : ""}`, () => cartePoids(seanceDuJour()) + cartePhotos()); }
+    h += section("corps", `Poids, taille et photos${du.length ? ` <small class="alerte du">${du.join(", ")} à faire</small>` : ""}`, () => cartePoids(seanceDuJour()) + carteTaille(seanceDuJour()) + cartePhotos()); }
 
   if (S.objectifs?.length) {
     const obj = S.objectifs.map((x) => ({ ...x, ok: etatGeste("objectifs", x.texte, x.fait) }));
@@ -2542,6 +2558,8 @@ document.addEventListener("click", (ev) => {
     periode = Number(t.dataset.periode); ecrire("carnet:periode", periode);
   } else if (t.dataset.replie) {
     basculerReplie(t.dataset.replie);
+  } else if (t.hasAttribute("data-taille-ok")) {
+    noterTaille();
   } else if (t.hasAttribute("data-poids-ok")) {
     noterPoids();
   } else if (t.dataset.photo) {
@@ -2757,10 +2775,12 @@ document.addEventListener("focusout", (ev) => {
   if (pageEnAttente) { clearTimeout(pageTard); pageTard = setTimeout(() => { if (pageEnAttente) dessiner(true); }, 300); }
 });
 document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Enter" && ev.target?.id === "taille") { ev.target.blur(); noterTaille(); dessiner(); }
   if (ev.key === "Enter" && ev.target?.id === "poids") { ev.target.blur(); noterPoids(); dessiner(); }
 });
 document.addEventListener("input", (ev) => {
   if (ev.target.id === "poids") poidsTape = ev.target.value;
+  if (ev.target.id === "taille") tailleTapee = ev.target.value;
   if (ev.target.id === "note-bilan") { seanceDuJour().note = ev.target.value; sauver(); }
   if (ev.target.id === "repas-note") repasNote = ev.target.value;
   if (ev.target.id === "note-jour") geste("journal", "Note", ev.target.value);

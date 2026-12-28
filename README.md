@@ -83,6 +83,8 @@ service worker) pour noter ses séries au téléphone, à la salle, même sans r
   - *Saisie* : un champ de charge ou de répétitions touché est sélectionné en entier (taper 40 donnait 3240,5) ; hors bornes, refusé et dit.
   - *Finitions* : « ? » qui ressort dès le premier appui, séance d'un autre jour en toutes lettres avec jour d'avant et d'après,
     chiffres des courbes à 12 px, Musique vide avec son bouton en jaune.
+  - *Tour de taille* (Santé, à côté du poids) : champ `taille` de la séance, écrit par `carnet-sync` dans `tour-de-taille.md`, que Tony lit.
+  - *Rapports* : `carnet-sync` n'envoie plus que les trois derniers de chaque sorte (contexte deux fois plus léger).
   - *Alertes du serveur* : `carnet-sync` notifie une fois chaque erreur nouvelle du téléphone, et une sauvegarde de plus de 36 h.
 - **Audit bugs, ergonomie, améliorations (v85, 2026-12-28)** ; tests `test/audit-v85.test.mjs`, `test/deux-appareils.test.mjs`, `test/fusion.test.mjs` :
   - *Deux appareils sur la même journée* : une case de Santé cochée sur un carnet resté ouvert ailleurs vidait la séance. Chaque envoi dit

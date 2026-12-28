@@ -27,7 +27,7 @@ test("santé : poids et photos dans leur section, qui dit ce qui est dû même r
   b.evaluer(`basculerReplie("corps")`);
   const h = b.json("sante()");
   for (const t of ["<b>Poids</b>", "Photos de suivi"]) assert.match(h, new RegExp(t));
-  assert.match(h, /Poids et photos <small class="alerte du">pesée, photos à faire<\/small>/);
+  assert.match(h, /Poids, taille et photos <small class="alerte du">pesée, photos à faire<\/small>/);
   b.evaluer(`basculerReplie("corps")`);
   const r = b.json("sante()");
   assert.match(r, /pesée, photos à faire/);
