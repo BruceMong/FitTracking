@@ -628,7 +628,9 @@
   @media (max-height: 620px) { #g-jauge { width: 10px; } #grand.repos #g-corps { padding-left: calc(clamp(8px, 3vw, 16px) + 20px); } }
   #g-corps { position: relative; height: 100%; box-sizing: border-box; display: flex; flex-direction: column; gap: clamp(6px, 1.6vh, 14px);
     padding: calc(clamp(8px, 2vh, 16px) + env(safe-area-inset-top)) clamp(8px, 3vw, 16px) clamp(8px, 2vh, 16px); }
-  .g-tete { display: flex; flex-shrink: 0; align-items: center; gap: 6px; min-height: 44px; }
+  .g-tete { display: flex; flex-wrap: wrap; flex-shrink: 0; align-items: center; gap: 6px; min-height: 44px; }
+  /* Avant la série : ‹ exercice 1 sur 6 ›, avec l'avancement de la séance, sous le titre. */
+  .g-nav { flex: 0 0 100%; display: flex; align-items: center; gap: 8px; } .g-nav > div { flex: 1; min-width: 0; text-align: center; font-size: 14px; line-height: 1.35; color: var(--doux); }
   .g-titre { flex: 1; min-width: 0; }
   .g-titre b { display: block; font-weight: 700; font-size: clamp(15px, 5vw, 22px); line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .g-titre span { display: block; font-size: clamp(12px, 3.6vw, 15px); opacity: .72; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -639,7 +641,7 @@
   #grand button:active { transform: scale(.97); }
   #grand .g-fleche, #grand .g-outils button { flex: none; width: 44px; height: 44px; padding: 0; display: grid; place-items: center; font-size: 26px; line-height: 1; }
   .g-outils { flex: none; display: flex; gap: 6px; margin-left: 4px; }
-  #grand .g-outils button { font-size: 22px; }
+  #grand .g-outils button { width: auto; padding: 0 12px; font-size: 15px; }
   /* Sous l'en-tête : la dernière fois, la cible (information, pas un lien : pas de bleu), le record, le mémo. */
   .g-infos { display: flex; flex-direction: column; gap: 2px; font-size: clamp(13px, 3.8vw, 15px); line-height: 1.35; opacity: .8;
     flex: 0 1 auto; min-height: 0; overflow: hidden; flex-wrap: wrap; align-content: flex-start; }
@@ -778,7 +780,8 @@
   .g-notee { display: flex; align-items: center; gap: 12px; padding: 8px 0 0; border-top: 1px solid var(--ligne); }
   .g-notee div { flex: 1; min-width: 0; } .g-notee small { display: block; font-size: 14px; color: var(--doux); } .g-notee b { font-size: 17px; font-weight: 600; }
   #grand .g-notee button { min-height: 44px; padding: 0; background: none; font-size: 16px; text-decoration: underline; text-underline-offset: 4px; }
-  @media (max-height: 430px) { .g-notee { display: none; } }
+  @media (max-height: 520px) { .g-nav .g-suivi { display: none; } }
+  @media (max-height: 430px) { .g-notee, .g-nav { display: none; } }
   /* Fenêtre courte : les questions défilent, « Continuer » reste en vue. */
   @media (max-height: 620px) { .g-dire { justify-content: flex-start; overflow-y: auto; } .d-serie { display: flex; align-items: center; justify-content: space-between; gap: 12px; } .d-charge { flex: 1; } .d-charge span { text-align: right; } }
   .g-actions { display: flex; gap: 6px; }

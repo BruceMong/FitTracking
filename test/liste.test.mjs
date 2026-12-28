@@ -60,8 +60,8 @@ test("liste : le bas, dans l'ordre (ajouter, bilan, note, jour sans)", async () 
   b.evaluer(`allerListe(); dessiner()`);
   const h = b.evaluer(`$("#app").innerHTML`);
   const i = (re) => h.search(re);
-  assert.ok(i(/id="ajouter"/) > 0 && i(/id="ajouter"/) < i(/id="note"/));
-  assert.ok(i(/id="note"/) < i(/Pas de séance aujourd'hui/));
+  assert.ok(i(/id="ajouter"/) > 0 && i(/id="ajouter"/) < i(/Pas de séance aujourd'hui/));
+  assert.equal(i(/<textarea/), -1);   // la note se demande au bilan de fin, une seule fois
 });
 test("liste : plus de carte « Valider depuis la montre » (retirée le 2026-11-12)", async () => {
   const b = await chargerCarnet({ stockage: avecCle({ "carnet:montre": true }) });

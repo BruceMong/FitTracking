@@ -76,7 +76,8 @@ service worker) pour noter ses séries au téléphone, à la salle, même sans r
   lieu de « 4×6 tenu → un cran… » (le texte complet reste celui du PC, dans le bilan) ; plus de « @2 » ni de « é » dans les
   pastilles ; « hors progression » devient « ne pas compter dans mes progrès », « mémo » « réglage de la machine » ; la question
   de fin de séance est amenée à l'écran ; Progrès explique la force estimée sans « 1RM », « Muscles en détail » replié ; la
-  tuile Nuit dit sa cible.
+  tuile Nuit dit sa cible. « Liste » et « Plus » au lieu de ☰ et ⋯, les flèches ‹ › sous le titre avec « exercice 1 sur 6 » ;
+  « Nuit et indicateurs » replié d'office ; la note de séance se demande au seul bilan de fin.
 - **Une série se dit après l'avoir faite (v84, 2026-12-28, demande de Bruce)** : on ne savait plus si les chiffres parlaient de la
   série finie ou de la suivante. La charge se choisit avant (« Mets 32,5 kg, vise 5 »), les répétitions et la réserve se
   disent après, et chaque écran ne parle que d'une série. « J'ai fini la série 3 » la note tout de suite avec l'objectif

@@ -117,6 +117,8 @@ test("santé : le résumé en tête (nuit, forme, coucher, routine), la routine 
     sante: { ...ctxSante.sante, jour: JOUR, journal: { Fait: ["posture"] }, coucher_conseil: "22:45", dette: 300, nuits: 5, fc30: 54,
       routine: [{ cle: "posture", titre: "posture" }, { cle: "pas", titre: "8 000 pas" }], ressenti: [] } };
   const b = await chargerCarnet({ stockage: { "carnet:ctx": ctx } });
+  assert.match(b.json("sante()"), /data-replie="nuit" aria-expanded="false"/);   // résumée dans les tuiles : repliée d'office
+  b.evaluer(`basculerReplie("nuit")`);
   const h = b.json("sante()");
   const tete = h.slice(0, h.indexOf("data-replie"));
   for (const t of ["Nuit</div>\\s*<div class=\"t-val\">6h40", "hier · score 70 · cible 8h00<", "Body Battery</div>\\s*<div class=\"t-val\">62", "min 12 · hier",

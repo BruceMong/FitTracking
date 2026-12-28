@@ -61,7 +61,7 @@ test("vue Exercice : en-tête, infos, pastilles, réglage puis bouton, dans cet 
   const b = await chargerCarnet({ stockage: avecCle() });
   b.evaluer("dessiner()");
   const html = b.json(`corpsGrand("serie")`);
-  const ordre = [/data-g="prec"/, /série 1 sur 4 · exercice 1\/3/, /data-g="liste"/, /data-g="menu"/, /la dernière fois : 42,5×6, 6, 5, 5/,
+  const ordre = [/série 1 sur 4/, /data-g="liste"/, /data-g="menu"/, /data-g="prec"/, /exercice 1 sur 3/, /data-g="suiv"/, /la dernière fois : 42,5×6, 6, 5, 5/,
     /class="g-info[^"]*">→ même charge que la dernière fois/, /data-pastille="0"/, /data-pm="c"/, /J'ai fini la série 1/].map((r) => html.search(r));
   assert.ok(ordre.every((i) => i >= 0), JSON.stringify(ordre));
   assert.deepEqual(ordre, [...ordre].sort((x, y) => x - y));

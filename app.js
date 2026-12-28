@@ -1050,9 +1050,8 @@ function dessinerPage(fond = false) {
     <div class="actions"><button data-fin-non>Annuler</button><button data-fin-oui>Terminer</button></div></div>`;
   else if (!rienNote(s)) h += `<button class="fin-seance-bouton" data-fin-seance>Fin de séance</button>`;   // rien de noté : rien à terminer
   h += bilan(s, duree);
-  // La note générale : bilan de la séance, que Claude relit (seances.md, ligne « > »).
-  h += `<div class="carte"><b>Note de séance</b> <span class="sous">ce que Claude relira pour tes bilans</span>
-    <textarea id="note" style="margin-top:8px" placeholder="Comment ça s'est passé : forme, sensations, épaule, ce qui a coincé…">${esc(s.note)}</textarea></div>`;
+  // La note générale (seances.md, ligne « > ») se demande une fois, au bilan de fin (feuilleBilan) ; ici, elle se relit.
+  if (s.note) h += `<div class="carte"><b>Note de séance</b><div>${esc(s.note)}</div></div>`;
   if (faitesTot) h += `<button class="lien petit" data-hp-seance>${s.hp ? "✓ Séance pas comptée dans tes progrès · annuler"
     : "Douleur, fatigue ? Ne pas compter cette séance dans tes progrès"}</button>`;
   else {
@@ -1173,7 +1172,7 @@ function feuilleBilan() {
     ${tr.map((t) => `<div class="fb-record"><b>${esc(t)}</b><span><span class="tag jaune">trophée</span></span></div>`).join("")}
     <div class="fb-exos">${faits.filter((x) => !battus.includes(x)).map((x) => `<div><span>${esc(x.e.nom)}</span>${etat(x)}</div>`).join("")}</div>
     <div class="sous fb-carte">${esc(texteCarte(etatDeLaCarte()))}</div>
-    <textarea id="note-bilan" aria-label="Note de séance" placeholder="Une note sur la séance ? Claude la relira.">${esc(s.note)}</textarea>
+    <textarea id="note-bilan" aria-label="Note de séance" placeholder="Comment ça s'est passé ? Forme, sensations, ce qui a coincé…">${esc(s.note)}</textarea>
     <div class="fb-actions"><button data-fb-detail>Voir le détail</button><button class="fb-ok" data-fb-ok>Fermer</button></div></div>`;
 }
 function ouvrirBilan() {
@@ -1779,7 +1778,7 @@ function journalDuJour() {
 // section est gardé dans carnet:replie ({ id: true|false }) ; sans choix, celui par défaut ci-dessous.
 // Le corps peut être une fonction : une section repliée ne construit pas ce qu'elle ne montre pas.
 // Les exercices de Progrès sont groupés par séance (`p-g-push`…) : seule celle du jour est ouverte d'office.
-const REPLIE_PAR_DEFAUT = { courbes: true, "rapport-tableau": true, "p-corps": true, "p-course": true, "p-muscles": true, rapport: true, corps: true, objectifs: true, "p-tous-trophees": true };
+const REPLIE_PAR_DEFAUT = { courbes: true, nuit: true, "rapport-tableau": true, "p-corps": true, "p-course": true, "p-muscles": true, rapport: true, corps: true, objectifs: true, "p-tous-trophees": true };
 const replieDOffice = (id) => id.startsWith("p-g-") ? id !== `p-g-${seanceDuJour().type}` : REPLIE_PAR_DEFAUT[id] === true;
 const estReplie = (id, defaut = replieDOffice(id)) => lire("carnet:replie", {})[id] ?? defaut;
 function basculerReplie(id) {
@@ -2590,7 +2589,7 @@ document.addEventListener("keydown", (ev) => {
 });
 document.addEventListener("input", (ev) => {
   if (ev.target.id === "poids") poidsTape = ev.target.value;
-  if (ev.target.id === "note" || ev.target.id === "note-bilan") { seanceDuJour().note = ev.target.value; sauver(); }
+  if (ev.target.id === "note-bilan") { seanceDuJour().note = ev.target.value; sauver(); }
   if (ev.target.id === "repas-note") repasNote = ev.target.value;
   if (ev.target.id === "note-jour") geste("journal", "Note", ev.target.value);
   if (ev.target.id === "excuse-texte" && seanceDuJour().excuse) { seanceDuJour().excuse.texte = ev.target.value; sauver(); }
@@ -4475,8 +4474,8 @@ function exoDuTitre() {
   return q ? minu[q].nom : exoAffiche() || minu?.nom || null;
 }
 
-// ☰ : la Liste des exercices ; ⋯ : les actions de l'exercice (au repos, de celui annoncé ensuite).
-const OUTILS = `<div class="g-outils"><button data-g="liste" aria-label="Liste des exercices">☰</button><button data-g="menu" aria-label="Actions de l'exercice">⋯</button></div>`;
+// « Liste » : les exercices de la séance ; « Plus » : les actions de l'exercice (au repos, de celui annoncé ensuite).
+const OUTILS = `<div class="g-outils"><button data-g="liste" aria-label="Liste des exercices">Liste</button><button data-g="menu" aria-label="Plus d'actions sur l'exercice">Plus</button></div>`;
 function corpsGrand(etat) {
   const nom = exoAffiche(), s = seanceDuJour(), outils = OUTILS, dire = etat === "serie" ? null : aDire();
   if (dire) return ecranDire(dire, etat, s);
@@ -4505,9 +4504,10 @@ function corpsGrand(etat) {
     const fini = !suite.includes(nom), autre = suite.some((n) => n !== nom);
     const fl = (g, c) => (autre && !ss && !s.fin ? `<button class="g-fleche" data-g="${g}" aria-label="${g === "prec" ? "Exercice précédent" : "Exercice suivant"}">${c}</button>` : "");
     const infos = infosGrand(nom, s);
-    return `<div class="g-tete">${fl("prec", "‹")}<div class="g-titre"><b>${esc(nom)}</b>
-        <span>${ss ? "superset, sans repos · " : ""}${ech ? "échauffement · " : fini ? "" : `série ${k0 + 1} sur ${lignesDe(nom).L.length} · `}exercice ${tous.indexOf(nom) + 1}/${tous.length}${fini ? " · terminé ✓" : ""}</span></div>${fl("suiv", "›")}${outils}</div>
-      <div class="g-infos">${suiviGrand(s, true)}${infos}</div>
+    return `<div class="g-tete"><div class="g-titre"><b>${esc(nom)}</b>
+        <span>${ss ? "superset, sans repos · " : ""}${ech ? "échauffement" : fini ? "" : `série ${k0 + 1} sur ${lignesDe(nom).L.length}`}${fini ? "terminé ✓" : ""}</span></div>${outils}
+        <div class="g-nav">${fl("prec", "‹")}<div>exercice ${tous.indexOf(nom) + 1} sur ${tous.length}${suiviGrand(s, true)}</div>${fl("suiv", "›")}</div></div>
+      <div class="g-infos">${infos}</div>
       ${pastillesGrand(nom)}
       ${s.fin ? `<div class="g-milieu"></div>
       <div class="g-actions"><button class="g-second" data-reprendre>Reprendre la séance</button>
