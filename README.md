@@ -75,7 +75,7 @@ service worker) pour noter ses séries au téléphone, à la salle, même sans r
   faite » vient sur l'écran suivant, avec la pile, comme à la montre. Revient sur l'audit du 2026-12-08, qui l'avait retiré.
   Depuis la Liste ou un autre onglet, « Go » et « Passer » ouvrent l'écran de la série. Un second appui dans les 0,7 s après un
   bouton du bas ne compte pas (`filtrerRebond`) : il notait la série après « Go », mettait le repos en pause après « Série
-  faite » et terminait la séance après la dernière. La bulle de l'APK n'a pas encore « Go ».
+  faite » et terminait la séance après la dernière. La bulle fait de même depuis l'APK 5 (2026-12-28).
 - **Barre d'onglets** : Séance, Santé, Progrès, Tony, Musique, fixe en bas de l'écran (56 px, cible tactile pleine).
   Un doigt glissé à l'horizontale passe aussi à l'onglet voisin (v74, 2026-12-10), sauf sur une série (retirer, recopier),
   l'en-tête de la vue Exercice (exercice suivant), une rangée qui défile encore, un champ ou une fenêtre ouverte. Tests :
