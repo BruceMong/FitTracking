@@ -30,5 +30,6 @@ do $$ declare d text; n int; begin
   exception when sqlstate '28000' then null; end;
   if (select count(*) from pg_proc where proname = 'carnet_ecrire') <> 1 then raise exception 'deux carnet_ecrire'; end if;
   if not has_function_privilege('anon', 'public.carnet_ecrire(text, date, jsonb, text)', 'execute') then raise exception 'anon sans droit'; end if;
+  if has_function_privilege('authenticated', 'public.carnet_ecrire(text, date, jsonb, text)', 'execute') then raise exception 'ouverte à authenticated'; end if;
   delete from public.seances where jour = '2031-01-01';
 end $$;

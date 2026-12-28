@@ -74,8 +74,8 @@ service worker) pour noter ses séries au téléphone, à la salle, même sans r
 - **Audit bugs, ergonomie, améliorations (v85, 2026-12-28)** ; tests `test/audit-v85.test.mjs`, `test/deux-appareils.test.mjs`, `test/fusion.test.mjs` :
   - *Deux appareils sur la même journée* : une case de Santé cochée sur un carnet resté ouvert ailleurs vidait la séance. Chaque envoi dit
     la version dont il part (`p_base`) ; si la base en a une autre, elle refuse (`CA409`) et le carnet réunit les deux (`fusion.js`, à partir
-    de la dernière version commune, `carnet:commun:<jour>`) puis renvoie. Migration `2026-12-28-ecrire-sans-effacer.sql`, **pas encore
-    appliquée en production** : d'ici là, l'envoi passe sans comparer, comme avant.
+    de la dernière version commune, `carnet:commun:<jour>`) puis renvoie. Migration `2026-12-28-ecrire-sans-effacer.sql`, appliquée en
+    production le 2026-12-28 (un carnet d'avant la v85 écrit encore sans comparer).
   - *Séance* : « Commencer / Continuer la séance » ouvre l'exercice (il ne faisait rien) ; « Couper le superset » garde « Ta série N » ; une
     série recopiée ne déplace plus la question ; la note du bilan garde le clavier ; un seul verrou d'écran ; durée juste passé minuit ;
     horloge reculée sans blocage.

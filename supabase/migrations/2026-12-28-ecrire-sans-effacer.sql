@@ -2,7 +2,7 @@
 -- copie (audit du 2026-12-28). carnet_ecrire prend un quatrième paramètre facultatif, p_base : la version (doc.maj) dont
 -- part l'envoi, '' pour « aucune ». Si la base en a une autre, rien n'est écrit : erreur CA409, la version de la base en
 -- détail ; le carnet réunit les deux (fusion.js) et renvoie. Sans p_base (carnet d'avant la v85, carnet-sync,
--- carnet-sauvegarde) : comme avant. Écrite et testée au banc le 2026-12-28. PAS ENCORE APPLIQUÉE EN PRODUCTION.
+-- carnet-sauvegarde) : comme avant. Écrite et testée au banc le 2026-12-28. Appliquée en production le 2026-12-28.
 -- Rejouable. Aucune donnée n'est touchée. Retour arrière : la fonction à trois paramètres de schema.sql avant ce commit.
 begin;
 -- L'ancienne forme à trois paramètres part : les deux ensemble rendraient l'appel ambigu.
@@ -27,6 +27,8 @@ begin
   end if;
   return t;
 end $function$;
+-- Les droits de la production, relevés avant la migration : Supabase rouvre toute fonction neuve à public et authenticated.
+revoke execute on function public.carnet_ecrire(text, date, jsonb, text) from public, authenticated;
 grant execute on function public.carnet_ecrire(text, date, jsonb, text) to anon;
 commit;
 notify pgrst, 'reload schema';

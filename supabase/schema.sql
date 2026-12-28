@@ -1,7 +1,7 @@
 -- Schéma de la base Supabase « carnet » (projet vesdcipjplvgdwfsvefq, eu-west-3), relevé le 2026-11-05, plus la montre le 2026-11-09,
 -- plus les vidéos des fiches le 2026-12-09 (migration 2026-12-09-videos.sql), plus la discussion avec Tony le 2026-12-10
 -- (migration 2026-12-10-tony.sql, appliquée en production le 2026-12-10).
--- carnet_ecrire compare les versions depuis la migration 2026-12-28-ecrire-sans-effacer.sql (pas encore appliquée en production).
+-- carnet_ecrire compare les versions depuis la migration 2026-12-28-ecrire-sans-effacer.sql (appliquée en production le 2026-12-28).
 -- Sert à recréer le projet à l'identique s'il était perdu, puis à y remettre les séances avec
 -- `carnet-sauvegarde --restaurer` (dépôt arch-config). Aucun secret ici : la base ne garde que
 -- l'empreinte SHA-256 de la clé, et elle est dans une table, pas dans ce fichier.
@@ -282,6 +282,8 @@ end $function$;
 
 -- Mêmes droits que les autres fonctions carnet_* : anon (clé publiable) et service_role, pas authenticated ni public.
 -- (appliqué en production le 2026-11-09, migration montre_revoke_authenticated)
+revoke execute on function public.carnet_ecrire(text, date, jsonb, text) from public, authenticated;
+grant execute on function public.carnet_ecrire(text, date, jsonb, text) to anon;
 revoke execute on function public.carnet_montre_publier(text, jsonb), public.carnet_montre_plan(text),
   public.carnet_montre_appui(text, jsonb), public.carnet_montre_appuis(text, bigint) from authenticated, public;
 
