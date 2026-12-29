@@ -16,7 +16,7 @@ test("une piste se range dans l'une, l'autre ou les deux playlists, et s'en reti
   assert.equal(b.json(`pistesDe("").length`), 4);
   b.evaluer(`rangerPiste("a.mp3", "sport")`);
   assert.deepEqual(b.json(`pistesDe("sport")`), ["c.mp3"]);
-  assert.deepEqual(b.json(`lire("carnet:listes-musique", null)`), { motivation: ["a.mp3"], sport: ["c.mp3"] });
+  assert.deepEqual(b.json(`lire("carnet:listes-musique", null)`), { motivation: ["a.mp3"], sport: ["c.mp3"], running: [] });
 });
 
 test("suivant et précédent restent dans la playlist lancée", async () => {
@@ -43,7 +43,7 @@ test("sans playlist (réglages d'avant), toutes les pistes s'enchaînent ; une p
 test("supprimer une piste la retire des playlists et garde la piste en cours", async () => {
   const b = await carnet({ "carnet:listes-musique": { motivation: ["a.mp3"], sport: ["a.mp3", "c.mp3"] }, "carnet:musique": { alea: false, i: 2 } });
   b.evaluer(`oublierPiste("a.mp3")`);
-  assert.deepEqual(b.json(`lire("carnet:listes-musique", null)`), { motivation: [], sport: ["c.mp3"] });
+  assert.deepEqual(b.json(`lire("carnet:listes-musique", null)`), { motivation: [], sport: ["c.mp3"], running: [] });
   assert.equal(b.json("playlist()[reglMus.i]"), "c.mp3");
 });
 
@@ -53,7 +53,7 @@ test("l'onglet : filtres, boutons de rangement ; ✕ seulement dans « Toutes »
   b.evaluer("musModif = true");
   const toutes = b.evaluer("musique()");
   assert.match(toutes, /data-liste="motivation"[\s\S]*data-liste="sport"/);
-  assert.equal((toutes.match(/data-mus="ranger"/g) || []).length, 8);
+  assert.equal((toutes.match(/data-mus="ranger"/g) || []).length, 12);
   assert.equal((toutes.match(/data-mus="suppr"/g) || []).length, 4);
   b.evaluer(`reglMus.vue = "sport"`);
   const sport = b.evaluer("musique()");
@@ -75,4 +75,23 @@ test("le lecteur n'affiche plus d'emoji", async () => {
 test("les fichiers choisis sont copiés avant que le champ soit vidé", () => {
   const app = readFileSync(new URL("../app.js", import.meta.url), "utf8");
   assert.match(app, /ajouterMusiques\(\[\.\.\.ev\.target\.files\]\)/);
+});
+
+test("playlists en icônes, « Running » comprise, avec leur nom pour les lecteurs d'écran", async () => {
+  const b = await carnet({ "carnet:listes-musique": { motivation: [], sport: [] } });   // rangement d'avant la v87
+  b.evaluer(`rangerPiste("b.mp3", "running")`);
+  assert.deepEqual(b.json(`pistesDe("running")`), ["b.mp3"]);
+  const h = b.evaluer("musique()");
+  assert.doesNotMatch(h, /Motiv\.|>Sport/);
+  assert.match(h, /data-liste="running" data-nom="b.mp3" aria-pressed="true" aria-label="Running"><svg/);
+});
+
+test("barre de son écartée : absente ailleurs, le lecteur reste dans Musique", async () => {
+  const b = await carnet({ "carnet:musique": { alea: false, i: 0, ecarte: true } });
+  const classe = (o) => b.evaluer(`onglet = "${o}"; dessiner(); document.getElementById("miniplayer").className`);
+  assert.equal(classe("seance"), "miniplayer");
+  assert.equal(classe("musique"), "miniplayer actif");
+  assert.equal(classe("sante"), "miniplayer");
+  b.evaluer(`reglMus.ecarte = false; majMini()`);
+  assert.equal(classe("sante"), "miniplayer actif");
 });

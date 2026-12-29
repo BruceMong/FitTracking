@@ -550,7 +550,7 @@
   #fiche ol li { margin-bottom: 4px; }
   /* Lecteur de musique (mp3 privés, dans le navigateur) */
   .miniplayer { display: none; position: fixed; left: 16px; right: 16px; bottom: calc(64px + env(safe-area-inset-bottom)); z-index: 29; align-items: center; gap: 8px;
-    background: var(--carte2); border: 1px solid var(--ligne); border-radius: var(--r); padding: 6px 10px;  }
+    background: var(--carte2); border: 1px solid var(--ligne); border-radius: var(--r); padding: 6px 10px; touch-action: pan-y; }
   .miniplayer.actif { display: flex; }
   body:has(.miniplayer.actif):not(:has(.minuteur.actif)) { padding-bottom: calc(128px + env(safe-area-inset-bottom)); }
   /* Minuteur ouvert : le lecteur se pose au-dessus de lui. */
@@ -578,9 +578,10 @@
   .mus-haut .mus-ajouter.vide { background: var(--accent); color: var(--encre); font-weight: 700; }
   .mus-haut .mus-alea.on { background: var(--plaque); color: var(--encre); font-weight: 700; }
   .mus-listes { display: flex; gap: 6px; margin-bottom: 8px; }
-  .mus-listes button { flex: 0 1 auto; min-height: 48px; padding: 0 12px 0 0; white-space: nowrap; border: 0; background: none; color: var(--doux); font-size: 16px; }
+  .mus-listes button { flex: 0 1 auto; min-width: 48px; min-height: 48px; display: flex; align-items: center; gap: 6px; padding: 0 12px 0 0; white-space: nowrap; border: 0; background: none; color: var(--doux); font-size: 16px; }
   .mus-listes button.choisi { color: var(--texte); font-weight: 700; }
-  .mus-listes svg { width: 17px; height: 17px; }
+  .mus-listes svg { flex: none; }
+  .mus-vide svg { width: 20px; height: 20px; vertical-align: -4px; fill: none; stroke: var(--texte); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .mus-listes span { color: var(--doux); font-weight: 400; font-variant-numeric: tabular-nums; }
   .mus-vide { color: var(--doux); font-size: 15px; line-height: 1.45; }
   .mus-liste { display: flex; flex-direction: column; }
@@ -590,8 +591,7 @@
   .mus-nom { flex: 1; min-width: 0; line-height: 1.2; overflow-wrap: anywhere; }
   .mus-piste .mus-i svg { width: 16px; height: 16px; vertical-align: middle; }
   .mus-ranger, .mus-suppr { flex: none; min-width: 40px; height: 40px; display: grid; place-items: center; border: 0; border-radius: var(--r); background: none; color: var(--doux); padding: 0; }
-  .mus-ranger { min-width: 50px; font-size: 14px; }
-  .mus-ranger.on { color: var(--texte); font-weight: 700; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 6px; }
+  .mus-ranger.on { background: var(--plaque); color: var(--encre); }
   .mus-suppr { font-size: 16px; }
   .mus-suppr.confirm { color: var(--encre); background: var(--danger); border-radius: var(--r); padding: 0 10px; font-size: 13px; font-weight: 600; }
   .mus-pied { color: var(--doux); font-size: 13px; text-align: center; padding-top: 10px; }

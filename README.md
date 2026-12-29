@@ -71,6 +71,9 @@ service worker) pour noter ses séries au téléphone, à la salle, même sans r
   touche sur une pile de plaques (`plaques.js`), un râtelier pour les haltères (28 kg au plus), une échelle de répétitions au
   poids du corps ; sous 720 px de haut, les − / + seuls. Les crans viennent de `pasDe`. Repos : quinze plaques qui se vident.
   Progrès : quatre semaines sur le corps en tête, carte et trophées en bas. Musique : les ✕ derrière « Modifier la liste ».
+- **Barre de son et icônes (v87, 2026-12-29, demande de Bruce)** : glissée d'un côté ou de l'autre, la barre de son s'en va et le reste
+  (`reglMus.ecarte`), sans couper la musique. L'onglet Musique montre toujours le lecteur ; y lancer une musique ramène la barre
+  partout. Troisième playlist « Running » ; flamme, haltère et coureur à la place des mots, sur fond clair quand la piste y est.
 - **Second audit, sur la v85 (v86, 2026-12-28)** :
   - *Deux onglets du même navigateur* : ils partagent le stockage, pas la séance en mémoire ; celui en retard reprend celle de l'autre avant
     d'écrire (`rattraperOnglet`, `docVu`). Une série retirée ne revient plus après une réponse perdue et une longue coupure ; la version
@@ -143,8 +146,8 @@ service worker) pour noter ses séries au téléphone, à la salle, même sans r
 - **Écran de fin de séance (v77, 2026-12-10)** : terminer au téléphone ouvre une feuille (`feuilleBilan`) : séries, durée, exercices
   mieux que la dernière fois, records avec ce qu'ils battent, paliers, trophées du jour, pas sur la carte, note. « Voir le bilan »
   la rouvre ; une fin venue de la montre ne l'ouvre pas d'elle-même. La durée d'une séance terminée ne bouge plus.
-- **Playlists (2026-12-19, en ligne depuis la v80)** : dans Musique, « Motivation » et « Sport » (`carnet:listes-musique`, des noms de pistes). Dans
-  chaque ligne, la flamme et l'haltère rangent ou retirent la piste, qui peut être dans les deux. Une piste lancée depuis une
+- **Playlists (2026-12-19, en ligne depuis la v80)** : dans Musique, « Motivation », « Sport » et « Running » (v87) (`carnet:listes-musique`, des noms de pistes). Dans
+  chaque ligne, la flamme, l'haltère et le coureur rangent ou retirent la piste, qui peut être dans plusieurs. Une piste lancée depuis une
   playlist y enchaîne les suivantes ; regarder l'autre ne change pas ce qui joue. Des mp3 ajoutés depuis une playlist y sont
   rangés. ✕ (effacer du téléphone) n'est que dans « Toutes ». Icônes du lecteur dessinées (⏸ sortait en emoji sur Android).
   Tests : `test/musique.test.mjs`.
