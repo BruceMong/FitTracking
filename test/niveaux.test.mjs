@@ -38,7 +38,7 @@ test("note : interpolée entre les seuils, bornée à 1 et 5", () => {
 test("couché guidé : disques d'un côté × 2 + la barre, puis Epley", () => {
   assert.equal(conversion("Développé couché guidé").vers(30), 75);
   assert.equal(valeurSerie("Développé couché guidé", 30, 6), 90);
-  assert.equal(valeurSerie("Développé couché guidé", 30, 13), 0);   // au-delà de 12 : pas de 1RM estimé
+  assert.equal(Math.round(valeurSerie("Développé couché guidé", 30, 13)), 105);   // au-delà de 12, la série compte pour 12
   assert.equal(valeurSerie("Curl biceps", 10, 10), 10 * (1 + 10 / 30));   // haltère : la charge telle quelle
   const n = niveauExo("Développé couché guidé", [[30, 6], [30, 5], [20, 10]], 80.5);
   assert.equal(n.valeur, 90);

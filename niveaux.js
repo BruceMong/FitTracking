@@ -75,8 +75,8 @@ export const BAREMES = {
   "Squat au poids du corps": { replog: "bodyweight-squat", mesure: "reps", tranches: [[0, 70, [3, 27, 62, 106, 156]],[70, 90, [3, 23, 53, 88, 128]],[90, Infinity, [2, 20, 45, 75, 108]]] },   // quadriceps · legs
 };
 
-// 1RM estimé (Epley), même règle que le carnet et le panneau : rien au-delà de 12 répétitions.
-export const e1rm = (c, r) => (c > 0 && r > 0 && r <= 12 ? c * (1 + r / 30) : 0);
+// 1RM estimé (Epley), même règle que le carnet et le panneau : au-delà de 12 répétitions, la série compte pour 12.
+export const e1rm = (c, r) => (c > 0 && r > 0 ? c * (1 + Math.min(r, 12) / 30) : 0);
 
 // La tranche de poids de corps : celle qui le contient, sinon la plus proche (comme RepLog).
 export function seuilsDe(nom, poidsCorps) {
@@ -147,7 +147,8 @@ export function niveauxParGroupe(niveaux, groupeDe) {
 }
 
 export const palierDeNote = (note) => Math.min(PALIERS.length - 1, Math.max(0, Math.floor(note) - 1));
-export const texteNote = (note) => `${PALIERS[palierDeNote(note)]} ${String(Math.round(note * 10) / 10).replace(".", ",")}`;
+// Arrondie sans passer au palier suivant : 1,98 est encore Débutant, « Débutant 2 » se contredisait.
+export const texteNote = (note) => `${PALIERS[palierDeNote(note)]} ${String(Math.min(Math.round(note * 10), Math.floor(note) * 10 + 9) / 10).replace(".", ",")}`;
 
 // ───────────────────────────────────────── les trophées (version réduite de ceux de RepLog)
 
