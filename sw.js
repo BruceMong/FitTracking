@@ -258,7 +258,8 @@ self.addEventListener("message", (e) => {
 self.addEventListener("notificationclose", (e) => e.waitUntil(journal(`notification balayée : « ${e.notification.title} »`)));
 
 // Toucher la notification ramène au carnet. Son bouton « Série faite » (sur le téléphone, ou relayé par la
-// montre) part à la page, qui note la série ; carnet fermé, il le rouvre avec la série dans l'adresse.
+// montre) part à la page, qui note la série ; carnet fermé, il le rouvre, et la page lit la série
+// dans la file « attente » (jamais dans l'adresse : un simple lien pouvait noter une série).
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();
   const d = e.notification.data;
@@ -277,7 +278,7 @@ self.addEventListener("notificationclick", (e) => {
       await journal(`appui reçu : ${d.nom}, ${d.quand}`);
       await ecrireMontre("attente", [...(await lireMontre("attente")).filter((x) => x.id !== d.id), d]);
       const cs = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-      if (!cs.length) { await journal("carnet fermé : rouvert"); return self.clients.openWindow(`./#montre=${encodeURIComponent(JSON.stringify(d))}`); }
+      if (!cs.length) { await journal("carnet fermé : rouvert"); return self.clients.openWindow("./"); }
       const recu = new Promise((ok) => { accuses.set(d.id, () => ok(true)); setTimeout(() => ok(false), 2000); });
       cs.forEach((c) => c.postMessage({ montre: d }));
       if (await recu) return;

@@ -2,6 +2,7 @@
 -- plus les vidéos des fiches le 2026-12-09 (migration 2026-12-09-videos.sql), plus la discussion avec Tony le 2026-12-10
 -- (migration 2026-12-10-tony.sql, appliquée en production le 2026-12-10).
 -- carnet_ecrire compare les versions depuis la migration 2026-12-28-ecrire-sans-effacer.sql (appliquée en production le 2026-12-28).
+-- Limites de taille, purge des appuis et droits du premier groupe : migration 2027-01-01-limites.sql, PAS ENCORE appliquée en production.
 -- Sert à recréer le projet à l'identique s'il était perdu, puis à y remettre les séances avec
 -- `carnet-sauvegarde --restaurer` (dépôt arch-config). Aucun secret ici : la base ne garde que
 -- l'empreinte SHA-256 de la clé, et elle est dans une table, pas dans ce fichier.
@@ -64,6 +65,9 @@ CREATE OR REPLACE FUNCTION public.carnet_contexte(p_cle text, p_doc jsonb)
 AS $function$
 begin
   perform private.verifier(p_cle);
+  if length(p_doc::text) > 5000000 then
+    raise exception 'contexte trop long' using errcode = '22023';
+  end if;
   insert into public.contexte (id, doc, maj) values (1, p_doc, now())
   on conflict (id) do update set doc = excluded.doc, maj = now();
 end $function$;
@@ -90,6 +94,12 @@ AS $function$
 declare t timestamptz; autre jsonb;
 begin
   perform private.verifier(p_cle);
+  if length(p_doc::text) > 500000 then
+    raise exception 'séance trop longue' using errcode = '22023';
+  end if;
+  if p_doc->>'jour' is not null and p_doc->>'jour' <> to_char(p_jour, 'YYYY-MM-DD') then
+    raise exception 'séance d''un autre jour' using errcode = '22023';
+  end if;
   -- La comparaison et l'écriture d'un seul tenant : deux envois simultanés ne passent pas tous les deux.
   insert into public.seances as s (jour, doc, maj) values (p_jour, p_doc, now())
   on conflict (jour) do update set doc = excluded.doc, maj = now()
@@ -126,6 +136,9 @@ AS $function$
 declare i bigint;
 begin
   perform private.verifier(p_cle);
+  if (select count(*) from public.photos) >= 200 then
+    raise exception 'trop de photos en attente' using errcode = '54000';
+  end if;
   insert into public.photos (jour, genre, donnees) values (p_jour, left(p_genre, 40), p_donnees) returning id into i;
   return i;
 end $function$;
@@ -262,6 +275,8 @@ begin
   if i is null then
     select a.id into i from public.montre_appuis a
     where a.serie = s and private.ts_appui(a.appui) = private.ts_appui(p_appui);
+  else
+    delete from public.montre_appuis a where a.recu < now() - interval '30 days';
   end if;
   return jsonb_build_object('ok', true, 'id', i);
 end $function$;
@@ -284,6 +299,12 @@ end $function$;
 -- (appliqué en production le 2026-11-09, migration montre_revoke_authenticated)
 revoke execute on function public.carnet_ecrire(text, date, jsonb, text) from public, authenticated;
 grant execute on function public.carnet_ecrire(text, date, jsonb, text) to anon;
+revoke execute on function public.carnet_lire(text), public.carnet_depuis(text, timestamptz), public.carnet_contexte(text, jsonb),
+  public.carnet_photo_deposer(text, date, text, text), public.carnet_photos_prendre(text), public.carnet_photos_effacer(text, bigint[])
+  from public, authenticated;
+grant execute on function public.carnet_lire(text), public.carnet_depuis(text, timestamptz), public.carnet_contexte(text, jsonb),
+  public.carnet_photo_deposer(text, date, text, text), public.carnet_photos_prendre(text), public.carnet_photos_effacer(text, bigint[])
+  to anon;
 revoke execute on function public.carnet_montre_publier(text, jsonb), public.carnet_montre_plan(text),
   public.carnet_montre_appui(text, jsonb), public.carnet_montre_appuis(text, bigint) from authenticated, public;
 

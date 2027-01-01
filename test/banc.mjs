@@ -191,7 +191,7 @@ export function deplier(m) {
   });
 }
 
-export async function chargerCarnet({ maintenant = "2026-11-09T17:00:00+01:00", stockage = {}, reponses = {}, pont = null, partage = null } = {}) {
+export async function chargerCarnet({ maintenant = "2026-11-09T17:00:00+01:00", stockage = {}, reponses = {}, pont = null, partage = null, hash = "", accord = true } = {}) {
   const appels = [];
   const messagesSW = [];
   const vibrations = [];   // navigator.vibrate, dès le chargement d'app.js
@@ -256,7 +256,8 @@ export async function chargerCarnet({ maintenant = "2026-11-09T17:00:00+01:00", 
     clearTimeout: (id) => { minuteurs.delete(id); },
     setInterval: () => prochainMinuteur++,
     clearInterval() {},
-    location: { hash: "", pathname: "/", search: "", reload() {} },
+    confirm: () => accord,   // la réponse à une question du navigateur
+    location: { hash, pathname: "/", search: "", reload() {} },
     history: { state: null, pushState() {}, replaceState() {}, back() {} },
     addEventListener() {},
     removeEventListener() {},
