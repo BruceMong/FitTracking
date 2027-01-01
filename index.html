@@ -328,6 +328,7 @@
   button.ls-e.note { color: var(--texte); }
   .liens { display: flex; gap: 6px; flex-wrap: wrap; }
   .liens { justify-content: space-between; } .liens .lien { white-space: nowrap; font-size: 15px; }
+  .lien.court { display: block; min-height: 48px; text-align: left; }
   .lien.petit { display: block; text-align: left; font-size: 13px; color: var(--doux); }
   /* Filtre de la Liste : masquer / afficher les exercices terminés */
   .filtre-finis { display: block; min-height: 44px; padding: 0; border: 0; background: none; color: var(--doux); font-size: 15px; text-decoration: underline; text-underline-offset: 4px; }
@@ -768,6 +769,8 @@
   .g-mot { display: block; font-size: 17px; font-weight: 700; opacity: 1; }
   #grand .g-avant { gap: clamp(8px, 2.4vh, 22px); }
   .g-mets { width: 100%; max-width: 460px; } .g-avant > .g-vise { display: flex; align-items: baseline; justify-content: center; gap: 8px; font-size: 17px; }
+  #grand .g-ordre { min-height: 44px; padding: 0; border: 0; background: none; color: var(--accent); text-align: left; font-size: 15px;
+    text-decoration: underline; text-underline-offset: 4px; }
   .g-vise b { font: 800 clamp(26px, 10vw, 52px)/1 var(--titre); } .g-vise small { font-size: 17px; }
   /* Après la série : ce qu'on a fait. */
   .g-dire { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: clamp(6px, 1.6vh, 18px); overflow-y: auto; }
@@ -775,11 +778,16 @@
   .d-serie b { display: block; font: 800 calc(clamp(28px, 6.6vh, 54px) / var(--zoom, 1))/1 var(--titre); }
   /* Superset : le nom de l'exercice en grand, « Ta série N » dessous. */
   .paire .d-serie b { font-size: calc(clamp(26px, 5vh, 40px) / var(--zoom, 1)); overflow-wrap: anywhere; } .d-rang { display: block; margin-top: 4px; font-size: 19px; font-weight: 700; opacity: 1; }
+  /* Le repos en grand à côté de la série : c'est l'écran où il commence. */
+  .d-haut { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; } .d-haut > :first-child { min-width: 0; }
+  .d-chrono { flex: none; font: 700 calc(clamp(28px, 6.6vh, 54px) / var(--zoom, 1))/1 var(--titre); font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+  #grand.pause .d-chrono { color: var(--jaune); } #grand:is(.bientot, .fini) .d-chrono { color: var(--accent); }
   .d-charge { display: flex; align-items: center; gap: 6px; font-size: 17px; } .d-charge span { flex: 1; }
   #grand .d-charge button { width: 52px; height: 44px; padding: 0; font-size: 24px; line-height: 1; }
   .d-reps > span, #grand .g-dire .g-reserve > span { display: block; margin: 0 0 10px; text-align: left; font-size: clamp(15px, 4.8vw, 19px); font-weight: 700; opacity: 1; }
   .d-reps > div { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; }
   #grand .d-reps button { height: clamp(44px, 7.4vh, 60px); padding: 0; font: 600 calc(clamp(22px, 4vh, 30px) / var(--zoom, 1))/1 var(--titre); }
+  #grand .d-reps .d-page { font-family: inherit; font-size: calc(15px / var(--zoom, 1)); color: var(--doux); }
   #grand .d-reps button.choisi { background: var(--plaque); color: var(--encre); }
   #grand .g-dire .g-reserve button { height: clamp(48px, 8.4vh, 68px); } .g-dire .choix { gap: 4px; }
   #grand .g-dire ~ .g-actions .g-go { min-height: 76px; font-size: 34px; }
@@ -804,7 +812,7 @@
   @media (max-height: 520px) { .g-nav .g-suivi { display: none; } }
   @media (max-height: 430px) { .g-notee, .g-nav { display: none; } }
   /* Fenêtre courte : les questions défilent, « Continuer » reste en vue. */
-  @media (max-height: 620px) { .g-dire { justify-content: flex-start; overflow-y: auto; } .d-serie { display: flex; align-items: center; justify-content: space-between; gap: 12px; } .d-charge { flex: 1; } .d-charge span { text-align: right; } }
+  @media (max-height: 620px) { .g-dire { justify-content: flex-start; overflow-y: auto; } .d-serie { display: flex; align-items: center; justify-content: space-between; gap: 12px; } .d-serie { flex-wrap: wrap; row-gap: 4px; } .d-haut { flex: 1 0 auto; max-width: 100%; } .d-charge { flex: 1 0 auto; } .d-charge span { text-align: right; } }
   /* La musique au repos : pause et suivante, le titre entre les deux. Fenêtre courte : le chrono et les boutons du repos d'abord. */
   .g-musique { flex: none; display: flex; align-items: center; gap: 10px; }
   #grand .g-musique button { flex: none; width: 52px; height: 44px; display: grid; place-items: center; padding: 0; }
