@@ -27,6 +27,17 @@ const PUBLIQUE = "sb_publishable_6sYHfOdCG9m-xAkfm8Zcwg_7F4ZKu2c";
 const TYPES = ["push", "pull", "legs", "posture", "autre"];
 const JOURS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
 
+// Données de site bloquées dans le navigateur : tout accès à localStorage lève, et la page restait blanche. Un stockage en
+// mémoire vive le remplace, perdu à la fermeture ; l'accueil et un message le disent.
+let sansStockage = false;
+try { localStorage.getItem("carnet:cle"); } catch {
+  sansStockage = true;
+  const proto = { getItem(k) { return Object.hasOwn(this, k) ? this[k] : null; }, setItem(k, v) { this[k] = String(v); }, removeItem(k) { delete this[k]; },
+    key(i) { return Object.keys(this)[i] ?? null; } };
+  const vif = Object.create(Object.defineProperty(proto, "length", { get() { return Object.keys(this).length; } }));
+  Object.defineProperty(window, "localStorage", { value: vif, configurable: true });
+}
+
 const $ = (s) => document.querySelector(s);
 const lire = (k, defaut = null) => { try { return JSON.parse(localStorage.getItem(k)) ?? defaut; } catch { return defaut; } };
 // Rend false quand l'écriture n'a pas tenu (mémoire du navigateur pleine) : une séance qui ne s'écrit pas est dite
@@ -44,6 +55,30 @@ const aujourdhui = () => jourDeTs(Date.now());
 const kg = (c) => (c === 0 ? "pdc" : c == null ? "?" : String(c).replace(".", ","));
 const chargeTxt = (c) => (c === 0 ? "pdc" : `${kg(c)} kg`);   // « pdc », jamais « pdc kg »
 const jj = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+// Une séance venue de la base : ses champs numériques sont des nombres (ils vont tels quels dans la page), ses heures des heures.
+// Une séance normale ressort inchangée.
+function seancePropre(d) {
+  if (!d || typeof d !== "object") return null;
+  const nombre = (o, k, defaut) => {
+    if (!(k in o) || o[k] == null || typeof o[k] === "number") return;
+    const n = typeof o[k] === "string" && o[k].trim() ? Number(o[k]) : NaN;
+    if (Number.isFinite(n)) o[k] = n; else if (defaut === undefined) delete o[k]; else o[k] = defaut;
+  };
+  nombre(d, "poids"); nombre(d, "taille"); nombre(d, "fin");
+  d.exos = Array.isArray(d.exos) ? d.exos.filter((e) => e && typeof e === "object") : [];
+  for (const e of d.exos) {
+    nombre(e, "cran");
+    for (const l of ["series", "ech"]) {
+      if (!(l in e)) continue;
+      e[l] = Array.isArray(e[l]) ? e[l].filter((x) => x && typeof x === "object") : [];
+      for (const x of e[l]) {
+        nombre(x, "c", null); nombre(x, "r", 0); nombre(x, "e"); nombre(x, "mt");
+        for (const h of ["t", "go"]) if (x[h] != null && !/^[\d:.]+$/.test(x[h])) delete x[h];
+      }
+    }
+  }
+  return d;
+}
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
 // ───────────────────────────────────────── journal des erreurs
@@ -55,23 +90,34 @@ function noterErreur(e, ou = "") {
   if (!m || /^Script error|ResizeObserver loop/.test(m)) return;
   const l = lire(ERREURS, []), pile = ou || (String(e?.stack || "").match(/[\w.-]+\.js:\d+:\d+/) || [""])[0];
   const deja = l.find((x) => x.m === m && x.o === pile && x.v === (versionVue || "?"));
-  if (deja) { deja.n = (deja.n || 1) + 1; deja.der = new Date().toISOString(); }
+  if (deja) { deja.n = (deja.n || 1) + 1; deja.der = new Date().toISOString(); delete deja.j; }
   else l.push({ t: new Date().toISOString(), v: versionVue || "?", m, o: pile });
   ecrire(ERREURS, l.slice(-30));
 }
 let versionVue = "";
 window.addEventListener("error", (ev) => noterErreur(ev.error || ev.message, ev.filename ? `${ev.filename.split("/").pop()}:${ev.lineno}:${ev.colno}` : ""));
 window.addEventListener("unhandledrejection", (ev) => noterErreur(ev.reason));
-// Celles des 7 derniers jours, à joindre à la séance (sauver).
-const erreursRecentes = () => lire(ERREURS, []).filter((x) => Date.now() - Date.parse(x.der || x.t) < 7 * 864e5);
+// Celles des 7 derniers jours à joindre à la séance (sauver). Chacune ne va qu'à un jour (j), sauf si elle se reproduit :
+// recopiées dans chaque séance, elles y restaient pour toujours, dans la base comme au téléphone.
+function erreursRecentes() {
+  const l = lire(ERREURS, []), siennes = l.filter((x) => (x.j ?? jour) === jour && Date.now() - Date.parse(x.der || x.t) < 7 * 864e5);
+  if (siennes.some((x) => !x.j)) { for (const x of siennes) x.j = jour; ecrire(ERREURS, l); }
+  return siennes.map(({ j, ...x }) => x);
+}
 
 // ───────────────────────────────────────── la clé
 
 let cle = lire("carnet:cle");
+const formeCle = (t) => t.length >= 16 && !/\s/.test(t);
 if (location.hash.startsWith("#cle=")) {
-  cle = decodeURIComponent(location.hash.slice(5));
-  ecrire("carnet:cle", cle);
+  let neuve = "";
+  try { neuve = decodeURIComponent(location.hash.slice(5)).trim(); } catch {}   // adresse abîmée : ignorée, l'appli démarre
   history.replaceState(null, "", location.pathname);   // la clé ne reste pas dans l'adresse
+  // Une clé en place n'est remplacée qu'avec accord : un lien touché par erreur coupait le carnet de sa base.
+  if (formeCle(neuve) && (!cle || neuve === cle || confirm("Ce lien remplace la clé déjà enregistrée sur ce téléphone. La remplacer ?"))) {
+    cle = neuve;
+    ecrire("carnet:cle", cle);
+  }
 }
 
 // Dans l'APK, pas de lien « #cle=… » à scanner : le champ « coller la clé » la reçoit. Le format exact n'est pas
@@ -82,16 +128,17 @@ if (location.hash.startsWith("#cle=")) {
 let cleRefusee = false, cleInvalide = false;
 function collerCle(texte) {
   const t = String(texte ?? "").trim();
-  if (t.length < 16 || /\s/.test(t)) { cleInvalide = true; dessiner(); return false; }
+  if (!formeCle(t)) { cleInvalide = true; dessiner(); return false; }
   cle = t; cleRefusee = false; cleInvalide = false;
   ecrire("carnet:cle", cle);
   dessiner(); charger(); recevoirPont();
   return true;
 }
 function accueilSansCle() {
-  if (!pont) return `<div class="accueil"><p>Pas encore de clé.</p><p>Sur le PC : <b>carnet-sync --lien</b>,
+  const sans = sansStockage ? `<p class="erreur">Le navigateur bloque le stockage de ce site : rien ne sera gardé à la fermeture. Autorise les données du site dans ses réglages.</p>` : "";
+  if (!pont) return `<div class="accueil">${sans}<p>Pas encore de clé.</p>${cleRefusee ? `<p class="erreur">Clé refusée par le serveur</p>` : ""}<p>Sur le PC : <b>carnet-sync --lien</b>,
       puis scanne le QR code avec ce téléphone.</p></div>`;
-  return `<div class="accueil"><p>Pas encore de clé.</p>${cleRefusee ? `<p class="erreur">Clé refusée par le serveur</p>` : ""}${
+  return `<div class="accueil">${sans}<p>Pas encore de clé.</p>${cleRefusee ? `<p class="erreur">Clé refusée par le serveur</p>` : ""}${
       cleInvalide ? `<p class="erreur">Clé invalide : 16 caractères au moins, sans espace</p>` : ""}
     <p>Sur le PC : <b>carnet-sync --lien</b>, puis colle ici la clé.</p>
     <input id="cle-collee" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Clé du carnet">
@@ -145,7 +192,20 @@ const cleSuivant = () => `carnet:suivant:${jour}`;
 // repos dont la fin passée page cachée a été laissée au natif (la page sonne si le service se révèle arrêté).
 let pontVisibleA = pont ? Date.now() : 0, pontFinOk = true, pontNotifs = true, pontNotifsDit = false, pontTu = null;
 let distantes = lire("carnet:seances", []);    // séances des 90 derniers jours, vues du serveur
-const jour = aujourdhui();
+// Une séance commencée le soir garde son jour après minuit, tant qu'elle n'est pas terminée et que sa dernière série a moins de
+// deux heures (la règle de la montre, jourAttendu) : rechargée sur le nouveau jour, elle était coupée en deux, le repos perdu
+// et la rotation décalée. Pas de « journée à partir de 4 h » : la montre, la bulle et le contexte du PC comptent en jours civils.
+const SEANCE_VIVE = 2 * 3600e3;
+function seanceEnCours(d, maintenant = Date.now()) {
+  if (!d?.jour || d.fin) return false;
+  const ts = (d.exos || []).flatMap((e) => [...(e.series || []), ...(e.ech || [])].map((x) => x.t)).filter(Boolean);
+  const soir = ts.some((t) => t >= "18");
+  return ts.some((t) => { const quand = Date.parse(`${d.jour}T${t}`) + (soir && t < "06" ? 864e5 : 0); return quand <= maintenant && maintenant - quand < SEANCE_VIVE; });
+}
+const jour = (() => {
+  const d = lire(`carnet:seance:${jourDeTs(Date.now() - 864e5)}`)?.doc;
+  return seanceEnCours(d) ? d.jour : aujourdhui();
+})();
 // L'onglet Séance a deux vues (voir « Vue Exercice » plus bas) : « exercice », un exercice à la fois en plein écran,
 // et « liste », les cartes de la séance. La vue choisie est gardée pour la journée : chaque séance s'ouvre sur la
 // vue Exercice. exoChoisi : l'exercice touché dans la Liste, montré même s'il est fini (pour le corriger).
@@ -184,6 +244,8 @@ garderHistAvant();
 // L'entrée du PC pour cet exercice : celle de la séance du jour j, ou (sans j) la dernière d'avant aujourd'hui.
 const histDe = (nom, j = null) => [ctx?.historique?.[nom], histAvant.h[nom]].find((e) => e && (j == null ? e.jour < jour : e.jour === j)) || null;
 
+// a est une version plus récente que b. Les heures du PC et du téléphone ne s'écrivent pas pareil : comparées en instants.
+const plusRecente = (a, b) => (Date.parse(a?.maj) || 0) > (Date.parse(b?.maj) || 0);
 function toutesSeances() {
   // Les séances connues, la plus récente d'abord : serveur, plus celles du téléphone pas encore envoyées.
   // Lue une fois puis gardée (seancesLues) tant que rien n'est écrit : relire et décoder tout le téléphone à chaque
@@ -193,7 +255,7 @@ function toutesSeances() {
   for (const s of distantes) if (s?.jour) parJour[s.jour] = s;
   for (let i = 0; i < localStorage.length; i++) {
     const k = localStorage.key(i);
-    if (k?.startsWith("carnet:seance:")) { const x = lire(k); if (x?.doc) parJour[x.doc.jour] = x.doc; }
+    if (k?.startsWith("carnet:seance:")) { const x = lire(k); if (x?.doc && (x.sale || !plusRecente(parJour[x.doc.jour], x.doc))) parJour[x.doc.jour] = x.doc; }
   }
   const liste = Object.values(parJour).sort((a, b) => b.jour.localeCompare(a.jour));
   seancesLues = { distantes, n: localStorage.length, liste };
@@ -754,7 +816,9 @@ async function envoyerSeance(d) {
     } else await api("carnet_ecrire", params);
   } catch (e) {
     if (e.code !== "CA409") throw e;
-    return JSON.parse(e.details);
+    const autre = seancePropre(JSON.parse(e.details));
+    if (!autre) throw e;   // refusée sans dire sa version : pas envoyée
+    return autre;
   }
   poserCommun(j, envoye);
   return null;
@@ -795,7 +859,8 @@ let docVu = doc && JSON.parse(JSON.stringify(doc));
 function retenirVu() { docVu = JSON.parse(JSON.stringify(doc)); }
 function rattraperOnglet() {
   const ecrit = memoirePleine ? null : lire(`carnet:seance:${jour}`)?.doc;
-  if (!ecrit || ecrit.maj === docVu?.maj || ecrit.maj === doc?.maj) return false;
+  // Plus ancienne que ce que cet onglet a vu : ce n'est pas une écriture de l'autre onglet, c'est une copie restée en arrière.
+  if (!ecrit || ecrit.maj === docVu?.maj || ecrit.maj === doc?.maj || plusRecente(docVu, ecrit)) return false;
   changerDoc(doc && !pareil(doc, docVu) ? reunirSeances(docVu, doc, ecrit) : ecrit);
   docVu = JSON.parse(JSON.stringify(ecrit));
   return true;
@@ -882,9 +947,8 @@ async function synchroniser() {
   if (enCours) { relancer = true; return; }   // un envoi à la fois ; celui-ci repartira à la fin
   enCours = true;
   let reste = 0, change = false, renvoyer = false;
-  for (let i = 0; i < localStorage.length; i++) {
-    const k = localStorage.key(i);
-    if (!k?.startsWith("carnet:seance:")) continue;
+  // La liste d'abord : une clé retirée ou ajoutée pendant un envoi décalait les rangs, et une journée était sautée.
+  for (const k of Object.keys(localStorage).filter((x) => x.startsWith("carnet:seance:"))) {
     const x = lire(k);
     if (!x?.sale) continue;
     // Mémoire pleine : la séance du jour en mémoire est plus récente que sa copie écrite, c'est elle qui part
@@ -895,7 +959,11 @@ async function synchroniser() {
       if (autre) {   // la base a une autre version : réunies, puis renvoyées (trois fois de suite au plus, sinon plus tard)
         console.warn("séance réunie avec celle de la base", x.doc.jour);
         if (doc?.jour === x.doc.jour) reprendreReunie(autre);
-        else ecrire(k, { doc: reunirAvec(lire(k)?.doc || x.doc, autre), sale: true });
+        else {
+          const j = x.doc.jour, commun = lireCommun(j), v = { doc: reunirAvec(lire(k)?.doc || x.doc, autre), sale: true };
+          // Pas écrite : la version commune d'avant revient, sinon la copie non réunie partirait avec la bonne version et effacerait la base.
+          if (!ecrire(k, v) && !(localStorage.removeItem("carnet:seances"), ecrire(k, v))) { poserCommun(j, commun?.doc, commun?.essais); reste++; continue; }
+        }
         if (++reunions <= 3) change = true; else reste++;
         continue;
       }
@@ -943,8 +1011,13 @@ async function lireServeur() {
   try {
     const r = await api("carnet_lire", {}, 45000);   // ~200 ko : plus long à lire qu'un envoi
     if (r?.contexte) { ctx = r.contexte; ecrire("carnet:ctx", ctx); garderHistAvant(); }
-    distantes = r?.seances || [];
+    distantes = (r?.seances || []).map(seancePropre).filter(Boolean);
     ecrire("carnet:seances", distantes);
+    // Une séance passée corrigée au PC ou sur un autre appareil : la copie d'ici, déjà envoyée, la suit.
+    for (const d of distantes) {
+      const k = `carnet:seance:${d.jour}`, x = d.jour !== jour && lire(k);
+      if (x && !x.sale && plusRecente(d, x.doc) && !ecrire(k, { doc: d, sale: false })) { localStorage.removeItem(k); seancesLues = null; }
+    }
     const serveur = distantes.find((s) => s.jour === jour);
     const local = lire(`carnet:seance:${jour}`);
     // La base avait plus que le téléphone (BASE_DEVANT) et une séance est repartie ici entre-temps : réunies.
@@ -956,7 +1029,9 @@ async function lireServeur() {
     // La séance du jour saisie ailleurs (autre téléphone, navigateur) et rien d'en attente ici.
     if (serveur && !local?.sale && (!doc || (serveur.maj || "") > (doc.maj || ""))) {
       doc = serveur;
-      ecrire(`carnet:seance:${jour}`, { doc, sale: false });
+      // Pas écrite : la copie du téléphone, en arrière, est retirée (comme envoyerEnMemoire). Gardée, le geste suivant la prenait
+      // pour l'écriture d'un autre onglet, et ce que l'autre appareil avait ajouté passait pour retiré.
+      if (!ecrireSeance(`carnet:seance:${jour}`, { doc, sale: false })) { localStorage.removeItem(`carnet:seance:${jour}`); seancesLues = null; ecrire(BASE_DEVANT, true); }
       retenirVu();
     }
     // La version commune : celle que la base vient de rendre, sauf si un envoi d'ici, plus récent, l'a déjà dépassée.
@@ -3303,7 +3378,10 @@ let minu = lire("carnet:minuteur");   // {nom, quoi, cible, duree, fin, restant 
 // Un repos (ou une fin d'exercice) d'un autre jour n'a plus de sens : la vue Exercice montrerait la séance d'hier.
 {
   const t = minu ? minu.debut ?? (minu.fin ? minu.fin - (minu.duree || 0) * 1000 : null) : null;
-  if (minu && (t == null || jourDeTs(t) !== jour)) { minu = null; try { localStorage.removeItem("carnet:minuteur"); } catch {} }
+  if (minu && (t == null || (jourDeTs(t) !== jour && jour === aujourdhui())
+    || (!doc?.exos?.length && Date.now() - t > SEANCE_VIVE))) {   // celui d'une séance de la veille, lancé après minuit
+    minu = null; try { localStorage.removeItem("carnet:minuteur"); } catch {}
+  }
 }
 let tic = null, sonne = false;
 // Les boutons ne sont réécrits que s'ils changent : réécrits à chaque tic (4 fois par seconde),
@@ -4225,7 +4303,7 @@ const GO = "carnet:go";
 const partir = () => ecrire(GO, Date.now());
 function heureDeGo(t = Date.now()) {
   const a = lire(GO);
-  return a && a <= t && t - a < 15 * 60000 && jourDeTs(a) === jour ? { go: new Date(a).toTimeString().slice(0, 8) } : {};
+  return a && a <= t && t - a < 15 * 60000 && (jourDeTs(a) === jour || jour < aujourdhui()) ? { go: new Date(a).toTimeString().slice(0, 8) } : {};
 }
 function passerRepos() {
   if (minu?.mode !== "repos" && minu?.mode !== "fin") return false;
@@ -5499,8 +5577,9 @@ window.addEventListener("online", synchroniser);
 // faits page cachée (repos calé sur leur ts), puis l'état complet (les appels au pont restaient en attente).
 document.addEventListener("visibilitychange", () => { if (!document.hidden) {
   // La page a passé minuit (appli restée ouverte en arrière-plan) : `jour` est figé au chargement, tout ce qui
-  // suivrait partirait sur la veille (séance, rotation, plan de la montre). On recharge sur le nouveau jour.
-  if (aujourdhui() !== jour) { location.reload(); return; }
+  // suivrait partirait sur la veille (séance, rotation, plan de la montre). On recharge sur le nouveau jour, sauf
+  // pendant une séance commencée la veille : elle se finit d'abord.
+  if (aujourdhui() !== jour && !seanceEnCours(doc)) { location.reload(); return; }
   pontVisibleA = Date.now();
   charger(true); relireMontre(); if (minu) { garder(); ecranAllume(); } else programmerFinPont();
   if (pont) { pont.etat().then(lireNotifsPont).catch((e) => console.warn("état du pont non lu", e?.message));
@@ -5515,9 +5594,7 @@ if ("serviceWorker" in navigator) {
   const avait = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener("controllerchange", () => { if (avait) location.reload(); });
 }
-// Carnet fermé quand on a touché « Série faite » sur la montre : le service worker l'a rouvert avec la série.
-{ const m = location.hash.match(/^#montre=(.+)$/);
-  if (m) { history.replaceState(null, "", location.pathname); try { depuisMontre(JSON.parse(decodeURIComponent(m[1]))); } catch {} } }
+if (sansStockage) toast("Le navigateur bloque le stockage de ce site : rien n'est gardé à la fermeture.");
 // Pont de l'APK (avec ou sans clé) : les écouteurs d'abord, puis etat() et la première réception (« Contrat
 // commun » du pont : un message ou un changement de présence arrivé entre les deux ne se perd pas). etat() peut
 // prendre ~8 s : rien ne l'attend, et la présence apprise entre-temps par l'événement, plus récente, l'emporte.

@@ -14,12 +14,13 @@ export const pareil = (a, b) => JSON.stringify(canon(a)) === JSON.stringify(cano
 const objet = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const vide = (x) => x == null || x === "" || (Array.isArray(x) && !x.length) || (objet(x) && !Object.keys(x).length);
 
-// L'identité d'un élément de liste : un exercice par son nom, une série par son heure (une correction la garde), sinon sa
+// L'identité d'un élément de liste : un exercice par son nom, un repas par son id (deux peuvent être de la
+// même minute), une série par son heure (une correction la garde), sinon sa
 // valeur. Deux identiques (deux séries à la même seconde) sont distinguées par leur rang.
 function cles(l) {
   const vus = {};
   return l.map((x) => {
-    const c = objet(x) ? (x.nom != null ? `n:${x.nom}` : x.t != null ? `t:${x.t}` : JSON.stringify(canon(x))) : JSON.stringify(x);
+    const c = objet(x) ? (x.nom != null ? `n:${x.nom}` : x.id != null ? `i:${x.id}` : x.t != null ? `t:${x.t}` : JSON.stringify(canon(x))) : JSON.stringify(x);
     return `${c}#${vus[c] = (vus[c] || 0) + 1}`;
   });
 }

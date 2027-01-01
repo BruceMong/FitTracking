@@ -19,6 +19,15 @@ while read -r _ local cible distant; do
       sed 's/^/  /' <<<"$changes" >&2
       exit 1
     fi
+    # Une image garde son ancien contenu dans les téléphones déjà installés (sw.js la reprend de l'ancien cache) : nouvelle
+    # version ou pas, une image changée doit changer de nom.
+    images="$(git show "$local:sw.js" | sed -n '/^const IMAGES/,/^\];/p' | grep -o '"[^"]*"' | tr -d '"')"
+    modifiees="$(git diff --name-only --no-renames --diff-filter=M "$distant" "$local" | grep -Fxf <(echo "$images") || true)"
+    if [ -n "$modifiees" ]; then
+      echo "publication refusée : ces images ont changé sous le même nom, les téléphones garderaient l'ancienne (les renommer) :" >&2
+      sed 's/^/  /' <<<"$modifiees" >&2
+      exit 1
+    fi
   fi
   essai="$(mktemp -d)"
   trap 'rm -rf -- "$essai"' EXIT
