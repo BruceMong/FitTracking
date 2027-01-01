@@ -79,6 +79,9 @@ function seancePropre(d) {
   }
   return d;
 }
+// Le lundi de la semaine d'un jour. Un jour ISO se lit en UTC : son rang dans la semaine aussi, sinon le lundi devient
+// un mardi dans un fuseau à l'ouest de Londres.
+const lundiDuJour = (iso) => { const d = new Date(iso); return new Date(d - ((d.getUTCDay() + 6) % 7) * 864e5).toISOString().slice(0, 10); };
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
 // ───────────────────────────────────────── journal des erreurs
@@ -1309,8 +1312,8 @@ function formatSeries(series, rir = null) {
   return out.join(", ");
 }
 
-// 1RM estimé (Epley), comme le panneau : rien au-delà de 12 répétitions ni au poids du corps.
-const e1rm = (c, r) => (c > 0 && r > 0 && r <= 12 ? c * (1 + r / 30) : 0);
+// 1RM estimé (Epley), comme le panneau : au-delà de 12 répétitions, la série compte pour 12 ; rien au poids du corps.
+const e1rm = (c, r) => (c > 0 && r > 0 ? c * (1 + Math.min(r, 12) / 30) : 0);
 const MOTIFS = ["malade", "voyage", "blessure", "fatigue", "autre"];
 
 // Aujourd'hui face à la dernière fois : la charge la plus haute d'abord, puis les répétitions.
@@ -1338,7 +1341,7 @@ function donneesBilan(s) {
   return exos.map((e) => {
     const auj = e.series.map((x) => [x.c, x.r]), hp = horsProg(s, e), der = derniereFois(e.nom);
     let top = 0, b1 = 0, connu = false;
-    for (const p of ctx?.progres?.[e.nom] || []) if (p[0] < jour) { top = Math.max(top, p[1]); b1 = Math.max(b1, p[2]); connu = true; }
+    for (const p of ctx?.progres?.[e.nom] || []) if (p[0] < jour) { top = Math.max(top, p[1]); b1 = Math.max(b1, p[2] || 0, ...(p[3] || []).map(([c, r]) => e1rm(c, r))); connu = true; }
     for (const x of toutesSeances()) if (x.jour < jour) for (const y of x.exos || []) if (y.nom === e.nom && y.series?.length && !horsProg(x, y)) {
       connu = true;
       for (const z of y.series) { top = Math.max(top, z.c ?? 0); b1 = Math.max(b1, e1rm(z.c, z.r)); }
@@ -1419,13 +1422,18 @@ function ouvrirBilan() {
 
 // Courbe en SVG, sans bibliothèque : marche hors ligne. points : [[date ISO, valeur]].
 function courbe(titre, points, { fmt = (v) => String(Math.round(v)), refs = [], bande = null, couleur = "var(--accent)",
-                                 jours = 90, relier = 4, bas = null, haut = null, legende = "", ajuster = false } = {}) {
-  const fin = new Date(jour);
+                                 jours = 90, relier = 4, bas = null, haut = null, legende = "", ajuster = false, caler = false } = {}) {
+  let fin = new Date(jour);
   let debut = new Date(fin - (jours - 1) * 864e5);
   const pts = points.filter(([d, v]) => v != null && new Date(d) >= debut).sort((a, b) => a[0].localeCompare(b[0]));
   // Historique court sur une fenêtre longue : l'axe part du premier point, sinon tout se tasse à droite.
   if (ajuster && pts.length) debut = new Date(Math.max(debut, new Date(pts[0][0]) - 3 * 864e5));
   if (!pts.length) return `<div class="carte graphe"><h4>${esc(titre)}</h4><div class="sous">pas encore de mesure sur ${jours} jours</div></div>`;
+  // caler (Santé) : l'axe va de la première à la dernière mesure (montre pas portée : trois points tassés dans un coin),
+  // et sous quatre mesures, qui ne font pas une tendance, les valeurs se lisent sans courbe.
+  if (caler && pts.length < 4) return `<div class="carte graphe"><h4>${esc(titre)}</h4><div class="lignes">${pts.map(([d, v]) => `<div><span>${jj(d)}</span><b>${esc(fmt(v))}</b></div>`).join("")}</div>
+    <div class="sous">La courbe viendra à la quatrième mesure.</div></div>`;
+  if (caler) { debut = new Date(pts[0][0]); fin = new Date(pts.at(-1)[0]); }
   const vs = pts.map((p) => p[1]).concat(refs, bande || []).filter((v) => v != null);
   let lo = bas ?? Math.min(...vs), hi = haut ?? Math.max(...vs);
   if (hi === lo) { hi += 1; lo -= 1; }
@@ -1448,7 +1456,7 @@ function courbe(titre, points, { fmt = (v) => String(Math.round(v)), refs = [], 
   svg += `<path d="${chemin}" fill="none" stroke="${couleur}" stroke-width="2" stroke-linejoin="round"/>`;
   for (const [d, v] of pts) svg += `<circle cx="${X(d).toFixed(1)}" cy="${Y(v).toFixed(1)}" r="${pts.length > 40 ? 1.5 : 2.5}" fill="${couleur}"/>`;
   svg += `<text x="${G}" y="${H - 3}" fill="var(--doux)" font-size="12">${jj(debut.toISOString())}</text>`;
-  svg += `<text x="${W - 6}" y="${H - 3}" fill="var(--doux)" font-size="12" text-anchor="end">${jj(jour)}</text></svg>`;
+  svg += `<text x="${W - 6}" y="${H - 3}" fill="var(--doux)" font-size="12" text-anchor="end">${jj(fin.toISOString())}</text></svg>`;
   const vals = pts.map((p) => p[1]);
   const moy = vals.reduce((a, b) => a + b, 0) / vals.length;
   return `<div class="carte graphe"><h4>${esc(titre)}</h4>${svg}<div class="chiffres">dernière ${esc(fmt(vals[vals.length - 1]))}
@@ -1485,7 +1493,7 @@ function courbeParSerie(nom, seances) {
   const der = ss[n - 1][3];
   return `<div class="carte graphe"><h4>${esc(nom)} — série par série</h4>${svg}
     <div class="legende">${lignes.map((l) => `<span><i style="background:${l.coul}"></i>série ${l.n}</span>`).join("")}</div>
-    <div class="chiffres">${pdc ? "répétitions" : "force estimée à chaque série, en kg"} · une séance par point · dernière : ${esc(formatSeries(der))}</div></div>`;
+    <div class="chiffres">${ss.at(-1)[4] === "s" ? "secondes tenues" : pdc ? "répétitions" : "force estimée à chaque série, en kg"} · une séance par point · dernière : ${esc(seriesExo(ss[n - 1]))}</div></div>`;
 }
 
 function barresSemaines(semaines) {
@@ -1538,7 +1546,10 @@ function serieSemaines(mj, courses, ex, lundi) {
 // (la première, quand l'historique est plus court). « Stagne » est le verdict du PC (trois séances sans progrès,
 // même règle que le panneau), tant qu'aucune séance plus récente n'est connue du téléphone.
 function suiviExo(nom, seances) {
-  const ss = seances.filter((p) => p[3]?.length).sort((x, y) => x[0].localeCompare(y[0]));
+  let ss = seances.filter((p) => p[3]?.length).sort((x, y) => x[0].localeCompare(y[0]));
+  // Une tenue (p[4] = "s") se suit en secondes : les séances comptées en répétitions ne s'y comparent pas, ni l'inverse.
+  const tenue = ss.at(-1)?.[4] === "s";
+  ss = ss.filter((p) => (p[4] === "s") === tenue);
   const pdc = ss.every((p) => p[3].every(([c]) => !c));
   const val = (p) => (pdc ? Math.max(...p[3].map(([, r]) => r || 0)) : p[2] || Math.max(...p[3].map(([c, r]) => e1rm(c, r))));
   const pts = ss.map((p) => [p[0], val(p)]).filter(([, v]) => v > 0);
@@ -1549,17 +1560,19 @@ function suiviExo(nom, seances) {
   const hist = ctx?.historique?.[nom], aJour = !!hist && hist.jour >= ss[ss.length - 1][0];
   const stagne = aJour && !!hist.stagne;
   const sens = stagne ? "stagne" : d == null ? "" : d > seuil ? "hausse" : d < -seuil ? "baisse" : "stable";
-  return { pdc, pts, der, ref, d, sens, seances: ss, cible: aJour ? hist.cible || "" : "" };
+  return { pdc, tenue, pts, der, ref, d, sens, seances: ss, cible: aJour ? hist.cible || "" : "" };
 }
 const COUL_SENS = { hausse: "var(--accent)", baisse: "var(--rouge)", stagne: "var(--jaune)" };
-const valExo = (su, v) => (su.pdc ? `${Math.round(v)} reps` : `${virgule(v)} kg`);
+const valExo = (su, v) => (su.pdc ? `${Math.round(v)} ${su.tenue ? "s" : "reps"}` : `${virgule(v)} kg`);
+// Les séries d'une séance suivie : « 45 s, 40 s » pour une tenue.
+const seriesExo = (p) => (p[4] === "s" ? p[3].map(([c, r]) => `${c ? `${kg(c)} kg × ` : ""}${r} s`).join(", ") : formatSeries(p[3]));
 
-// La tendance en miniature : les 10 dernières séances, sans axe.
-// Les sept dernières séances en piles de plaques, la plus haute pleine ; la dernière en jaune si l'exercice monte.
+// Les sept dernières séances en piles de plaques, la plus haute pleine ; la dernière en jaune si l'exercice monte. La plus
+// basse en a trois : partir de zéro donnait sept piles égales. Sous 10 % d'écart, l'échelle ne grossit pas davantage.
 function piles(vals, sens) {
-  const v = vals.slice(-7), max = Math.max(...v);
+  const v = vals.slice(-7), max = Math.max(...v), ecart = Math.max(max - Math.min(...v), max * 0.1);
   if (v.length < 2 || !(max > 0)) return `<span class="piles"></span>`;
-  return `<span class="piles" aria-hidden="true">${v.map((x, i) => `<span class="${i === v.length - 1 ? `der ${sens}` : ""}">${"<i></i>".repeat(Math.max(1, Math.round(12 * x / max)))}</span>`).join("")}</span>`;
+  return `<span class="piles" aria-hidden="true">${v.map((x, i) => `<span class="${i === v.length - 1 ? `der ${sens}` : ""}">${"<i></i>".repeat(12 - Math.round(9 * (max - x) / ecart))}</span>`).join("")}</span>`;
 }
 
 // Les courbes de chaque exercice, complétées par les séances du téléphone (plus récentes que la dernière synchro du PC).
@@ -1571,7 +1584,7 @@ function progresExos() {
     if (horsProg(s, e)) continue;   // hors progression : hors courbes, comme sur le PC
     const top = Math.max(...e.series.map((x) => x.c ?? 0));
     const best = Math.max(...e.series.map((x) => e1rm(x.c, x.r)));
-    l.push([s.jour, top, Math.round(best * 10) / 10, e.series.map((x) => [x.c, x.r])]);
+    l.push([s.jour, top, Math.round(best * 10) / 10, e.series.map((x) => [x.c, x.r]), ...(e.series.every((x) => x.u === "s") ? ["s"] : [])]);
   }
   const suivis = {};
   for (const [nom, l] of Object.entries(prog)) { const su = suiviExo(nom, l); if (su) suivis[nom] = su; }
@@ -1583,16 +1596,16 @@ function detailExo(nom, su, nv) {
   const rec = ctx?.records?.[nom], der = su.seances[su.seances.length - 1];
   const signe = (d) => `${d > 0 ? "+" : d < 0 ? "−" : "±"}${su.pdc ? Math.abs(Math.round(d)) : virgule(Math.abs(d))}`;
   const lignes = [
-    `<div><span>Dernière séance · ${jj(der[0])}</span><b>${esc(formatSeries(der[3]))}</b></div>`,
+    `<div><span>Dernière séance · ${jj(der[0])}</span><b>${esc(seriesExo(der))}</b></div>`,
     rec?.charge ? `<div><span>Record</span><b>${kg(rec.charge)} kg${rec.e1rm ? ` <small class="sous">force estimée ${virgule(rec.e1rm)}</small>` : ""}</b></div>`
       : rec?.reps ? `<div><span>Record</span><b>${rec.reps} reps</b></div>` : "",
-    su.ref ? `<div><span>Depuis le ${jj(su.ref[0])}</span><b class="${su.d > 0 ? "vert" : su.d < 0 ? "rouge" : ""}">${signe(su.d)} ${su.pdc ? "reps" : "kg de force estimée"}</b></div>` : "",
+    su.ref ? `<div><span>Depuis le ${jj(su.ref[0])}</span><b class="${su.d > 0 ? "vert" : su.d < 0 ? "rouge" : ""}">${signe(su.d)} ${su.tenue ? "s" : su.pdc ? "reps" : "kg de force estimée"}</b></div>` : "",
     `<div><span>Séances suivies</span><b>${su.seances.length}</b></div>`,
     nv ? `<div><span>Niveau</span><b>${notePalier(nv)}</b></div>` : "",
   ].join("");
   let h = `<div class="carte"><div class="lignes">${lignes}</div>${nv ? blocNiveau(nom, nv) : ""}${su.cible ? `<div class="sous" style="margin-top:6px">Prochaine fois → ${esc(su.cible)}</div>` : ""}
     ${su.sens === "stagne" && !su.cible ? `<div class="sous jaune" style="margin-top:6px">Rien de gagné en 3 séances.</div>` : ""}</div>`;
-  if (!su.pdc) h += courbe(`${nom} — force estimée`, su.seances.map((p) => [p[0], p[2] || null]), { jours: 365, relier: 30, couleur: "var(--accent)", ajuster: true,
+  if (!su.pdc) h += courbe(`${nom} — force estimée`, su.seances.map((p) => [p[0], p[2] || Math.max(...p[3].map(([c, r]) => e1rm(c, r))) || null]), { jours: 365, relier: 30, couleur: "var(--accent)", ajuster: true,
     fmt: (v) => `${Math.round(v)} kg`, legende: "d'après la meilleure série" });
   h += courbeParSerie(nom, su.seances);
   if (!su.pdc) h += courbe(`${nom} — charge la plus haute`, su.seances.map((p) => [p[0], p[1]]), { jours: 365, relier: 30, ajuster: true,
@@ -1656,7 +1669,7 @@ function listeExos(suivis) {
       : `<small class="${{ hausse: "vert", baisse: "rouge" }[su.sens] || "sous"}">${su.sens === "hausse" ? "↑ +" : su.sens === "baisse" ? "↓ −" : "= "}${
           su.sens === "stable" ? "" : su.pdc ? Math.abs(Math.round(su.d)) : virgule(Math.abs(su.d))}</small>`;
     return `<button class="exo-l${ouvert ? " ouvert" : ""}" data-exo-graphe="${esc(nom)}" aria-expanded="${ouvert}">
-        <span class="exo-nom"><b>${esc(nom)}</b><small>${nvs[nom] ? `${notePalier(nvs[nom])} · ` : ""}${esc(formatSeries(der[3]))} · ${jj(der[0])}${pause.has(nom) ? " · en pause" : ""}</small></span>
+        <span class="exo-nom"><b>${esc(nom)}</b><small>${nvs[nom] ? `${notePalier(nvs[nom])} · ` : ""}${esc(seriesExo(der))} · ${jj(der[0])}${pause.has(nom) ? " · en pause" : ""}</small></span>
         ${piles(su.pts.map((p) => p[1]), su.sens)}
         <span class="exo-val"><b>${esc(valExo(su, su.der[1]))}</b>${ecart}</span></button>`
       + (ouvert ? detailExo(nom, su, nvs[nom]) : "");
@@ -1691,12 +1704,13 @@ function listeTrophees(carte = etatDeLaCarte(), suivis = progresExos()) {
   // Les muscles suivis : ceux des exercices du programme qui ont un barème (un muscle sans exercice de force au
   // programme ne bloque pas « Tout Novice »).
   const groupes = Object.fromEntries(Object.entries(niveauxGroupes(suivis)).map(([g, x]) => [g, x.note]));
-  return trophees({ jours: Object.keys(muscuParJour()), excuses: excuses(), aujourdhui: jour, groupes,
+  return trophees({ jours: joursEntraines(), excuses: excuses(), aujourdhui: jour, groupes,
     atteints: carte.atteints, decors: DECORS.map((d) => d.nom) });
 }
 // Un trophée obtenu depuis la dernière fois s'annonce une fois (toast). Au tout premier passage, tout ce qui est déjà
 // obtenu est noté vu sans rien dire : pas de pluie de trophées le jour de la mise à jour.
 function annoncerTrophees(liste) {
+  if (!ctx) return;   // premier lancement, rien reçu du PC : une liste vide notée « vue » ferait tout annoncer d'un coup ensuite
   const vus = lire("carnet:trophees-vus", null), obtenus = liste.filter((t) => t.obtenu).map((t) => t.id);
   if (!vus) { ecrire("carnet:trophees-vus", obtenus); return; }
   const neufs = liste.filter((t) => t.obtenu && !vus.includes(t.id));
@@ -1750,7 +1764,7 @@ function progres() {
   // voyage…) est hachuré : il ne compte pas comme manqué.
   const ex = excuses();
   const fin = new Date(jour);
-  const lundi = new Date(fin - ((fin.getDay() + 6) % 7) * 864e5);
+  const lundi = new Date(lundiDuJour(jour));
   const n30 = Object.keys(mj).filter((d) => (fin - new Date(d)) / 864e5 < 30).length;
   const legs = Object.entries(mj).filter(([, x]) => x.type === "legs").map(([d]) => d).sort();
   const jl = legs.length ? Math.round((fin - new Date(legs[legs.length - 1])) / 864e5) - Object.keys(ex).filter((d) => d > legs[legs.length - 1] && d <= jour).length : null;
@@ -1811,7 +1825,7 @@ function progres() {
   if (ctx?.composition?.length) h += section("p-corps", "Poids et balance", () => carteBalance());
   const cr = (ctx?.courses || []).map((c) => [c[0], c[2] / c[1]]);
   if (cr.length) h += section("p-course", "Course", () => courbe("Course — allure", cr, { jours: 365, relier: 30, couleur: "var(--jaune)", ajuster: true,
-    fmt: (v) => `${Math.floor(v)}'${String(Math.round((v % 1) * 60)).padStart(2, "0")}`, legende: "min/km, plus bas = plus rapide" }));
+    fmt: (v) => { const s = Math.round(v * 60); return `${Math.floor(s / 60)}'${String(s % 60).padStart(2, "0")}`; }, legende: "min/km, plus bas = plus rapide" }));
   if (ctx?.genere) h += `<p class="sous">Données du PC du ${jj(ctx.genere)} à ${ctx.genere.slice(11, 16)}.</p>`;
   return h;
 }
@@ -1929,7 +1943,7 @@ function carteEquilibre() {
 
 // Les données de la montre (résumés par jour) et les calculs du panneau Santé, poussés par le PC.
 // Mêmes seuils que le panneau : des repères tirés d'une montre, pas un diagnostic.
-const hm = (mn) => `${Math.floor(mn / 60)}h${String(Math.round(mn % 60)).padStart(2, "0")}`;
+const hm = (mn) => { const t = Math.round(mn); return `${Math.floor(t / 60)}h${String(t % 60).padStart(2, "0")}`; };   // arrondi d'abord : 4 h 59,7 n'est pas « 4h60 »
 const virgule = (v, n = 1) => String(Math.round(v * 10 ** n) / 10 ** n).replace(".", ",");
 const quand = (iso) => (iso === jour ? "aujourd'hui" : (new Date(jour) - new Date(iso)) / 864e5 === 1 ? "hier" : `le ${jj(iso)}`);
 let periode = lire("carnet:periode", 30);
@@ -1947,7 +1961,7 @@ function poidsSemaines(pes) {
   const sem = {}, depuis = new Date(new Date(jour) - 84 * 864e5).toISOString().slice(0, 10);
   for (const [d, v] of pes) {
     if (d < depuis) continue;   // 12 semaines : au-delà, l'écart d'une « semaine d'avant » ne veut plus rien dire
-    const x = new Date(d), l = new Date(x - ((x.getDay() + 6) % 7) * 864e5).toISOString().slice(0, 10);
+    const l = lundiDuJour(d);
     (sem[l] ||= []).push(v);
   }
   const cles = Object.keys(sem).sort().slice(-6);
@@ -2108,9 +2122,14 @@ function cartePhotos() {
       <button data-photo="autre">Autre</button></div></div>`;
 }
 
+// Le contexte reçu date d'un autre jour (après minuit, ou matin sans réseau) : ce qu'il dit « du jour » est d'hier.
+const ctxPerime = () => !!ctx?.aujourdhui && ctx.aujourdhui !== jour;
 // La routine du jour : ce que le PC attend (ctx.sante.routine), ses cases faites (geste du téléphone ou constat du PC).
+// D'un contexte d'hier, les cases restent (elles se cochent sans réseau), sans ce qui ne valait que pour hier.
 function routineDuJour(j = journalDuJour()) {
-  const routine = ctx?.sante?.routine || [];
+  const perime = ctxPerime();
+  const routine = (ctx?.sante?.routine || []).map((r) => (!perime ? r
+    : { ...r, auto: false, ...(["seance", "pas", "soin-soir"].includes(r.cle) ? { detail: "" } : {}), ...(r.cle === "soin-soir" ? { titre: "soin du soir" } : {}) }));
   return { routine, faites: routine.filter((r) => j.Fait[r.cle] || r.auto).length };
 }
 
@@ -2147,7 +2166,7 @@ let repasOuvert = null, repasNote = "";   // la note tapée survit à un réaffi
 const nouvelId = () => Math.random().toString(36).slice(2, 8).replace(/[^a-z0-9]/g, "x").padEnd(6, "x");
 
 function carteRepas() {
-  const R = ctx?.repas || {}, C = R.cibles || {};
+  const R = { ...(ctx?.repas || {}), ...(ctxPerime() ? { jour: [] } : {}) }, C = R.cibles || {};
   const locaux = (doc?.repas || []).filter((r) => !r.retire);
   const vus = Object.fromEntries((R.jour || []).map((x) => [x.id, x]));
   // Les repas du téléphone d'abord (même pas encore analysés), complétés par ce que le PC en sait.
@@ -2178,7 +2197,7 @@ function carteRepas() {
   const sem = R.semaine || [], notes = sem.filter((x) => x[3]);
   if (notes.length) {
     const max = Math.max(C.kcal || 0, ...sem.map((x) => x[1])) || 1;
-    h += `<div class="r-semaine">${sem.map(([j, k, , n]) => `<div><i style="height:${n ? Math.max(3, Math.round(56 * k / max)) : 2}px" class="${n ? "" : "vide"}"></i><span>${"lmmjvsd"[(new Date(j).getDay() + 6) % 7]}</span></div>`).join("")}
+    h += `<div class="r-semaine">${sem.map(([j, k, , n]) => `<div><i style="height:${n ? Math.max(3, Math.round(56 * k / max)) : 2}px" class="${n ? "" : "vide"}"></i><span>${"lmmjvsd"[(new Date(j).getUTCDay() + 6) % 7]}</span></div>`).join("")}
       ${C.kcal ? `<b style="bottom:${Math.round(56 * C.kcal / max) + 16}px"></b>` : ""}</div>
       <div class="sous">7 jours : ${Math.round(notes.reduce((a, x) => a + x[1], 0) / notes.length)} kcal et ${Math.round(notes.reduce((a, x) => a + x[2], 0) / notes.length)} g de protéines en moyenne, sur les jours notés. Un jour avec un repas oublié tire la moyenne vers le bas.</div>`;
   }
@@ -2305,7 +2324,7 @@ function sante() {
       + tuile("Nuit", n ? hm(n.sommeil) : null, "", n ? `${quand(n.j)}${n.score ? ` · score ${n.score}` : ""}${C.sommeil ? ` · cible ${hm(C.sommeil)}` : ""}` : "pas de nuit récente",
           !n ? "" : n.sommeil >= C.sommeil ? "vert" : n.sommeil < C.sommeil - 60 ? "rouge" : "jaune", n && C.sommeil ? n.sommeil / C.sommeil : null)
       + tuile("Body Battery", bb?.bb, "", [bb?.bb_min != null ? `min ${bb.bb_min}` : "", bb ? quand(bb.j) : ""].filter(Boolean).join(" · "), !bb ? "" : bb.bb < 40 ? "rouge" : bb.bb < 70 ? "jaune" : "vert", bb ? bb.bb / 100 : null)
-      + (S.coucher_conseil ? tuile("Au lit ce soir", esc(S.coucher_conseil), "", S.nuits ? `dette ${hm(S.dette)} sur 7 nuits` : "", !S.nuits ? "" : S.dette > 240 ? "rouge" : S.dette > 120 ? "jaune" : "vert") : "")
+      + (S.coucher_conseil ? tuile("Au lit ce soir", esc(S.coucher_conseil), "", S.nuits ? `dette ${hm(S.dette)} sur ${S.nuits} nuit${S.nuits > 1 ? "s" : ""}` : "", !S.nuits ? "" : S.dette > 240 ? "rouge" : S.dette > 120 ? "jaune" : "vert") : "")
       + (routine.length ? tuile("Routine du jour", faites, ` / ${routine.length}`, pas != null && C.pas ? `${pas.toLocaleString("fr-FR")} / ${C.pas.toLocaleString("fr-FR")} pas` : "", faites >= routine.length ? "vert" : "") : "")
       + `</div>`; }
 
@@ -2317,7 +2336,7 @@ function sante() {
     // dans les tuiles du haut, la Body Battery aussi : rien n'est dit deux fois.
     const r = S.regularite;
     const habitudes = `<div class="lignes" style="margin-top:8px"><div><span>Durée visée</span><b>${hm(C.sommeil)}</b></div>
-      ${S.coucher_conseil ? "" : `<div><span>Dette sur 7 nuits</span><b>${S.nuits ? hm(S.dette) : "–"}</b></div>`}
+      ${S.coucher_conseil ? "" : `<div><span>Dette${S.nuits ? ` sur ${S.nuits} nuit${S.nuits > 1 ? "s" : ""}` : " de sommeil"}</span><b>${S.nuits ? hm(S.dette) : "–"}</b></div>`}
       <div><span>Coucher moyen</span><b>${r ? `${r.heure} <small class="sous">± ${r.ecart} min</small>` : "–"}</b></div></div>
       ${r ? `<div class="sous">${r.ecart <= 30 ? "Horaires réguliers" : "Horaires irréguliers : vise la même heure chaque soir"} (${r.nuits} nuits).</div>` : ""}`;
     const n = dernier("sommeil");
@@ -2347,12 +2366,13 @@ function sante() {
 
     // La semaine en cours.
     const auj = J.find((x) => x.j === jour);
-    const lundi = new Date(new Date(jour) - ((new Date(jour).getDay() + 6) % 7) * 864e5).toISOString().slice(0, 10);
-    const nSeances = Math.max(S.seances_semaine || 0, Object.keys(muscuParJour()).filter((d) => d >= lundi && d <= jour).length);
+    const lundi = lundiDuJour(jour);
+    const memeSemaine = !ctxPerime() || ctx.aujourdhui >= lundi;   // lundi matin, les compteurs du PC sont ceux de la semaine finie
+    const nSeances = Math.max((memeSemaine && S.seances_semaine) || 0, Object.keys(muscuParJour()).filter((d) => d >= lundi && d <= jour).length);
     h += `<div class="carte"><b>Cette semaine</b>`
       + jauge("Pas aujourd'hui", auj?.pas, C.pas, `${(auj?.pas || 0).toLocaleString("fr-FR")} / ${C.pas.toLocaleString("fr-FR")}`)
       + jauge("Séances", nSeances, C.seances, `${nSeances} / ${C.seances}`)
-      + jauge("Minutes intensives", S.intensif_semaine, C.intensif, `${S.intensif_semaine ?? 0} / ${C.intensif}`)
+      + jauge("Minutes intensives", memeSemaine ? S.intensif_semaine : 0, C.intensif, `${(memeSemaine && S.intensif_semaine) || 0} / ${C.intensif}`)
       + `</div>`;
 
     // Le ressenti noté dans le panneau, 14 derniers jours.
@@ -2382,14 +2402,14 @@ function sante() {
     const obj = S.objectifs.map((x) => ({ ...x, ok: etatGeste("objectifs", x.texte, x.fait) }));
     h += section("objectifs", `Objectifs <small class="du">${obj.filter((x) => x.ok).length}/${obj.length}</small>`, () => `<div class="carte">`
       + obj.map((x) => `<button class="case ${x.ok ? "faite" : ""}" data-objectif="${esc(x.texte)}"><i>${x.ok ? "✓" : ""}</i>
-        <span><b>${esc(x.texte)}</b>${x.ok && x.le ? `<span class="sous">atteint le ${jj(x.le)}</span>` : ""}</span></button>`).join("") + `</div>`);
+        <span><b>${esc(x.texte)}</b>${x.ok && x.le ? `<span class="sous">atteint le ${/^\d{4}-/.test(x.le) ? jj(x.le) : esc(x.le.slice(0, 5))}</span>` : ""}</span></button>`).join("") + `</div>`);
   }
 
   // Les tendances, sur la période choisie.
   h += section("courbes", "Courbes", () => {
     let h = "";
     const pt = (cle) => J.map((x) => [x.j, x[cle]]);
-    const o = { jours: periode, relier: periode > 30 ? 4 : 2 };
+    const o = { jours: periode, relier: periode > 30 ? 4 : 2, caler: true };
     const v = dernier("vfc");
     const pes = pesees();
     h += courbe("Poids", pes, { relier: 60, jours: 365, ajuster: true, fmt: (v) => virgule(v), legende: "kg" });
@@ -2762,6 +2782,7 @@ $("#fichier-photo").addEventListener("change", async (ev) => {
     const cv = document.createElement("canvas");
     cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
     cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+    img.close?.();   // ~48 Mo par photo de 12 Mpx, sans attendre le ramasse-miettes
     const donnees = cv.toDataURL("image/jpeg", 0.82);
     await photoAjouter({ jour, genre: genrePhoto, donnees });   // lève si la photo n'a pas pu être gardée
     if (genrePhoto.startsWith("repas-")) {
@@ -2876,7 +2897,9 @@ async function videoDe(id, reseau = true) {
   if (urlsVideos[id]) return urlsVideos[id];
   let blob = await videoEnCache(id);
   if (!blob && reseau && cle && !videosAbsentes.has(id)) {
-    const b64 = await api("carnet_video", { p_id: id }, 30000).catch(() => null);
+    // Un échec du réseau ne dit rien de la vidéo : on réessaiera. Seule une réponse vide la marque absente.
+    let b64;
+    try { b64 = await api("carnet_video", { p_id: id }, 30000); } catch { return null; }
     if (!b64) { videosAbsentes.add(id); return null; }
     const bin = atob(b64), oct = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) oct[i] = bin.charCodeAt(i);
@@ -2895,7 +2918,8 @@ async function prechargerVideos() {
   await precharger3d(noms);
   // La vidéo ne sert plus que de secours : préchargée seulement pour un exercice sans modèle 3D.
   const ids = [...new Set(noms.filter((n) => !MODELES[n] || !peut3d()).map((n) => DEMOS[n]).filter(Boolean))];
-  for (const id of ids) if (!(await videoEnCache(id))) { await videoDe(id); if (videosAbsentes.has(id) && !navigator.onLine) break; }
+  for (const id of ids) if (!(await videoEnCache(id))) { if (!(await videoDe(id)) && !videosAbsentes.has(id)) { videosPrechargees = false; break; }   // réseau perdu : reprise à la prochaine lecture
+  }
 }
 // La fiche ouverte : sa vidéo à la place des photos, dès qu'elle est là ; sinon les photos restent.
 async function montrerDemo(nom) {
@@ -3064,7 +3088,7 @@ function htmlJour(iso) {
   const s = toutesSeances().find((x) => x.jour === iso), mj = muscuParJour()[iso], ex = excuses()[iso];
   const course = (ctx?.courses || []).find((c) => c[0] === iso);
   const exos = (s?.exos || []).filter((e) => e.series?.length);
-  let h = `<h2>${JOURS[new Date(iso).getDay()]} ${jj(iso)}/${iso.slice(0, 4)}</h2>`;
+  let h = `<h2>${JOURS[new Date(iso).getUTCDay()]} ${jj(iso)}/${iso.slice(0, 4)}</h2>`;
   if (ex) h += `<div class="f-dosage">Jour excusé : ${esc(ex[0])}${ex[1] ? ` · ${esc(ex[1])}` : ""}</div>`;
   if (exos.length) {
     const n = exos.reduce((a, e) => a + e.series.length, 0);
