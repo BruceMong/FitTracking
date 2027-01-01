@@ -14,7 +14,7 @@ export const MODELES = {
   "Écarté machine": "machine-pec-fly",
   "Écarté poulie": "cable-pec-fly",
   "Écarté poulie haute": "cable-high-to-low-fly",
-  "Développé militaire": "selectorized-overhead-press-machine",
+  "Développé militaire": "dumbbell-seated-overhead-press",
   "Élévations latérales poulie": "cable-low-single-arm-lateral-raise",
   "Épaule arrière machine": "reverse-pec-deck",
   "Deltoïde arrière poulie": "cable-crossover-rear-delt-fly",

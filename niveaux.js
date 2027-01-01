@@ -31,7 +31,7 @@ export const BAREMES = {
   "Écarté machine": { replog: "machine-pec-fly", mesure: "kg", tranches: [[0, 70, [4, 12, 26, 46, 69]],[70, 90, [8, 19, 36, 58, 84]],[90, Infinity, [13, 26, 45, 69, 98]]] },   // pecs · push
   "Écarté poulie": { replog: "cable-pec-fly", mesure: "kg", tranches: [[0, 70, [4, 12, 26, 46, 69]],[70, 90, [8, 19, 36, 58, 84]],[90, Infinity, [13, 26, 45, 69, 98]]] },   // pecs · push
   "Écarté poulie haute": { replog: "cable-high-to-low-fly", mesure: "kg", tranches: [[0, 70, [4, 12, 26, 46, 69]],[70, 90, [8, 19, 36, 58, 84]],[90, Infinity, [13, 26, 45, 69, 98]]] },   // pecs · push
-  "Développé militaire": { replog: "selectorized-overhead-press-machine", mesure: "kg", tranches: [[0, 70, [17, 33, 56, 84, 116]],[70, 90, [29, 50, 76, 109, 145]],[90, Infinity, [41, 64, 94, 130, 170]]] },   // épaules · push
+  "Développé militaire": { replog: "dumbbell-seated-overhead-press", mesure: "kg", tranches: [[0, 70, [12, 17, 25, 34, 43]],[70, 90, [18, 25, 34, 44, 54]],[90, Infinity, [24, 32, 41, 52, 64]]] },   // épaules · push ; aux haltères (sport/README.md), charge d'un haltère
   "Élévations latérales poulie": { replog: "cable-low-single-arm-lateral-raise", mesure: "kg", tranches: [[0, 70, [3, 7, 13, 20, 29]],[70, 90, [5, 10, 16, 25, 34]],[90, Infinity, [7, 12, 19, 28, 39]]] },   // épaules · push
   "Épaule arrière machine": { replog: "reverse-pec-deck", mesure: "kg", tranches: [[0, 70, [8, 15, 26, 40, 58]],[70, 90, [11, 20, 33, 50, 70]],[90, Infinity, [14, 24, 40, 60, 84]]] },   // épaules arrière · push
   "Triceps poulie basse": { replog: "cable-rope-pushdown", mesure: "kg", tranches: [[0, 70, [14, 26, 43, 64, 89]],[70, 90, [22, 36, 56, 80, 107]],[90, Infinity, [29, 46, 67, 93, 122]]] },   // triceps · push

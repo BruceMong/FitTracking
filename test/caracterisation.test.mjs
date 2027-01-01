@@ -17,7 +17,7 @@ test("prochaine série : id, rang et texte", async () => {
 test("validerSerie : série notée, repos de l'exercice, fin annoncée au service worker", async () => {
   const b = await chargerCarnet({ stockage: avecCtx() });
   b.evaluer(`validerSerie(${JSON.stringify(DC)})`);
-  assert.deepEqual(b.json(`seanceDuJour().exos[0].series`), [{ c: 42.5, r: 6, t: "17:00:00" }]);
+  assert.deepEqual(b.json(`seanceDuJour().exos[0].series`), [{ c: 42.5, r: 6, t: "17:00:00", nc: 1 }]);
   assert.equal(b.json(`minu.mode`), "repos");
   assert.equal(b.json(`minu.duree`), 150);
   assert.equal(b.json(`minu.quoi`), "Série 2/4 ensuite · Développé couché guidé");

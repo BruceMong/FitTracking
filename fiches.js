@@ -56,11 +56,11 @@ export const FICHES = {
     eviter: ["Plier puis tendre les bras : ça devient un exercice de triceps.", "Laisser les câbles ramener les bras en arrière d'un coup."],
   },
   "Développé militaire": {
-    en: "Shoulder press / overhead press", img: "Machine_Shoulder_Military_Press", muscles: "épaules · triceps",
-    consignes: ["Assis, dos collé au dossier, abdos serrés.", "Poignées à hauteur du menton au départ.", "Pousser au-dessus de la tête sans verrouiller les coudes."],
+    en: "Seated dumbbell shoulder press", img: "Dumbbell_Shoulder_Press", muscles: "épaules · triceps",
+    consignes: ["Assis, dos collé au dossier, abdos serrés.", "Haltères à hauteur d'oreilles au départ, coudes sous les poignets.", "Pousser au-dessus de la tête sans verrouiller les coudes."],
     erreur: "Cambrer le bas du dos. Épaule droite : arrêter si ça pince.",
     reels: ["https://www.instagram.com/p/DD9hiL8SSdn/", "https://www.instagram.com/p/DEZxKYhyDJk/", "https://www.instagram.com/p/DKghdzNsA-d/"],
-    astuces: ["Serrer les fesses et les abdos avant de pousser : le dos ne bouge plus.", "La tête recule un peu pour laisser passer les poignées, puis revient sous les bras en haut.", "Épaule droite : rester 1 à 2 répétitions avant l'échec, et noter la douleur à chaque séance."],
+    astuces: ["Serrer les fesses et les abdos avant de pousser : le dos ne bouge plus.", "Les haltères montent en se rapprochant, sans se cogner en haut.", "Épaule droite : rester 1 à 2 répétitions avant l'échec, et noter la douleur à chaque séance."],
     eviter: ["Pousser devant soi plutôt qu'au-dessus de la tête.", "Charger trop vite : c'est l'exercice à surveiller pour l'épaule."],
   },
   "Élévations latérales poulie": {
@@ -987,7 +987,7 @@ export const DEMOS = {
   "Écarté machine": "machine-pec-fly",
   "Écarté poulie": "cable-pec-fly",
   "Écarté poulie haute": "cable-high-to-low-fly",
-  "Développé militaire": "selectorized-overhead-press-machine",
+  "Développé militaire": "dumbbell-seated-overhead-press",
   "Élévations latérales poulie": "cable-low-single-arm-lateral-raise",
   "Épaule arrière machine": "reverse-pec-deck",
   "Triceps poulie basse": "cable-rope-pushdown",
