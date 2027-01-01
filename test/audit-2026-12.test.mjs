@@ -307,8 +307,9 @@ test("la consigne se lit sans connaître la notation ; les chiffres sont dans Me
 });
 test("douze répétitions proposées, celles faites toujours dedans", async () => {
   const b = await chargerCarnet({ stockage: avecCle(vueExo) });
-  assert.deepEqual(b.json("choixReps(5, 5)"), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
-  assert.deepEqual(b.json("[choixReps(12, 12)[0], choixReps(12, 12).at(-1)]"), [6, 17]);
+  // Depuis le 2027-01-01, « moins » et « plus » prennent la place des deux bouts.
+  assert.deepEqual(b.json("choixReps(5, 5)"), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+  assert.deepEqual(b.json("[choixReps(12, 12)[0], choixReps(12, 12).at(-1)]"), [5, 14]);
   for (const r of [1, 3, 8, 20, 40]) assert.ok(b.json(`choixReps(${r}, 12)`).includes(r), String(r));
 });
 test("réserve donnée à la montre : le téléphone ne la redemande pas ; superset : une série à la fois, dans l'ordre", async () => {
