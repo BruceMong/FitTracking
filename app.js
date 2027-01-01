@@ -18,7 +18,7 @@ import { BAREMES, PALIERS, CONVERSIONS, BARRE_GUIDEE, niveauExo, viserSeuil, niv
 import { DECORS, etatCarte, svgCarte, bandeauDecors, texteCarte } from "./carte.js";
 import { visageTony, messagesTony, attendTony, erreurTony, marqueTony, seancePourTony } from "./tony.js";
 import { verdictAppui, placeAppui, noterAppui, finReposAppui, clePlan } from "./montre.js";
-import { reunirSeances, pareil } from "./fusion.js";
+import { reunirSeances, pareil, rangHeure } from "./fusion.js";
 import { lireGeste, messageRepos, messagePlan, versionSuivante, etatBulle } from "./pont.js";
 
 const URL_API = "https://vesdcipjplvgdwfsvefq.supabase.co/rest/v1/rpc/";
@@ -275,7 +275,7 @@ const horsProg = (s, e) => !!(s?.hp || e?.hp);
 // Les séries notées sans aucune réponse à « Ta série N » (champ nc : ni répétitions, ni réserve, ni « Continuer ») : elles valent
 // l'objectif, pas une mesure. nc d'une séance = leurs rangs. Ni « schéma tenu », ni capacité, ni record ; les séries d'avant le
 // 2027-01-01 n'ont pas cette marque et gardent leur sens.
-const rangsNc = (series) => series.flatMap((x, i) => (x.nc ? [i] : []));
+const rangsNc = (series) => series.flatMap((x, i) => (x.nc && x.e == null ? [i] : []));
 
 function derniereFois(nom) {
   // La dernière fois avant aujourd'hui : séances du téléphone, ou historique calculé par le PC
@@ -790,7 +790,8 @@ function doses() {
   const out = { ...(ctx?.doses || {}) };
   for (const s of seancesRecentes()) {
     for (const k of Object.keys(out)) if (k.startsWith(s.jour)) delete out[k];
-    const debut = s.exos.flatMap((e) => (e.series || []).map((x) => x.t)).filter(Boolean).sort()[0];
+    const ts = s.exos.flatMap((e) => (e.series || []).map((x) => x.t)).filter(Boolean), rang = rangHeure(ts);
+    const debut = ts.sort((a, b) => (rang(a) < rang(b) ? -1 : 1))[0];   // commencée le soir : 0 h 05 vient après 23 h 50
     const k = `${s.jour}T${(debut || "18:00").slice(0, 5)}`;
     for (const e of s.exos) {
       if (!e.series?.length) continue;
@@ -1117,7 +1118,7 @@ async function lireServeur() {
     if (!lire(`carnet:seance:${jour}`)?.sale && (serveur?.maj || "") >= (lireCommun(jour)?.doc?.maj || "")) poserCommun(jour, serveur);
     // Le type proposé à l'ouverture venait du cache du téléphone : tant que rien n'est noté ni choisi, il suit
     // la rotation telle que le serveur la connaît (séance racontée au PC, premier lancement).
-    if (typeAuto && doc && !doc.exos.length && !local && !serveur) { const t = prochaine(); doc.type = t === "repos" ? "autre" : t; }
+    if (typeAuto && doc && !doc.exos.length && !local && !serveur) { typeDeLaRotation(); }
     luServeur = true; luA = Date.now();
     setTimeout(prechargerVideos, 5000);   // les vidéos du programme, après la lecture et l'envoi du jour
     etat("ok", ctx?.genere ? `PC vu ${ctx.genere.slice(8, 10)}/${ctx.genere.slice(5, 7)} ${ctx.genere.slice(11, 16)}` : "");
@@ -1199,9 +1200,11 @@ function quotasCourts(s) {
   let reste = MIN_COURT - noms.reduce((t, nom) => t + faites(nom) * duree(nom), 0), choisi = false;
   const q = {};
   for (const nom of [...noms.filter(gros), ...noms.filter((x) => !gros(x))]) {
-    const f = faites(nom), voulu = Math.max(0, Math.min(gros(nom) ? 3 : 2, schemaDe(nom).series) - f);
+    const f = faites(nom);
+    if (resteSeriesStop(nom)) { q[nom] = f; continue; }   // arrêté ou sauté : il ne prend plus de temps
+    const voulu = Math.max(0, Math.min(gros(nom) ? 3 : 2, schemaDe(nom).series) - f);
     let plus = Math.min(voulu, Math.floor(Math.max(0, reste) / duree(nom) + 1e-9));
-    if (voulu && !choisi && !resteSeriesStop(nom)) { plus = voulu; choisi = true; }
+    if (voulu && !choisi) { plus = voulu; choisi = true; }
     else if (plus < 2 && !f) plus = 0;   // une seule série d'un exercice pas commencé ne vaut pas l'installation
     q[nom] = f + plus; reste -= plus * duree(nom);
   }
@@ -1212,6 +1215,13 @@ function basculerCourt() {
   court = court ? null : { q: quotasCourts(seanceDuJour()) };
   garderCourt();
 }
+// Le type proposé par la rotation. Inchangé, il ne touche pas à la séance courte (un exercice repris en entier le reste).
+function typeDeLaRotation() {
+  const t = prochaine(), neuf = t === "repos" ? "autre" : t;
+  if (doc.type !== neuf) { doc.type = neuf; recalerCourt(); }
+}
+// Le type du jour a changé : les plafonds sont ceux de la nouvelle séance.
+function recalerCourt() { if (court) { court = { q: quotasCourts(seanceDuJour()) }; garderCourt(); } }
 function garderCourt() { if (court) ecrire(COURT, court); else try { localStorage.removeItem(COURT); } catch {} }
 // Un exercice arrêté, ou écarté par la séance courte, repris en entier.
 function reprendreExercice(nom) {
@@ -1491,8 +1501,9 @@ function donneesBilan(s) {
     const tdc = der ? Math.max(rec ? 0 : -1, (borne ? tendance(auj, der.series, Math.min(sc.series, quotaCourt(e.nom) || 99), sc.reps) : tendance(auj, der.series))) : null;
     // Plus léger parce que c'était demandé (reprise, décharge, charge baissée), et fait comme demandé : ni flèche, ni « moins ».
     const dem = !hp && tdc < 0 && mesureDe(e.nom) === "charge" ? cible(der, e.nom) : null;
-    const suivi = dem?.decharge && auj.length >= dem.rs.length && auj.every((x) => x[0] >= dem.c - 1e-9)
-      && dem.rs.every((n, i) => auj[i][1] >= n) ? { reprise: "reprise faite", decharge: "séance légère faite" }[dem.sens] || "charge baissée, séries faites" : null;
+    const demRs = dem?.rs?.slice(0, quotaCourt(e.nom) || 99);   // séance de 30 minutes : les séries qu'elle permet
+    const suivi = dem?.decharge && auj.length >= demRs.length && auj.every((x) => x[0] >= dem.c - 1e-9)
+      && demRs.every((n, i) => auj[i][1] >= n) ? { reprise: "reprise faite", decharge: "séance légère faite" }[dem.sens] || "charge baissée, séries faites" : null;
     // La cible de la prochaine fois : pour un exercice à charge seulement (un étirement n'a ni cran ni lest).
     const ci = hp || mesureDe(e.nom) !== "charge" ? null : cible({ jour, series: auj, rir: e.series.map((x) => x.e ?? null), nc }, e.nom);
     // Tant qu'il reste des séries prévues, ni tendance ni cible : une série sur quatre n'est pas « moins que » la
@@ -1687,6 +1698,8 @@ function serieSemaines(mj, courses, ex, lundi) {
 // même règle que le panneau), tant qu'aucune séance plus récente n'est connue du téléphone.
 function suiviExo(nom, seances) {
   let ss = seances.filter((p) => p[3]?.length).sort((x, y) => x[0].localeCompare(y[0]));
+  // Le PC n'envoie pas l'unité : ses séances d'un exercice tenu sont des secondes.
+  if (mesureDe(nom) === "duree") ss = ss.map((p) => (p[4] == null ? [p[0], p[1], p[2], p[3], "s"] : p));
   // Une tenue (p[4] = "s") se suit en secondes : les séances comptées en répétitions ne s'y comparent pas, ni l'inverse.
   const tenue = ss.at(-1)?.[4] === "s";
   ss = ss.filter((p) => (p[4] === "s") === tenue);
@@ -1851,10 +1864,15 @@ function listeTrophees(carte = etatDeLaCarte(), suivis = progresExos()) {
 function annoncerTrophees(liste) {
   if (!ctx) return;   // premier lancement, rien reçu du PC : une liste vide notée « vue » ferait tout annoncer d'un coup ensuite
   const vus = lire("carnet:trophees-vus", null), obtenus = liste.filter((t) => t.obtenu).map((t) => t.id);
-  if (!vus) { ecrire("carnet:trophees-vus", obtenus); return; }
-  const neufs = liste.filter((t) => t.obtenu && !vus.includes(t.id));
-  if (!neufs.length) return;
+  if (!vus) { ecrire("carnet:trophees-vus", obtenus); ecrire("carnet:trophees-v88", true); return; }
+  // v88 : les courses comptent et le barème du militaire a changé. Un cap passé depuis longtemps par ce seul calcul est noté vu
+  // sans rien dire, la première fois ; celui d'aujourd'hui s'annonce.
+  const recalcul = !lire("carnet:trophees-v88", false);
+  if (recalcul) ecrire("carnet:trophees-v88", true);
+  const nouveaux = liste.filter((t) => t.obtenu && !vus.includes(t.id)), neufs = nouveaux.filter((t) => !recalcul || t.date === jour);
+  if (!nouveaux.length) return;
   ecrire("carnet:trophees-vus", [...new Set([...vus, ...obtenus])]);
+  if (!neufs.length) return;
   // Gardés pour l'écran de fin de séance, qui couvre le toast.
   const deja = lire("carnet:trophees-jour", null);
   ecrire("carnet:trophees-jour", { jour, titres: [...new Set([...(deja?.jour === jour ? deja.titres : []), ...neufs.map((t) => t.titre)])] });
@@ -2742,7 +2760,7 @@ function changerType(t, maintenant = Date.now()) {
   }
   typeTouche = null; typeAuto = false;
   s.type = t; ouvert = null; choisie = null; saisie = {}; sauver();
-  if (court) { court = { q: quotasCourts(s) }; garderCourt(); }
+  recalerCourt();
   return true;
 }
 
@@ -3369,7 +3387,11 @@ function ajouterExercice(nom, origine = null) {
   sauver();
   return ouvrirCarte(nom);
 }
-$("#ajout").addEventListener("click", (ev) => { if (ev.target.id === "ajout" || ev.target.id === "fermer-ajout") $("#ajout").close(); });
+$("#ajout").addEventListener("click", (ev) => { 
+  const dlg = $("#ajout");
+  // La marge de la liste appartient à la fenêtre : seuls le fond et la poignée (en haut) la ferment.
+  if (ev.target.id === "fermer-ajout" || (ev.target === dlg && ev.clientY < dlg.getBoundingClientRect().top + 24)) dlg.close();
+});
 
 // ───────────────────────────────────────── glisser une série
 
@@ -3404,7 +3426,7 @@ document.addEventListener("touchend", (ev) => {
   else {
     // Sans la marque de l'appui de la montre (m) : la copie est une série du téléphone, et deux lignes au même
     // appui empêchaient ensuite « Annuler la série » à la montre.
-    const { m, go, ...copie } = e.series[i];   // ni l'heure de son « Go » : la copie n'a pas été chronométrée
+    const { m, go, nc, ...copie } = e.series[i];   // ni l'heure de son « Go » : la copie n'a pas été chronométrée
     e.series.splice(i + 1, 0, { ...copie, t: new Date().toTimeString().slice(0, 8) });
     decaler(nom, i, 1);
     // Les questions sur les séries d'après suivent leur série, comme quand une série est retirée (recalerEfforts).
@@ -4012,7 +4034,7 @@ function corrigerAutreJour(m, j) {
 // et le plan de la montre restaient sur le type d'avant le lot (push deux jours de suite).
 function retyperSeanceVide() {
   if (!typeAuto || !doc || doc.exos.length || doc.fin) return;
-  const t = prochaine(); doc.type = t === "repos" ? "autre" : t;
+  typeDeLaRotation();
 }
 // La séance d'un autre jour changée par un geste de la montre part à la base : une fois, à la fin du lot (un
 // synchroniser() par appui envoyait une copie par série, chacune pouvant écraser la suivante), tout de suite hors lot.
@@ -4925,7 +4947,7 @@ function pastillesGrand(nom, compact = false) {
 // nom : pour dire la charge recalée après la première série (autorégulation), qui contredisait « même charge que la dernière fois ».
 function consigne(ci, der, sc, nom = null) {
   const haut = der ? Math.max(0, ...der.series.map((x) => x[0] ?? 0)) : 0;
-  const a = nom && chargeRecalee(nom);
+  const a = nom && chargeRecalee(nom), nb = Math.min(ci.rs?.length ?? sc.series, (nom && quotaCourt(nom)) || 99);
   if (a) return a.c > a.de ? `${kg(a.c)} kg pour la suite, un cran de plus : la première série était facile` : `${kg(a.c)} kg pour la suite, un cran de moins : la première série était trop lourde`;
   if (/trop d'un coup/.test(ci.texte)) return `même charge, ${ci.rs[0]} répétitions par série : le cran suivant serait trop gros d'un coup`;
   const nr = der?.nc?.length;
@@ -4933,9 +4955,9 @@ function consigne(ci, der, sc, nom = null) {
   if (ci.sens === "monte") return `${kg(ci.c)} kg au lieu de ${kg(haut)} : tu as réussi la dernière fois`;
   if (ci.sens === "baisse") return `${kg(ci.c)} kg au lieu de ${kg(haut)} : c'était trop lourd la dernière fois`;
   if (ci.sens === "decharge") return `séance légère à ${kg(ci.c)} kg, sans forcer : pas de progrès sur les 3 dernières`;
-  if (ci.sens === "reprise") return `${kg(ci.c)} kg au lieu de ${kg(haut)}, ${ci.rs.length} séries : ${joursDepuis(der.vu ?? der.jour)} jours sans cet exercice, on reprend en douceur`;
+  if (ci.sens === "reprise") return `${kg(ci.c)} kg au lieu de ${kg(haut)}, ${nb} série${nb > 1 ? "s" : ""} : ${joursDepuis(der.vu ?? der.jour)} jours sans cet exercice, on reprend en douceur`;
   if (ci.sens === "premiere") return `première fois : choisis une charge que tu pourrais soulever ${sc.reps + 2} ou ${sc.reps + 3} fois, et arrête-toi à ${sc.reps}`;
-  if (ci.sens === "garde" && !/haltères les plus lourds/.test(ci.texte)) return der.series.length < (ci.rs?.length ?? sc.series) ? `même charge que la dernière fois, en faisant les ${ci.rs?.length ?? sc.series} séries` : "même charge que la dernière fois";
+  if (ci.sens === "garde" && !/haltères les plus lourds/.test(ci.texte)) return der.series.length < nb ? `même charge que la dernière fois, en faisant les ${nb} séries` : "même charge que la dernière fois";
   return ci.texte;
 }
 // La charge que l'autorégulation propose encore pour la série à faire : { de, c }, ou null (rien de recalé, ou réglée à la main).
@@ -5739,7 +5761,9 @@ for (const ev of ["timeupdate", "durationchange", "seeked"]) audioEl().addEventL
 document.addEventListener("input", (ev) => { if (ev.target.id === "mus-avance") { avanceTenue = true; majTemps(); } });
 document.addEventListener("change", (ev) => { if (ev.target.id === "mus-avance") { avanceTenue = false; audioEl().currentTime = Number(ev.target.value); majTemps(); } });
 audioEl().addEventListener("ended", () => pisteVoisine(1));
-audioEl().addEventListener("play", () => { pistesRatees = 0; majLecteurs(); });
+audioEl().addEventListener("play", majLecteurs);
+// « play » part aussi pour un fichier illisible, avant son erreur : seul un son qui joue vraiment remet le compte à zéro.
+audioEl().addEventListener("playing", () => { pistesRatees = 0; });
 audioEl().addEventListener("pause", majLecteurs);
 // Un fichier illisible : la suivante, sans tourner sans fin si aucune ne se lit.
 audioEl().addEventListener("error", () => { if (pisteChargee && pistesRatees++ < playlist().length) { toast(`« ${sansExt(pisteChargee)} » illisible`); pisteVoisine(1); } });

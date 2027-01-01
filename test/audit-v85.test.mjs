@@ -19,7 +19,7 @@ test("couper le superset après la première série : « Ta série 1 » reste de
 });
 test("recopier une série : la question en cours suit la sienne, la copie n'a pas de « Go »", () => {
   const code = readFileSync(new URL("../app.js", import.meta.url), "utf8");
-  assert.match(code, /const \{ m, go, \.\.\.copie \}/);
+  assert.match(code, /const \{ m, go, nc, \.\.\.copie \}/);
   assert.match(code, /minu\[cle\]\.i > i\) \{ minu\[cle\]\.i\+\+; recale = true; \}/);
 });
 test("durée d'une séance qui passe minuit ; une journée matin et soir n'est pas touchée", async () => {

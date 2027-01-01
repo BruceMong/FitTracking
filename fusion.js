@@ -25,6 +25,12 @@ function cles(l) {
   });
 }
 
+// Les heures d'une même séance, rangeables : commencée le soir (après 18 h), celles d'avant 6 h sont du lendemain.
+export function rangHeure(ts) {
+  const soir = ts.some((t) => t >= "18");
+  return (t) => (soir && t < "06" ? "1" : "0") + t;
+}
+
 function listes(b, l, d) {
   const table = (x) => { const k = cles(x); return { k, m: new Map(k.map((c, i) => [c, x[i]])) }; };
   const B = table(b), L = table(l), D = table(d), gardes = new Map();
@@ -37,7 +43,9 @@ function listes(b, l, d) {
   if (tout(L)) return L.k.filter((c) => gardes.has(c)).map((c) => gardes.get(c));
   if (tout(D)) return D.k.filter((c) => gardes.has(c)).map((c) => gardes.get(c));
   const r = [...gardes.values()];
-  return r.every((x) => objet(x) && x.t != null && x.nom == null) ? r.sort((x, y) => (x.t < y.t ? -1 : x.t > y.t ? 1 : 0)) : r;
+  if (!r.every((x) => objet(x) && x.t != null && x.nom == null)) return r;
+  const rang = rangHeure(r.map((x) => x.t));
+  return r.sort((x, y) => (rang(x.t) < rang(y.t) ? -1 : rang(x.t) > rang(y.t) ? 1 : 0));
 }
 
 // b, l, d : la version commune, celle d'ici, celle de la base ; undefined = absent.
