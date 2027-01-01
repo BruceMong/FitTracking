@@ -5695,7 +5695,7 @@ function musique() {
     return h + `<p class="mus-vide">Aucune musique pour l'instant. « Ajouter des musiques » puis choisis tes mp3 depuis le téléphone : ils restent dans l'appli, se lisent hors-ligne et ne sont envoyés nulle part.</p>`;
   const vue = LISTES_MUS[reglMus.vue] ? reglMus.vue : "", t = listesMus(), vues = pistesDe(vue);
   // L'icône et son nom : c'est aussi la légende des icônes de chaque ligne.
-  const filtre = (id, nom, n) => `<button class="${vue === id ? "choisi" : ""}" data-mus="vue" data-liste="${id}" aria-pressed="${vue === id}" aria-label="${nom}, ${n}">${ICO_MUS[id || "liste"]}<b>${nom}</b><span>${n}</span></button>`;
+  const filtre = (id, nom, n) => `<button class="${vue === id ? "choisi" : ""}" data-mus="vue" data-liste="${id}" aria-pressed="${vue === id}" aria-label="${nom}, ${n}">${ICO_MUS[id || "liste"]}${!id || vue === id ? `<b>${nom}</b>` : ""}<span>${n}</span></button>`;
   h += `<div class="mus-listes">${filtre("", "Toutes", l.length)}${Object.entries(LISTES_MUS).map(([id, nom]) => filtre(id, nom, pistesDe(id).length)).join("")}</div>`;
   if (!vues.length)
     return h + `<p class="mus-vide">Aucune musique dans « ${LISTES_MUS[vue]} ». Dans « Toutes », touche ${ICO_MUS[vue]} à droite d'une musique pour la ranger ici.</p>`;

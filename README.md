@@ -71,6 +71,26 @@ service worker) pour noter ses séries au téléphone, à la salle, même sans r
   touche sur une pile de plaques (`plaques.js`), un râtelier pour les haltères (28 kg au plus), une échelle de répétitions au
   poids du corps ; sous 720 px de haut, les − / + seuls. Les crans viennent de `pasDe`. Repos : quinze plaques qui se vident.
   Progrès : quatre semaines sur le corps en tête, carte et trophées en bas. Musique : les ✕ derrière « Modifier la liste ».
+- **Revue complète (v88, 2027-01-01)** ; tests `charges`, `donnees`, `revue`, `progres-sante` de 2027 dans `test/` :
+  - *Charges* (même règle dans `herdr-sante`, `test/cas-charges.json`) : un cran de plus de 15 % (5 → 7,5) attend que la force estimée le
+    permette ; d'ici là une répétition de plus par série, jusqu'à 1,5 fois le schéma. Poids du corps : ce qui a été tenu, plus une. Reprise :
+    pas de seconde baisse après une séance facile ou une reprise tenue ; la pause compte depuis la dernière séance réelle. Série passée par
+    « Go » sans réponse : marque `nc`, hors du schéma tenu, des records et des paliers. Militaire : barème et fiche des haltères.
+  - *Minuit* : une séance non terminée, dernière série de moins de 2 h, garde son jour (règle de la montre). Une journée qui commence à 4 h
+    a été écartée : la montre, la bulle et `carnet-sync` comptent en jours civils.
+  - *Données* : mémoire presque pleine sans perte, séance corrigée au PC reprise par le téléphone, repas distingués par `id`, champs de la
+    base forcés en nombres, stockage interdit et clé refusée dits. Entrée `#montre=` retirée. Migration `2027-01-01-limites.sql` (tailles,
+    purge des appuis, droits) : testée au banc, pas appliquée en production ; le carnet marche avec ou sans.
+  - *Montre et bulle* : une réserve va à la dernière série faite, un réglage à la série faite pendant le repos puis à celle à faire.
+  - *Séance* : « Séance de 30 minutes » (`carnet:court:<jour>`, `quotaCourt`), proposition de ne pas compter un exercice fait après un
+    autre du même muscle (`ordreChange`), chrono en grand sur « Ta série N », répétitions « moins » et « plus », changement de type refusé
+    après des séries.
+  - *Musique* : pause et suivante au repos, barre de son seulement si une piste est chargée. *Tony* : relecture espacée (3, 15 puis 30 s).
+  - *Design* : consigne en premier et en blanc, sept crans sous 860 px, en-tête de Liste réduit et exercice en cours marqué dès la première
+    série, superset annoncé, une seule famille de feuilles du bas (titre et bouton plein en vue), jaune = choisi, rose = retirer, niveaux
+    du gris au jaune, menu « Plus » en trois groupes, icônes et `aria-current` aux onglets, durée et curseur dans Musique.
+  - *Progrès et Santé* : courses comptées dans les trophées, historique depuis le 2025-11-27 (plus 400 jours glissants), contexte de la
+    veille reconnu, séries de plus de 12 répétitions comptées pour 12, courbes calées sur les mesures.
 - **Barre de son et icônes (v87, 2026-12-29, demande de Bruce)** : glissée d'un côté ou de l'autre, la barre de son s'en va et le reste
   (`reglMus.ecarte`), sans couper la musique. L'onglet Musique montre toujours le lecteur ; y lancer une musique ramène la barre
   partout. Troisième playlist « Running » ; flamme, haltère et coureur à la place des mots, sur fond clair quand la piste y est.
