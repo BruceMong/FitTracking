@@ -549,16 +549,17 @@
   #fiche ol { margin: 10px 0 6px; padding-left: 20px; font-size: 15px; }
   #fiche ol li { margin-bottom: 4px; }
   /* Lecteur de musique (mp3 privés, dans le navigateur) */
-  .miniplayer { display: none; position: fixed; left: 16px; right: 16px; bottom: calc(64px + env(safe-area-inset-bottom)); z-index: 29; align-items: center; gap: 8px;
-    background: var(--carte2); border: 1px solid var(--ligne); border-radius: var(--r); padding: 6px 10px; touch-action: pan-y; }
+  .miniplayer { display: none; position: fixed; left: 0; right: 0; bottom: calc(56px + env(safe-area-inset-bottom)); z-index: 29; align-items: center; gap: 8px;
+    background: var(--carte); border-top: 1px solid var(--ligne); padding: 6px 16px; touch-action: pan-y; }
   .miniplayer.actif { display: flex; }
   body:has(.miniplayer.actif):not(:has(.minuteur.actif)) { padding-bottom: calc(128px + env(safe-area-inset-bottom)); }
   /* Minuteur ouvert : le lecteur se pose au-dessus de lui. */
   body:has(.minuteur.actif) .miniplayer { bottom: calc(420px + env(safe-area-inset-bottom)); }
   body:has(.minuteur.compact.actif) { padding-bottom: calc(160px + env(safe-area-inset-bottom)); }
   body:has(.minuteur.compact.actif) .miniplayer { bottom: calc(150px + env(safe-area-inset-bottom)); }
+  body:has(.minuteur.compact.actif):has(.miniplayer.actif) { padding-bottom: calc(222px + env(safe-area-inset-bottom)); }   /* la barre est au-dessus du repos */
   body:has(.minuteur.compact.actif) #toast { bottom: calc(150px + env(safe-area-inset-bottom)); }
-  .miniplayer button { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border: 0; background: none; color: var(--texte); padding: 0; }
+  .miniplayer button { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border: 0; background: none; color: var(--texte); padding: 0; }
   .miniplayer svg, .mus-listes svg, .mus-piste svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .miniplayer svg.plein, .mus-piste svg.plein { fill: currentColor; stroke: none; }
   .miniplayer .play { border-radius: 50%; background: var(--plein); color: var(--encre); }
@@ -804,6 +805,12 @@
   @media (max-height: 430px) { .g-notee, .g-nav { display: none; } }
   /* Fenêtre courte : les questions défilent, « Continuer » reste en vue. */
   @media (max-height: 620px) { .g-dire { justify-content: flex-start; overflow-y: auto; } .d-serie { display: flex; align-items: center; justify-content: space-between; gap: 12px; } .d-charge { flex: 1; } .d-charge span { text-align: right; } }
+  /* La musique au repos : pause et suivante, le titre entre les deux. Fenêtre courte : le chrono et les boutons du repos d'abord. */
+  .g-musique { flex: none; display: flex; align-items: center; gap: 10px; }
+  #grand .g-musique button { flex: none; width: 52px; height: 44px; display: grid; place-items: center; padding: 0; }
+  .g-musique span { flex: 1; min-width: 0; text-align: center; font-size: 14px; color: var(--doux); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .g-musique svg { width: 24px; height: 24px; fill: currentColor; }
+  @media (max-height: 560px) { .g-musique { display: none; } }
   .g-actions { display: flex; gap: 6px; }
   .g-actions > * { flex: 1; min-width: 0; }
   .g-quatre .g-second, .g-trois .g-second { height: clamp(48px, 9vh, 68px); font-size: clamp(14px, 4.2vw, 18px); padding: 0 4px; white-space: nowrap; }

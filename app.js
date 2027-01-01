@@ -100,9 +100,11 @@ function accueilSansCle() {
 
 // Un appel qui pend (réseau de la salle) est abandonné au bout de `delai` ms : sans cela il bloquait tous les envois
 // suivants (un seul à la fois) pendant des minutes.
+// Un appel au réseau abandonné après ms (sans limite si le navigateur ne sait pas le faire).
+const auPlus = (ms) => (typeof AbortSignal === "function" && AbortSignal.timeout ? AbortSignal.timeout(ms) : undefined);
 async function api(fonction, params = {}, delai = 15000) {
   const r = await fetch(URL_API + fonction, {
-    method: "POST", signal: typeof AbortSignal === "function" && AbortSignal.timeout ? AbortSignal.timeout(delai) : undefined,
+    method: "POST", signal: auPlus(delai),
     headers: { apikey: PUBLIQUE, "Content-Type": "application/json" },
     body: JSON.stringify({ p_cle: cle, ...params }),
   });
@@ -1114,7 +1116,7 @@ function dessinerPage(fond = false) {
   $("#titre").textContent = !cle ? "FitTracking" : onglet === "seance" ? majuscule(seanceDuJour().type) : TITRES[onglet] || "FitTracking";
   $("#date").textContent = `${JOURS[d.getDay()]} ${jj(jour)}`;
   document.body.dataset.onglet = onglet;
-  if (reglMus.ecarte) majMini();   // barre de son écartée : elle ne se montre que dans l'onglet Musique
+  if (reglMus.ecarte || !pisteChargee) majMini();   // barre de son écartée ou rien de chargé : elle ne se montre que dans l'onglet Musique
   if (!cle) {
     app.innerHTML = accueilSansCle();
     return;
@@ -2153,6 +2155,7 @@ function md(texte) {
       while (i < L.length && L[i].trim().startsWith("|")) { if (!/^\s*\|[\s|:-]+\|\s*$/.test(L[i])) rangs.push(cellules(L[i])); i++; }
       i--;
       const [tete, ...corps] = rangs;
+      if (!tete) continue;   // une ligne de séparation seule : rien à montrer (elle faisait lever tout l'onglet)
       out.push(`<div class="md-tab"><table><thead><tr>${tete.map((c) => `<th>${mdEnLigne(c)}</th>`).join("")}</tr></thead>
         <tbody>${corps.map((r) => `<tr>${r.map((c) => `<td>${mdEnLigne(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`);
       continue;
@@ -3318,7 +3321,7 @@ function lancerRepos(nom, quoi, cible, impose = null, depuis = null) {
   minu = { nom, quoi, cible, duree, fin: debut + duree * 1000, restant: null, mode: "repos", impose: impose != null, debut };
   try { localStorage.removeItem(GO); } catch {}   // un repos commence : le « Go » d'avant a servi
   if (depuis != null) reposDuLot = minu;
-  sonne = depuis != null && minu.fin <= Date.now(); garder(); ecranAllume();
+  sonne = depuis != null && minu.fin <= Date.now(); garder(); gesteVu();
   if (window.Notification?.permission === "default") Notification.requestPermission();   // une fois, au premier repos
 }
 function finExercice(nom) {
@@ -3341,9 +3344,21 @@ function enchainerSuperset(partner, selfNom) {
 }
 function garder() {
   if (minu) exoChoisi = null;   // un repos ou un enchaînement impose l'exercice suivant
-  ecrire("carnet:minuteur", minu); clearInterval(tic);
-  tic = setInterval(() => { majRepos(); majGrand(); }, 250);
+  ecrire("carnet:minuteur", minu); rythmer();
   majRepos(); majGrand(true); prevenirSW();
+}
+// Le chrono bouge 4 fois par seconde tant que le repos court ; une fois par seconde en pause, fini, en superset ou en fin
+// d'exercice, et plus du tout page cachée (le retour à l'écran relance garder) : il tournait des heures pour rien.
+// Un repos qui court continue page cachée : c'est lui qui sonne la fin hors de l'APK.
+let ticMs = 0;
+function rythmeTic() {
+  if (!minu) return 0;
+  if (minu.mode === "repos" && minu.restant == null && (minu.fin > Date.now() || !sonne)) return 250;
+  return document.hidden ? 0 : 1000;
+}
+function rythmer() {
+  clearInterval(tic); ticMs = rythmeTic();
+  if (ticMs) tic = setInterval(() => { majRepos(); majGrand(); if (rythmeTic() !== ticMs) rythmer(); }, ticMs);
 }
 // Le plan aussi : exoGrand dépend de minu (« OK », « Passer », arrêt de fin d'exercice ne passent pas par dessiner).
 function arreterRepos() { minu = null; garderOuvert(); localStorage.removeItem("carnet:minuteur"); clearInterval(tic); $("#minuteur").className = "minuteur"; prevenirSW(); majGrand(true); envoyerPlanPont(); }
@@ -3619,6 +3634,7 @@ function appliquerGeste(brut) {
   if (!m) return "invalide";
   const bulle = m.src === "bulle";
   if (m.n <= (bulle ? bulleDg : pontDg)) return "doublon";
+  gesteA = Date.now();
   // Gardé tout de suite ; si l'écriture ne tient pas, c'est dit. Le lot n'est acquitté, et ce numéro laissé sur
   // le téléphone, que si la séance est en lieu sûr (recevoirUneFois) : sinon tout sera rejoué après un rechargement.
   if (bulle) { bulleDg = m.n; ecrireOuDire("carnet:bulle-dg", bulleDg); }
@@ -3740,17 +3756,29 @@ function retyperSeanceVide() {
 // La séance d'un autre jour changée par un geste de la montre part à la base : une fois, à la fin du lot (un
 // synchroniser() par appui envoyait une copie par série, chacune pouvant écraser la suivante), tout de suite hors lot.
 function synchroniserApresLot() { if (pontDiffere) pontDiffere.sync = true; else synchroniser(); }
-// Le rang, au carnet, de la ligne que vise un geste « regler » ou « reserve » ({ nom, k } : k est le rang à la
-// montre). Une série FAITE par la montre se retrouve d'abord par la marque de son appui (« jour|nom|k »,
-// ligneDAppui) : après un appui perdu puis rendu par la base, ou une série retirée au téléphone, son rang ici n'est
-// plus celui de la montre, et la correction ou la réserve allaient à une autre ligne. À défaut, le rang k : une
-// ligne prévue, ou une série notée au téléphone. null si ce rang est tenu par une série que la montre a notée pour
-// un autre rang : le geste vise une série que le carnet n'a pas (son appui s'est perdu), il ne va sur aucune autre.
+// Le rang, au carnet, de la ligne que vise un geste « regler » ou « reserve » ({ nom, k }), null si le carnet ne l'a pas.
+// k vient de deux numérotations, sans que le geste dise laquelle : le rang qu'avait l'étape quand la montre l'a faite (la
+// marque de son appui, « jour|nom|k »), ou le rang au carnet (l'étape à faire du dernier plan, la question de réserve).
+// Elles divergent après une série retirée au téléphone ou un appui perdu. x : la ligne que la montre a faite sous ce k ; y :
+// celle qui est au rang k ici.
+// - « reserve » : la montre ne juge que la dernière série faite. De x et y, la plus récente déjà faite à l'heure du geste.
+// - « regler » : une ligne faite se corrige au repos (page « Dernière série »), la ligne prévue se règle hors du repos (la
+//   bulle ne règle qu'elle). La montre corrige aussi une série faite une fois le repos fini ; les deux sont alors
+//   indiscernables, et la série à faire, son écran principal, l'emporte.
+// Sans x, un rang tenu par une série que la montre a notée pour un autre : son appui s'est perdu, le geste ne va sur
+// aucune autre (sauf la réserve donnée après cette série : c'est celle que le carnet demandait).
 function rangDuGeste(m, ech, d = seanceDuJour()) {
-  const x = ligneDAppui(`${d.jour}|${m.nom}|${ech ? "e" : ""}${m.k}`, d);
-  if (x && x.e.nom === m.nom && x.ech === !!ech) return x.i;
-  const e = d.exos.find((z) => z.nom === m.nom);
-  return (ech ? e?.ech : e?.series)?.[m.k]?.m ? null : m.k;
+  const trouve = ligneDAppui(`${d.jour}|${m.nom}|${ech ? "e" : ""}${m.k}`, d);
+  const x = trouve && trouve.e.nom === m.nom && trouve.ech === !!ech ? trouve : null;
+  const e = d.exos.find((z) => z.nom === m.nom), y = (ech ? e?.ech : e?.series)?.[m.k];
+  const heure = (s) => (s.mt != null ? s.mt * 1000 : Date.parse(`${d.jour}T${s.t}`) || 0);
+  const dejaFaite = !!y && heure(y) <= m.ts;
+  if (!x) return y?.m && !(m.g === "reserve" && dejaFaite) ? null : m.k;
+  if (y) return m.k > x.i && dejaFaite && (m.g === "reserve" || !y.m) ? m.k : x.i;
+  if (m.g !== "regler") return x.i;
+  const auRepos = minu?.mode === "repos" && (minu.restant != null || minu.fin > m.ts);
+  const prevue = (ech ? lignesDe(m.nom).W : lignesDe(m.nom).L).some((l) => l.k === m.k);
+  return prevue && (m.src === "bulle" || (!auRepos && exoGrand() === m.nom)) ? m.k : x.i;
 }
 
 // Les messages de la montre gardés par le pont (prendreMessages, sans les retirer), appliqués dans l'ordre puis
@@ -4774,7 +4802,7 @@ function corpsGrand(etat) {
   const tete = `<div class="g-tete"><div class="g-titre"><b>${esc(titre)}</b><span>${esc(sous)}${suiviGrand(s)}</span></div>${outils}</div>
     ${infos}${pastillesGrand(titre, true)}
     <div class="g-milieu"><div class="g-chrono" id="g-chrono"></div><div class="g-ensuite">${ensuite}</div>
-      ${change ? `<button class="g-lien" data-g="plus">+ une série de ${esc(minu.nom)}</button>` : ""}</div>`;
+      ${change ? `<button class="g-lien" data-g="plus">+ une série de ${esc(minu.nom)}</button>` : ""}</div>${musiqueRepos()}`;
   // Repos fini : « Go », je commence ; « Série N faite » vient sur l'écran suivant, comme à la montre (demande de Bruce du
   // 2026-12-27 : sans montre, « quand le temps est écoulé, je peux juste valider la série »). Retiré le 2026-12-08, il
   // manquait : rien ne disait qu'on était en train de faire la série, et un appui de trop la notait.
@@ -5072,10 +5100,20 @@ $("#grand").addEventListener("touchend", (ev) => {
 // L'écran reste allumé pendant la séance (sinon il se verrouille entre deux séries).
 // Une demande à la fois : deux appels rapprochés prenaient deux verrous, et le premier, perdu, gardait l'écran allumé
 // après la séance.
-let verrou = null, verrouDemande = false;
+// Sans geste pendant 15 min (ni ici, ni à la montre, ni repos lancé), l'écran peut s'éteindre : un téléphone oublié carnet
+// ouvert restait allumé jusqu'à vider la batterie. Le premier toucher le garde allumé de nouveau.
+const VEILLE_MS = 15 * 60000;
+let verrou = null, verrouDemande = false, gesteA = Date.now(), veille = 0;
+const inactif = () => Date.now() - gesteA >= VEILLE_MS;
+function gesteVu() { gesteA = Date.now(); if (grandVu || minu) ecranAllume(); }
+function surveillerVeille() {
+  clearTimeout(veille);
+  veille = setTimeout(() => { if (!verrou) return; if (inactif()) verrou.release?.().catch?.(() => {}); else surveillerVeille(); }, Math.max(1000, VEILLE_MS - (Date.now() - gesteA)));
+}
+document.addEventListener("pointerdown", gesteVu, { passive: true, capture: true });
 async function ecranAllume() {
-  if (verrou || verrouDemande || !("wakeLock" in navigator)) return;
-  verrouDemande = true;
+  if (verrou || verrouDemande || inactif() || !("wakeLock" in navigator)) return;
+  verrouDemande = true; surveillerVeille();
   try { const v = verrou = await navigator.wakeLock.request("screen"); v.addEventListener("release", () => { if (verrou === v) verrou = null; }); } catch {}
   verrouDemande = false;
 }
@@ -5091,16 +5129,21 @@ function musiqueDB() {
   return new Promise((ok, ko) => {
     const r = indexedDB.open("carnet-musique", 1);
     r.onupgradeneeded = () => r.result.createObjectStore("pistes", { keyPath: "nom" });
-    r.onsuccess = () => ok((mdb = r.result));
+    r.onsuccess = () => { mdb = r.result; mdb.onclose = () => { mdb = null; }; ok(mdb); };
     r.onerror = () => ko(r.error);
   });
 }
-function mdbReq(mode, action) {
-  return musiqueDB().then((db) => new Promise((ok, ko) => {
-    const req = action(db.transaction("pistes", mode).objectStore("pistes"));
-    req.onsuccess = () => ok(req.result);
-    req.onerror = () => ko(req.error);
-  }));
+// Comme photosReq : résolue à la fin de la transaction (un refus de place à la validation doit lever : la piste était dite
+// ajoutée, sans fichier). Une connexion fermée par le navigateur est rouverte, une fois.
+async function mdbReq(mode, action, encore = true) {
+  const db = await musiqueDB();
+  let tx;
+  try { tx = db.transaction("pistes", mode); }
+  catch (e) { mdb = null; if (encore) return mdbReq(mode, action, false); throw e; }
+  return new Promise((ok, ko) => {
+    const req = action(tx.objectStore("pistes"));
+    tx.oncomplete = () => ok(req.result); tx.onerror = tx.onabort = () => ko(tx.error || req.error);
+  });
 }
 const pisteAjouter = (nom, blob) => mdbReq("readwrite", (st) => st.put({ nom, blob }));
 const pisteBlob = (nom) => mdbReq("readonly", (st) => st.get(nom)).then((x) => x?.blob || null);
@@ -5140,32 +5183,46 @@ function rangerPiste(nom, id) {   // dedans : retirée ; dehors : ajoutée
   ecrire("carnet:listes-musique", t);
 }
 const sansExt = (nom) => nom.replace(/\.[^.]+$/, "");
-let urlPiste = null;
+// pisteChargee : le nom de la piste dans le lecteur (en lecture ou en pause), null si rien n'y est.
+let urlPiste = null, pisteChargee = null, pistesRatees = 0;
 
+// Rend true si la piste est dans le lecteur. Introuvable, elle devient quand même la piste en cours : « Suivant » passe
+// à celle d'après au lieu de redemander la même.
 async function jouerPiste(nom) {
   const l = playlist(), idx = l.indexOf(nom);
-  if (idx < 0) return;
-  const blob = await pisteBlob(nom);
-  if (!blob) return toast(`« ${sansExt(nom)} » introuvable`);
+  if (idx < 0) return false;
+  let blob = null;
+  try { blob = await pisteBlob(nom); } catch (e) { console.warn("musique non lue", e?.message); }
+  reglMus.i = idx; sauverMus();
+  if (!blob) { toast(`« ${sansExt(nom)} » introuvable`); majMini(); return false; }
   const a = audioEl();
   if (urlPiste) URL.revokeObjectURL(urlPiste);
-  urlPiste = URL.createObjectURL(blob);
+  urlPiste = URL.createObjectURL(blob); pisteChargee = nom;
   a.src = urlPiste;
-  reglMus.i = idx; sauverMus();
   try { await a.play(); } catch {}
-  majMedia(nom); majMini();
+  majMedia(nom); majLecteurs();
   if (onglet === "musique") dessiner();
+  return true;
 }
+function viderLecteur() {
+  const a = audioEl();
+  a.pause();
+  if (urlPiste) URL.revokeObjectURL(urlPiste);
+  urlPiste = pisteChargee = null;
+  a.removeAttribute("src"); a.load();
+}
+// La barre de son et, au repos de la vue Exercice, ses deux boutons.
+function majLecteurs() { majMini(); majGrand(true); }
 function basculerMus() {
   const a = audioEl();
-  if (!a.src) {   // rien de chargé : la playlist affichée, ou celle de la dernière fois hors de l'onglet
+  if (!pisteChargee) {   // rien de chargé : la playlist affichée, ou celle de la dernière fois hors de l'onglet
     if (onglet === "musique") reglMus.file = reglMus.vue || "";
     const tout = playlist(), l = pistesDe(reglMus.file).length ? pistesDe(reglMus.file) : tout, nom = tout[reglMus.i];
     if (l.length) jouerPiste(l.includes(nom) ? nom : l[0]);
     return;
   }
   if (a.paused) a.play().catch(() => {}); else a.pause();
-  majMini();
+  majLecteurs();
 }
 // La piste d'après (d = 1) ou d'avant (-1) dans la playlist qui joue ; vidée entre-temps, toutes les pistes.
 function nomVoisin(d) {
@@ -5177,9 +5234,12 @@ function nomVoisin(d) {
   const rang = (x) => tout.indexOf(x);
   return (d > 0 ? l.find((x) => rang(x) > reglMus.i) ?? l[0] : l.filter((x) => rang(x) < reglMus.i).at(-1) ?? l.at(-1)) ?? null;
 }
-function pisteVoisine(d) {
-  const nom = nomVoisin(d);
-  if (nom) jouerPiste(nom);
+// Une piste introuvable est passée ; un tour de liste au plus.
+async function pisteVoisine(d) {
+  for (let n = playlist().length; n > 0; n--) {
+    const nom = nomVoisin(d);
+    if (!nom || await jouerPiste(nom)) return;
+  }
 }
 async function ajouterMusiques(files) {
   const l = playlist(), vue = LISTES_MUS[reglMus.vue] ? reglMus.vue : "";   // ajoutées depuis une playlist : rangées dedans
@@ -5209,8 +5269,12 @@ function annulerSuppr() {
 }
 async function supprimerMusique(nom) {
   try { await pisteSupprimer(nom); } catch {}
+  // Celle du lecteur : le son continuait sans plus aucun bouton pause. En lecture, on passe à la suivante.
+  const chargee = pisteChargee === nom, suite = chargee && !audioEl().paused ? nomVoisin(1) : null;
+  if (chargee) viderLecteur();
   oublierPiste(nom);
-  majMini();
+  if (suite && suite !== nom) await jouerPiste(suite);
+  majLecteurs();
   if (onglet === "musique") dessiner();
 }
 function oublierPiste(nom) {
@@ -5232,8 +5296,9 @@ function majMini() {
   const el = document.getElementById("miniplayer");
   if (!el || glisseMini) return;   // sous le doigt : redessinée au lâcher
   const l = playlist(), a = audioEl();
-  if (!l.length || (reglMus.ecarte && onglet !== "musique")) { el.className = "miniplayer"; el.innerHTML = ""; return; }
-  const nom = l[reglMus.i] || null, joue = a.src && !a.paused;
+  // Hors de l'onglet Musique, seulement si une piste est dans le lecteur : une barre « Choisis une musique » ne servait à rien.
+  if (!l.length || (onglet !== "musique" && (reglMus.ecarte || !pisteChargee))) { el.className = "miniplayer"; el.innerHTML = ""; return; }
+  const nom = l[reglMus.i] || null, joue = pisteChargee && !a.paused;
   el.className = "miniplayer actif";
   el.innerHTML = `<button data-mus="prec" aria-label="Précédent">${ICO_MUS.prec}</button>`
     + `<button data-mus="play" class="play" aria-label="${joue ? "Pause" : "Lecture"}">${joue ? ICO_MUS.pause : ICO_MUS.lecture}</button>`
@@ -5244,7 +5309,15 @@ function majMini() {
 // Glissée d'un côté ou de l'autre, la barre de son s'en va ; la musique en cours continue. L'onglet Musique montre toujours le
 // lecteur, et y lancer une musique ramène la barre partout.
 let glisseMini = null;
+// Les deux boutons du repos (vue Exercice) : la barre de son n'y est pas.
+function musiqueRepos() {
+  if (!pisteChargee) return "";
+  const joue = !audioEl().paused;
+  return `<div class="g-musique"><button data-mus="play" aria-label="${joue ? "Mettre la musique en pause" : "Reprendre la musique"}">${joue ? ICO_MUS.pause : ICO_MUS.lecture}</button>
+    <span>${esc(sansExt(pisteChargee))}</span><button data-mus="suiv" aria-label="Musique suivante">${ICO_MUS.suiv}</button></div>`;
+}
 document.addEventListener("touchstart", (ev) => {
+  if (glisseMini) lacherMini(0);   // un second doigt : la barre revient à sa place (elle restait décalée et pâle)
   const el = onglet !== "musique" && ev.touches.length === 1 ? ev.target.closest("#miniplayer") : null;
   glisseMini = el ? { el, x: ev.touches[0].clientX, y: ev.touches[0].clientY, sens: false } : null;
 }, { passive: true });
@@ -5292,7 +5365,7 @@ function musique() {
   const courante = l[reglMus.i];
   h += `<div class="mus-liste">` + vues.map((nom, i) =>
     `<div class="mus-piste ${nom === courante ? "courant" : ""}" data-mus="jouer" data-nom="${esc(nom)}">`
-    + `<span class="mus-i">${nom === courante && a.src && !a.paused ? ICO_MUS.lecture : i + 1}</span>`
+    + `<span class="mus-i">${nom === courante && pisteChargee && !a.paused ? ICO_MUS.lecture : i + 1}</span>`
     + `<span class="mus-nom">${esc(sansExt(nom))}</span>`
     + Object.entries(LISTES_MUS).map(([id, titre]) => { const dedans = t[id].includes(nom);
       return `<button class="mus-ranger ${dedans ? "on" : ""}" data-mus="ranger" data-liste="${id}" data-nom="${esc(nom)}" aria-pressed="${dedans}" aria-label="${titre}">${ICO_MUS[id]}</button>`; }).join("")
@@ -5315,7 +5388,7 @@ function musiqueClic(ev) {
     return;
   }
   annulerSuppr();
-  if (reglMus.ecarte && (["jouer", "suiv", "prec"].includes(a) || (a === "play" && audioEl().paused))) { reglMus.ecarte = false; sauverMus(); }
+  if (reglMus.ecarte && !b.closest("#grand") && (["jouer", "suiv", "prec"].includes(a) || (a === "play" && audioEl().paused))) { reglMus.ecarte = false; sauverMus(); }
   if (a === "play") basculerMus();
   else if (a === "suiv") pisteVoisine(1);
   else if (a === "prec") pisteVoisine(-1);
@@ -5326,8 +5399,10 @@ function musiqueClic(ev) {
   else if (a === "jouer") { reglMus.file = reglMus.vue || ""; jouerPiste(b.dataset.nom); }
 }
 audioEl().addEventListener("ended", () => pisteVoisine(1));
-audioEl().addEventListener("play", majMini);
-audioEl().addEventListener("pause", majMini);
+audioEl().addEventListener("play", () => { pistesRatees = 0; majLecteurs(); });
+audioEl().addEventListener("pause", majLecteurs);
+// Un fichier illisible : la suivante, sans tourner sans fin si aucune ne se lit.
+audioEl().addEventListener("error", () => { if (pisteChargee && pistesRatees++ < playlist().length) { toast(`« ${sansExt(pisteChargee)} » illisible`); pisteVoisine(1); } });
 document.getElementById("fichier-musique").addEventListener("change", (ev) => {
   // Copie : vider le champ, juste après, vide aussi ev.target.files, et seule la première piste était ajoutée.
   if (ev.target.files?.length) ajouterMusiques([...ev.target.files]);
@@ -5388,7 +5463,8 @@ async function passerTony() {
     if (r) { tonyEtat = { doc: r.doc ?? (r.maj ? tonyEtat.doc : null) ?? null, maj: r.maj ?? null, attente: r.attente || [] }; ecrire("carnet:tony", tonyEtat); }
     tonyPanne = "";
   } catch (e) {
-    tonyPanne = e.code ? "la base a refusé l'échange" : "pas de réseau";
+    // Un délai dépassé (AbortSignal.timeout) est une DOMException, dont le code est un nombre : pas un refus.
+    tonyPanne = typeof e.code === "string" ? "la base a refusé l'échange" : "pas de réseau";
     console.warn("Tony injoignable", e.message);
   }
   tonyPasse = false;
@@ -5396,12 +5472,24 @@ async function passerTony() {
   if (tonyRelancer) { tonyRelancer = false; passerTony(); } else programmerTony();
 }
 // Toutes les 3 s tant qu'une réponse est attendue (même sur un autre onglet : la pastille la signale), 15 s onglet
-// ouvert ; rien sinon, ni page cachée (visibilitychange relance).
+// ouvert ; rien sinon, ni page cachée (visibilitychange relance). L'attente s'espace : 15 s après une minute, 30 s après
+// cinq (service de Tony arrêté : 1 200 appels par heure pendant la séance) ; un message ou un changement d'état
+// reconnu par la base repart à 3 s. Hors ligne, rien : « online » et le retour à l'écran relancent.
+let tonyAttente = null;   // { quoi, depuis } : ce qu'on attend, et depuis quand
+function delaiTony(attend) {
+  if (!attend) { tonyAttente = null; return 15000; }
+  const quoi = JSON.stringify([tonyEnvois.map((m) => m.uid), (tonyEtat.attente || []).map((m) => [m.uid, m.pris]), tonyEtat.maj]);
+  if (tonyAttente?.quoi !== quoi) tonyAttente = { quoi, depuis: Date.now() };
+  const t = Date.now() - tonyAttente.depuis;
+  return Math.max(tonyPanne ? 8000 : 0, t < 60000 ? 3000 : t < 300000 ? 15000 : 30000);
+}
 function programmerTony() {
   clearTimeout(tonyMinuteur);
   const attend = attendTony(tonyEtat, tonyEnvois);
   if (!cle || document.hidden || (onglet !== "tony" && !attend)) return;
-  tonyMinuteur = setTimeout(passerTony, tonyPanne ? 8000 : attend ? 3000 : 15000);
+  const delai = delaiTony(attend);
+  if (navigator.onLine === false) return;
+  tonyMinuteur = setTimeout(passerTony, delai);
 }
 function suiviTony(m) {
   if (m.suivi === "refus") return `Pas envoyé : ${esc(m.refus)}`;
@@ -5414,15 +5502,17 @@ function filTony() {
   const M = messagesTony(tonyEtat, tonyEnvois), v = visageTony(tonyEtat.doc?.humeur), mot = tonyEtat.doc?.mot, err = erreurTony(tonyEtat, tonyEnvois);
   const tete = `<img src="${v.image}" alt="" width="32" height="32">`;
   // Espace insécable devant : ; ? ! » (la ponctuation ne passe pas seule à la ligne).
+  // Une réponse que md() ne saurait pas lire s'affiche telle quelle : l'onglet et la relecture ne tombent pas avec elle.
+  const lisible = (texte) => { try { return md(texte); } catch (e) { console.warn("réponse de Tony illisible", e?.message); return esc(texte).replace(/\n/g, "<br>"); } };
   const bulle = (html, pied) => `<div class="t-msg tony">${tete}<div><div class="t-bulle">${html.replace(/ ([:;?!»])/g, "&nbsp;$1")}</div>${pied ? `<small>${pied}</small>` : ""}</div></div>`;
   const deBruce = (m, pied) => `<div class="t-msg moi"><div><div class="t-bulle">${esc(m.texte).replace(/\n/g, "<br>")}</div>${pied ? `<small>${pied}</small>` : ""}</div></div>`;
   // Rien de dit aujourd'hui : Tony en grand, son mot du jour, trois questions toutes prêtes.
   const vide = !M.length && !err;
   let h = vide ? `<div class="t-portrait"><img src="${v.image}" alt="" width="148" height="148"></div>` : "";
-  if (mot?.texte) h += bulle(md(mot.texte), mot.source === "matin" ? "Son mot du matin" : mot.date ? `Après ta séance du ${jj(mot.date)}` : "");
+  if (mot?.texte) h += bulle(lisible(mot.texte), mot.source === "matin" ? "Son mot du matin" : mot.date ? `Après ta séance du ${jj(mot.date)}` : "");
   if (vide) h += `<div class="t-vide">${mot?.texte ? "" : "<p>Pose ta question, Tony connaît tes séances.</p>"}
     <div class="t-idees">${TONY_IDEES.map((x) => `<button type="button" data-tony-idee="${esc(x)}">${esc(x)}</button>`).join("")}</div></div>`;
-  for (const m of M) h += m.qui === "tony" ? bulle(md(m.texte), esc(m.heure)) : deBruce(m, [esc(m.heure), suiviTony(m)].filter(Boolean).join(" · "));
+  for (const m of M) h += m.qui === "tony" ? bulle(lisible(m.texte), esc(m.heure)) : deBruce(m, [esc(m.heure), suiviTony(m)].filter(Boolean).join(" · "));
   if (err) h += deBruce(err, `<span class="rouge">Tony n'a pas pu répondre${err.raison ? ` (${esc(err.raison)})` : ""}</span>`)
     + `<div class="t-renvoi"><button type="button" data-tony-renvoyer>Renvoyer</button></div>`;
   if (M.some((m) => m.suivi === "ecrit")) h += `<div class="t-msg tony">${tete}<div class="t-bulle t-points" role="status" aria-label="Tony écrit"><i></i><i></i><i></i></div></div>`;
@@ -5578,7 +5668,7 @@ async function lireApk() {
   try {
     apkInstallee = await pont.versionApk();
     lireVersion();
-    const r = await fetch(APK_JSON, { cache: "no-store" });
+    const r = await fetch(APK_JSON, { cache: "no-store", signal: auPlus(8000) });
     if (r.ok) apkPubliee = await r.json();
     if (apkAJour() === false) proposerMaj();
   } catch (e) { console.warn("version de l'APK non lue", e?.message); }

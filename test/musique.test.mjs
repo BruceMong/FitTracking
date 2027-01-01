@@ -65,7 +65,7 @@ test("l'onglet : filtres, boutons de rangement ; ✕ seulement dans « Toutes »
 
 test("le lecteur n'affiche plus d'emoji", async () => {
   const b = await carnet();
-  b.evaluer("majMini()");
+  b.evaluer(`onglet = "musique"; majMini()`);
   const h = b.evaluer(`document.getElementById("miniplayer").innerHTML`);
   assert.match(h, /data-mus="play"[^>]*><svg/);
   assert.doesNotMatch(h, /[⏮⏸▶⏭☰]/u);
@@ -88,6 +88,7 @@ test("playlists en icônes, « Running » comprise, avec leur nom pour les lecte
 
 test("barre de son écartée : absente ailleurs, le lecteur reste dans Musique", async () => {
   const b = await carnet({ "carnet:musique": { alea: false, i: 0, ecarte: true } });
+  b.evaluer(`pisteChargee = "a.mp3"`);   // une piste dans le lecteur : sans elle, pas de barre hors de Musique
   const classe = (o) => b.evaluer(`onglet = "${o}"; dessiner(); document.getElementById("miniplayer").className`);
   assert.equal(classe("seance"), "miniplayer");
   assert.equal(classe("musique"), "miniplayer actif");
