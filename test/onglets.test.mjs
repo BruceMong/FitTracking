@@ -20,7 +20,7 @@ test("ongletVoisin : l'ordre de la barre, rien au bout, ni court, ni en biais", 
 test("ONGLETS suit la barre de la page", async () => {
   const b = await chargerCarnet({ stockage: avecCtx() });
   const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
-  const barre = html.slice(html.indexOf('<div class="onglets">')).split("</div>")[0];
+  const barre = html.slice(html.indexOf('<nav class="onglets"')).split("</nav>")[0];
   assert.deepEqual(b.json("ONGLETS"), [...barre.matchAll(/data-onglet="(\w+)"/g)].map((m) => m[1]));
 });
 

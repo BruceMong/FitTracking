@@ -13,7 +13,7 @@ import { FICHES, SOINS, DEMOS } from "./fiches.js";
 import { MODELES, NOTES_3D, MUSCLES_3D, ERREURS_3D } from "./modeles.js";
 import { pictosDe } from "./pictos.js";
 import { CORPS } from "./corps.js";
-import { pile, echelle, colonne } from "./plaques.js";
+import { pile, echelle, colonne, CRANS } from "./plaques.js";
 import { BAREMES, PALIERS, CONVERSIONS, BARRE_GUIDEE, niveauExo, viserSeuil, niveauxParGroupe, texteNote, palierDeNote, trophees } from "./niveaux.js";
 import { DECORS, etatCarte, svgCarte, bandeauDecors, texteCarte } from "./carte.js";
 import { visageTony, messagesTony, attendTony, erreurTony, marqueTony, seancePourTony } from "./tony.js";
@@ -139,12 +139,13 @@ function collerCle(texte) {
 }
 function accueilSansCle() {
   const sans = sansStockage ? `<p class="erreur">Le navigateur bloque le stockage de ce site : rien ne sera gardé à la fermeture. Autorise les données du site dans ses réglages.</p>` : "";
-  if (!pont) return `<div class="accueil">${sans}<p>Pas encore de clé.</p>${cleRefusee ? `<p class="erreur">Clé refusée par le serveur</p>` : ""}<p>Sur le PC : <b>carnet-sync --lien</b>,
-      puis scanne le QR code avec ce téléphone.</p></div>`;
-  return `<div class="accueil">${sans}<p>Pas encore de clé.</p>${cleRefusee ? `<p class="erreur">Clé refusée par le serveur</p>` : ""}${
-      cleInvalide ? `<p class="erreur">Clé invalide : 16 caractères au moins, sans espace</p>` : ""}
-    <p>Sur le PC : <b>carnet-sync --lien</b>, puis colle ici la clé.</p>
-    <input id="cle-collee" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Clé du carnet">
+  const refus = cleRefusee ? `<p class="erreur">Clé refusée par le serveur</p>` : "";
+  const tete = `<div class="accueil">${sans}<h2>Relier ce téléphone</h2><p>Pas encore de clé. Elle ouvre tes séances, et ne se pose qu'une fois.</p>${refus}`;
+  const commande = `<p>Sur le PC, lance :</p><code>carnet-sync --lien</code>`;
+  if (!pont) return `${tete}${commande}<p>Puis scanne le QR code avec ce téléphone.</p></div>`;
+  return `${tete}${cleInvalide ? `<p class="erreur">Clé invalide : 16 caractères au moins, sans espace</p>` : ""}
+    ${commande}<p>Puis colle ici la clé :</p>
+    <input id="cle-collee" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Clé du carnet" aria-label="Clé du carnet">
     <button data-cle-coller>Enregistrer la clé</button></div>`;
 }
 
@@ -1069,7 +1070,7 @@ async function synchroniser() {
   if (!reste && pontSuspendu) recevoirPont();   // la séance est partie : le lot de la montre resté en suspens s'acquitte
   if (reste) { etat(memoirePleine ? "erreur" : "attente", memoirePleine ? "mémoire pleine, pas envoyé" : navigator.onLine ? "gardé ici, nouvel essai…" : "hors ligne · gardé ici"); reessai = setTimeout(synchroniser, 30000); }
   else if (memoirePleine) { etat("attente", "envoyé, mais mémoire pleine"); publierPlan(); }
-  else { etat("ok", "enregistré ✓"); publierPlan(); }   // rien en attente : le plan suit la séance
+  else { etat("ok", doc?.maj ? "enregistré ✓" : ""); publierPlan(); }   // rien en attente : le plan suit la séance
 }
 
 // La lecture du serveur en cours (ou la dernière, résolue) : integrerAppuis l'attend avant de toucher une
@@ -1297,6 +1298,7 @@ function mesurerPolice() {
 try { mesurerPolice(); } catch {}
 document.addEventListener("visibilitychange", () => { if (!document.hidden) try { mesurerPolice(); } catch {} });
 
+const SANS_CLE = ["seance", "musique"];   // les onglets qui marchent sans la clé du carnet
 const TITRES = { sante: "Santé", progres: "Progrès", musique: "Musique", tony: "Tony" };
 const majuscule = (t) => (t ? t.charAt(0).toUpperCase() + t.slice(1) : "");
 
@@ -1309,15 +1311,21 @@ function dessinerPage(fond = false) {
   pageEnAttente = false; pageOnglet = onglet; clearTimeout(pageTard);
   const d = new Date();
   // Le grand titre dit où l'on est : le type de séance, ou l'onglet ; la date passe en petit, à côté de l'état d'envoi.
-  $("#titre").textContent = !cle ? "FitTracking" : onglet === "seance" ? majuscule(seanceDuJour().type) : TITRES[onglet] || "FitTracking";
+  $("#titre").textContent = !cle && onglet !== "musique" ? "FitTracking" : onglet === "seance" ? majuscule(seanceDuJour().type) : TITRES[onglet] || "FitTracking";
   $("#date").textContent = `${JOURS[d.getDay()]} ${jj(jour)}`;
   document.body.dataset.onglet = onglet;
   if (reglMus.ecarte || !pisteChargee) majMini();   // barre de son écartée ou rien de chargé : elle ne se montre que dans l'onglet Musique
-  if (!cle) {
+  document.querySelectorAll("[data-onglet]").forEach((b) => {
+    const ici = b.dataset.onglet === onglet;
+    b.classList.toggle("choisi", ici);
+    if (ici) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+    b.disabled = !cle && !SANS_CLE.includes(b.dataset.onglet);   // sans clé, rien à y montrer : grisés au lieu de ne pas répondre
+  });
+  delete document.body.dataset.entamee;
+  if (!cle && onglet !== "musique") {
     app.innerHTML = accueilSansCle();
     return;
   }
-  document.querySelectorAll("[data-onglet]").forEach((b) => b.classList.toggle("choisi", b.dataset.onglet === onglet));
   if (onglet === "progres") { app.innerHTML = progres(); return; }
   if (onglet === "sante") { app.innerHTML = sante(); return; }
   if (onglet === "musique") { app.innerHTML = musique(); return; }
@@ -1342,6 +1350,7 @@ function dessinerPage(fond = false) {
     <div class="actions"><button data-reprendre>Reprendre</button>${s.exos.some((e) => e.series?.length) ? `<button data-voir-bilan>Voir le bilan</button>` : ""}</div></div>`;
   if (s.excuse) h += `<div class="carte conseil"><b>Jour excusé : ${esc(s.excuse.tag)}</b>Ne compte pas comme un jour manqué.</div>`;
   const { faites: faitesTot, prevues, duree } = avancement(s), enCours = s.fin ? null : exoGrand();
+  if (faitesTot) document.body.dataset.entamee = "1";   // séance commencée : l'en-tête se réduit à une bande
   // En tête, avant les messages : la planche (le muscle de l'exercice à faire), l'avancement, le choix du type.
   h = `<section class="hero">${buste(enCours, exosAffiches(s))}<div class="hero-texte">${faitesTot ? `<span><b>${faitesTot}</b> / ${prevues} séries</span>${duree ? `<span>${duree}</span>` : ""}` : ""}${
       groupeDe(enCours) && ZONES[groupeDe(enCours)] ? `<span class="hero-muscle">${esc(groupeDe(enCours))}</span>` : ""}</div></section>
@@ -1355,12 +1364,14 @@ function dessinerPage(fond = false) {
   if (ctx?.jambes_depuis != null && s.type !== "legs" && ctx.jambes_depuis > 5)
     mots += `<div class="sous alerte">Jambes : dernière séance il y a ${ctx.jambes_depuis} jours.</div>`;
 
+  const sansProgramme = !ctx && !exosDeLaListe(s).length;
+  if (sansProgramme) h += `<div class="carte conseil"><b>Ton programme n'est pas encore arrivé</b>Le PC l'enverra à sa prochaine synchro. En attendant, ajoute toi-même tes exercices.</div>`;
   // Le premier geste, en toutes lettres : toucher une ligne ouvre l'exercice, mais rien ne le disait (audit du 2026-12-28).
   if (enCours && !s.excuse && !minu) h += `<button class="gros" data-aller="${esc(enCours)}">${faitesTot ? "Continuer la séance" : "Commencer la séance"}</button>`;
   if (!s.fin && !s.excuse && (court || (enCours && ROTATION_COURTE.includes(s.type) && (ctx?.programme?.[s.type] || []).length > 2)))
     h += `<button class="lien court" data-court aria-pressed="${!!court}">${court ? "Séance courte · revenir à l'entière" : "Peu de temps ? Séance de 30 minutes"}</button>`;
   if (!faitesTot) h += mots;
-  h += `<div class="l-tete"><span>Exercice</span><span>kg</span><span>répétitions par série</span></div>`;
+  if (!sansProgramme) h += `<div class="l-tete"><span>Exercice</span><span>kg</span><span>répétitions par série</span></div>`;
   const termines = exosTermines(s).length;
   if (termines) h += `<button class="filtre-finis${masquerFinis ? " actif" : ""}" data-masquer-finis>${masquerFinis
     ? `Afficher les terminés (${termines})` : `Masquer les terminés (${termines})`}</button>`;
@@ -1383,7 +1394,7 @@ function dessinerPage(fond = false) {
     const mode = mesureDe(nom), aVenir = L.find((l) => !l.fait), charge = mode !== "charge" || !L.length ? null : aVenir ? aVenir.c : Math.max(0, ...L.map((l) => l.c ?? 0));
     const plaque = (l) => `${l.r}${mesureSerie(nom, l) === "duree" ? "s" : ""}${mode === "charge" && l.c !== charge ? `<small>${kg(l.c)}</small>` : ""}`;
     const dit = (l) => `title="${esc(serieTxt(nom, l.c, l.r, l))}${l.e != null ? `, réserve ${l.e === 4 ? "4 ou plus" : l.e}` : ""}"`;
-    h += `<div class="carte exo ${faites.length >= prevuesN ? "fait" : ""} ${premier ? "en-cours" : ""}" data-exo="${esc(nom)}" data-aller="${esc(nom)}">
+    h += `<div class="carte exo ${faites.length >= prevuesN ? "fait" : ""} ${premier ? "en-cours" : ""}" ${premier ? 'aria-current="step" ' : ""}data-exo="${esc(nom)}" data-aller="${esc(nom)}">
       <div class="e-nom"><h3><span class="nom">${esc(nom)}</span></h3><div class="sous">${der ? `${jj(der.jour)} : ${esc(formatSeries(der.series))}` : "pas encore d'historique"}</div></div>
       <div class="e-charge ${!hp && ci?.monte ? "monte" : ""}">${charge == null ? "" : kg(charge)}</div>`;
     // Les plaques : échauffement, faites (pleines), la prochaine (jaune), prévues. Glisser une faite vers la gauche la retire.
@@ -1396,15 +1407,16 @@ function dessinerPage(fond = false) {
     if (tg.length || mm || e?.note) h += `<div class="e-plus">${tg.join("")}${mm ? `<div class="memo">Réglage : ${esc(mm)}</div>` : ""}${e?.note ? `<div class="remarque">Note : ${esc(e.note)}</div>` : ""}</div>`;
     h += `</div>`;
   }
-  if (exosDeLaListe(s).some((nom) => lignesDe(nom).ci?.monte)) h += `<p class="sous astuce">En jaune : plus lourd que la dernière fois.</p>`;
-  if (faitesTot) h += `<p class="sous astuce">Glisser une série faite : vers la gauche pour la retirer, vers la droite pour la recopier.</p>`;
   h += `<button class="lien" id="ajouter">+ Ajouter un exercice</button>`;
-  if (faitesTot) h += mots;
-  h += carteBulle();
+  // Sous le dernier exercice, là où l'on est en finissant ; en jaune quand il ne reste rien à faire.
   if (s.fin) h += "";   // dit en haut de la Liste
   else if (finAConfirmer) h += `<div class="carte fin-seance"><b>Fin de séance ?</b><div class="sous">Les séries pas faites ne seront pas notées.</div>
     <div class="actions"><button data-fin-non>Annuler</button><button data-fin-oui>Terminer</button></div></div>`;
-  else if (!rienNote(s)) h += `<button class="fin-seance-bouton" data-fin-seance>Fin de séance</button>`;   // rien de noté : rien à terminer
+  else if (!rienNote(s)) h += `<button class="fin-seance-bouton${enCours ? "" : " prete"}" data-fin-seance>Fin de séance</button>`;   // rien de noté : rien à terminer
+  if (exosDeLaListe(s).some((nom) => lignesDe(nom).ci?.monte)) h += `<p class="sous astuce">Charge en jaune : plus lourd que la dernière fois.</p>`;
+  if (faitesTot) h += `<p class="sous astuce">Glisser une série faite : vers la gauche pour la retirer, vers la droite pour la recopier.</p>`;
+  if (faitesTot) h += mots;
+  h += carteBulle();
   h += bilan(s, duree);
   // La note générale (seances.md, ligne « > ») se demande une fois, au bilan de fin (feuilleBilan) ; ici, elle se relit.
   if (s.note) h += `<div class="carte"><b>Note de séance</b><div>${esc(s.note)}</div></div>`;
@@ -1421,7 +1433,6 @@ function dessinerPage(fond = false) {
   // Les exercices en pause et leur raison (longue, et la même chaque jour) : une ligne, dépliée d'un toucher.
   if (ctx?.pause?.length) h += `<details class="pause"><summary>En pause : ${ctx.pause.map((x) => esc(x.nom)).join(", ")}</summary>
     ${ctx.pause.map((x) => `<p><b>${esc(x.nom)}</b> : ${esc(x.raison)}</p>`).join("")}</details>`;
-  if (!ctx) h += `<p class="sous">Le PC n'a pas encore envoyé ton programme : il le fera à sa prochaine synchro.</p>`;
   app.innerHTML = h;
 }
 
@@ -1496,7 +1507,7 @@ function donneesBilan(s) {
     return { e, auj, hp, der, rec, gain, tdc, suivi, ci, enCoursExo, palier: monte ? [nvAvant[e.nom].palier, nvA.palier] : null };
   });
 }
-const tagPalier = (p) => (p ? `<span class="tag palier-monte" style="color:${COUL_PALIER[p[1]]}">${esc(PALIERS[p[0]])} → ${esc(PALIERS[p[1]])}</span>` : "");
+const tagPalier = (p) => (p ? `<span class="tag palier-monte">${esc(PALIERS[p[0]])} → ${esc(PALIERS[p[1]])}</span>` : "");
 function bilan(s, duree) {
   const faits = donneesBilan(s);
   if (!faits.length) return "";
@@ -1531,9 +1542,9 @@ function feuilleBilan() {
     <div class="fb-chiffres">${chiffre(faites, ` / ${prevues}`, "séries")}${duree ? chiffre(parseInt(duree, 10), " min", "durée") : ""}${
       compares.length ? chiffre(mieux, ` / ${compares.length}`, "mieux que la dernière fois") : ""}</div>
     ${battus.map((x) => `<div class="fb-record"><b>${esc(x.e.nom)}</b><span>${x.rec ? `<span class="tag vert">record</span> ${esc(x.gain)}` : ""} ${tagPalier(x.palier)}</span></div>`).join("")}
-    ${tr.map((t) => `<div class="fb-record"><b>${esc(t)}</b><span><span class="tag jaune">trophée</span></span></div>`).join("")}
+    ${tr.map((t) => `<div class="fb-record"><b>${esc(t)}</b><span><span class="tag vert">trophée</span></span></div>`).join("")}
     <div class="fb-exos">${faits.filter((x) => !battus.includes(x)).map((x) => `<div><span>${esc(x.e.nom)}</span>${etat(x)}</div>`).join("")}</div>
-    <div class="sous fb-carte">${esc(texteCarte(etatDeLaCarte()))}</div>
+    <div class="sous fb-carte">Ta carte, dans Progrès : ${esc(texteCarte(etatDeLaCarte()))}</div>
     <textarea id="note-bilan" aria-label="Note de séance" placeholder="Comment ça s'est passé ? Forme, sensations, ce qui a coincé…">${esc(s.note)}</textarea>
     <div class="fb-actions"><button data-fb-detail>Voir le détail</button><button class="fb-ok" data-fb-ok>Fermer</button></div></div>`;
 }
@@ -1744,10 +1755,9 @@ function detailExo(nom, su, nv) {
 
 // ───── Les niveaux de force (niveaux.js, d'après l'appli RepLog) : la meilleure série de tout l'historique suivi (hors
 // progression exclue, comme les courbes), face au barème de l'exercice pour le poids du jour.
-// Couleurs des paliers, celles de RepLog : bronze, argent, or, ciel, rubis (éclaircies pour se lire en texte sur fond sombre).
-const COUL_PALIER = ["#d08a4e", "#cbd5e1", "#f59e0b", "#38bdf8", "#f87171"];
-const DEGRADE_PALIER = [["#78350f", "#b45309"], ["#94a3b8", "#e2e8f0"], ["#d97706", "#fde047"], ["#0ea5e9", "#7dd3fc"], ["#b91c1c", "#f87171"]]
-  .map(([a, b]) => `linear-gradient(90deg, ${a}, ${b})`);
+// Couleurs des paliers : du gris acier au jaune (ce qui monte), en clarté croissante. Celles de RepLog (bronze, or, ciel, rubis)
+// disaient autre chose ici : l'orangé « à surveiller », le rouge les muscles.
+const COUL_PALIER = ["#869089", "#b9c0b8", "#ece5c0", "#f6d768", "#ffc91f"];
 function poidsCorps() { const p = pesees(); return p.length ? p[p.length - 1][1] : 0; }
 function niveauxExos(suivis, avant = null) {
   const pc = poidsCorps(), out = {};
@@ -1772,7 +1782,7 @@ function blocNiveau(nom, nv) {
   const reps = schemaDe(nom).reps, pc = poidsCorps();
   // Cinq cases égales : la note 2,8 (Novice) tombe dans la deuxième. 5, la note la plus haute, au milieu d'Élite.
   const pos = nv.note >= 5 ? 90 : Math.min(100, Math.max(0, (nv.note - 1) / 5 * 100));
-  const echelle = `<div class="echelle">${PALIERS.map((p, i) => `<i style="background:${DEGRADE_PALIER[i]}"></i>`).join("")}<b style="left:${pos.toFixed(1)}%"></b></div>
+  const echelle = `<div class="echelle">${PALIERS.map((p, i) => `<i style="background:${COUL_PALIER[i]}"></i>`).join("")}<b style="left:${pos.toFixed(1)}%"></b></div>
     <div class="echelle-noms">${PALIERS.map((p) => `<span>${p}</span>`).join("")}</div>`;
   let suite = "";
   if (nv.suivant != null) {
@@ -1953,7 +1963,7 @@ function progres() {
   // Le poids et la balance sont aussi dans Santé (Courbes) : repliés ici, comme la course.
   if (ctx?.composition?.length) h += section("p-corps", "Poids et balance", () => carteBalance());
   const cr = (ctx?.courses || []).map((c) => [c[0], c[2] / c[1]]);
-  if (cr.length) h += section("p-course", "Course", () => courbe("Course — allure", cr, { jours: 365, relier: 30, couleur: "var(--jaune)", ajuster: true,
+  if (cr.length) h += section("p-course", "Course", () => courbe("Course — allure", cr, { jours: 365, relier: 30, couleur: "var(--accent)", ajuster: true,
     fmt: (v) => { const s = Math.round(v * 60); return `${Math.floor(s / 60)}'${String(s % 60).padStart(2, "0")}`; }, legende: "min/km, plus bas = plus rapide" }));
   if (ctx?.genere) h += `<p class="sous">Données du PC du ${jj(ctx.genere)} à ${ctx.genere.slice(11, 16)}.</p>`;
   return h;
@@ -2106,10 +2116,12 @@ function poidsSemaines(pes) {
     <div class="lignes">${lignes}</div></div>`;
 }
 
+// Un point de couleur seul ne disait pas ce qu'il voulait dire : il porte ses mots.
+const ALERTES = { jaune: "à surveiller", rouge: "à surveiller de près" };
 // part (0 à 1, facultatif) : la valeur en plaques sous le chiffre, douze pour la cible.
 function tuile(titre, valeur, unite, sous, ton, part = null) {
-  return `<div class="tuile"><div class="t-titre"><i class="pastille ${ton || ""}"></i>${esc(titre)}</div>
-    <div class="t-val">${valeur ?? "–"}<small>${valeur != null ? esc(unite) : ""}</small></div>${part != null ? colonne(Math.round(12 * Math.max(0, Math.min(1, part))), 12) : ""}<div class="t-sous">${sous || "&nbsp;"}</div></div>`;
+  return `<div class="tuile"><div class="t-titre">${esc(titre)}</div>
+    <div class="t-val">${valeur ?? "–"}<small>${valeur != null ? esc(unite) : ""}</small></div>${part != null ? colonne(Math.round(12 * Math.max(0, Math.min(1, part))), 12) : ""}<div class="t-sous">${sous || "&nbsp;"}</div>${ALERTES[ton] ? `<div class="t-alerte ${ton}"><i class="pastille ${ton}"></i>${ALERTES[ton]}</div>` : ""}</div>`;
 }
 
 function jauge(titre, fait, cible, texte) {
@@ -2189,10 +2201,10 @@ function courbesBalance() {
   // Une courbe par mesure qui a au moins trois pesées : deux points ne disent rien d'une tendance.
   const serie = (i) => comp.filter((c) => c[i] != null).map((c) => [c[0], c[i]]);
   const o = (plus) => ({ relier: 60, jours: 365, ajuster: true, fmt: (v) => virgule(v), ...plus });
-  const cs = [["Masse grasse", 1, { couleur: "var(--jaune)", legende: "%, balance : la pente compte, pas le chiffre" }],
-    ["Muscle squelettique", 2, { couleur: "var(--vert)", legende: "kg, balance" }],
-    ["Eau", 4, { couleur: "var(--ciel)", legende: "% du poids, balance : bouge avec les repas, le sport, la créatine" }],
-    ["Masse osseuse", 5, { couleur: "var(--ciel)", legende: "kg, balance" }],
+  const cs = [["Masse grasse", 1, { couleur: "var(--plaque)", legende: "%, balance : la pente compte, pas le chiffre" }],
+    ["Muscle squelettique", 2, { couleur: "var(--plaque)", legende: "kg, balance" }],
+    ["Eau", 4, { couleur: "var(--plaque)", legende: "% du poids, balance : bouge avec les repas, le sport, la créatine" }],
+    ["Masse osseuse", 5, { couleur: "var(--plaque)", legende: "kg, balance" }],
     ["IMC", 6, { legende: "suit le poids ; ne distingue pas le muscle du gras" }]];
   const h = cs.filter(([, i]) => serie(i).length >= 3).map(([titre, i, plus]) => courbe(titre, serie(i), o(plus))).join("");
   return h || `<div class="carte sous">Les courbes de la balance (graisse, muscle, eau…) apparaîtront à la troisième pesée.</div>`;
@@ -2548,14 +2560,14 @@ function sante() {
     // Le choix de la période après le poids et la balance (toujours sur un an, pesées trop rares pour 30 jours) : il
     // n'agit que sur les courbes de la montre, placées dessous.
     h += `<div class="periode">${[30, 90].map((p) => `<button data-periode="${p}" class="${p === periode ? "choisi" : ""}">${p} jours</button>`).join("")}</div>`;
-    h += courbe("Sommeil", pt("sommeil"), { ...o, refs: [C.sommeil], fmt: hm, couleur: "var(--ciel)", legende: "pointillés : ta cible" });
-    h += courbe("VFC (nuit)", pt("vfc"), { ...o, bande: v?.vfc_bas ? [v.vfc_bas, v.vfc_haut] : null, couleur: "var(--vert)", legende: "ms, bande claire : ton habituel" });
-    h += courbe("FC au repos", pt("fc"), { ...o, couleur: "var(--rouge)", legende: "bpm" });
-    h += courbe("Body Battery", pt("bb"), { ...o, bas: 0, haut: 100, couleur: "var(--ciel)", legende: "maximum du jour" });
-    h += courbe("Stress", pt("stress"), { ...o, bas: 0, couleur: "var(--jaune)", legende: "moyenne du jour" });
-    h += courbe("Pas", pt("pas"), { ...o, refs: [C.pas], bas: 0, fmt: (v) => (v >= 1000 ? `${virgule(v / 1000)}k` : String(Math.round(v))), couleur: "var(--accent)" });
+    h += courbe("Sommeil", pt("sommeil"), { ...o, refs: [C.sommeil], fmt: hm, couleur: "var(--plaque)", legende: "pointillés : ta cible" });
+    h += courbe("VFC (nuit)", pt("vfc"), { ...o, bande: v?.vfc_bas ? [v.vfc_bas, v.vfc_haut] : null, couleur: "var(--plaque)", legende: "ms, bande claire : ton habituel" });
+    h += courbe("FC au repos", pt("fc"), { ...o, couleur: "var(--plaque)", legende: "bpm" });
+    h += courbe("Body Battery", pt("bb"), { ...o, bas: 0, haut: 100, couleur: "var(--plaque)", legende: "maximum du jour" });
+    h += courbe("Stress", pt("stress"), { ...o, bas: 0, couleur: "var(--plaque)", legende: "moyenne du jour" });
+    h += courbe("Pas", pt("pas"), { ...o, refs: [C.pas], bas: 0, fmt: (v) => (v >= 1000 ? `${virgule(v / 1000)}k` : String(Math.round(v))), couleur: "var(--plaque)" });
     h += courbe("Heure de coucher", pt("coucher"), { ...o, fmt: (v) => { const t = Math.round(v) + 1080; return `${String(Math.floor(t / 60) % 24).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`; },
-      couleur: "var(--ciel)", legende: "plus c'est plat, plus c'est régulier" });
+      couleur: "var(--plaque)", legende: "plus c'est plat, plus c'est régulier" });
     return h;
   });
   h += `<p class="sous">Montre synchronisée jusqu'au ${S.montre ? jj(S.montre) : "–"}${ctx.genere ? ` · PC vu le ${jj(ctx.genere)} à ${ctx.genere.slice(11, 16)}` : ""}.
@@ -3357,7 +3369,7 @@ function ajouterExercice(nom, origine = null) {
   sauver();
   return ouvrirCarte(nom);
 }
-$("#fermer-ajout").addEventListener("click", () => $("#ajout").close());
+$("#ajout").addEventListener("click", (ev) => { if (ev.target.id === "ajout" || ev.target.id === "fermer-ajout") $("#ajout").close(); });
 
 // ───────────────────────────────────────── glisser une série
 
@@ -3416,6 +3428,7 @@ const ONGLETS = ["seance", "sante", "progres", "tony", "musique"];
 const places = {};
 let defileVers = null;
 function allerOnglet(nom) {
+  if (!cle && !SANS_CLE.includes(nom)) return;
   finAConfirmer = false;
   if (nom === onglet) { defileVers = 0; return; }
   places[onglet] = window.scrollY || 0;
@@ -4880,12 +4893,13 @@ function reglageGrand(nom) {
 function pileGrand(nom) {
   // Police agrandie et pas assez de hauteur : les − / + seuls, comme sur un écran court (index.html, 720 px).
   if (police > 1.1 && window.innerHeight < 720 * police) return "";
+  const n = window.innerHeight < 860 ? 7 : CRANS;   // sept crans de 44 px plutôt que neuf de 33 sur un téléphone moyen
   const { l, mode, pas } = aFaire(nom), { der } = lignesDe(nom);
   if (!l || mode !== "charge" || l.c == null) return "";
   const repere = der ? jj(der.jour) : "", haut = der ? Math.max(0, ...der.series.map((x) => x[0] ?? 0)) : null;
-  if (l.c === 0) return echelle({ r: l.r, ref: haut === 0 ? Math.max(...der.series.map((x) => x[1])) : null, repere });
+  if (l.c === 0) return echelle({ r: l.r, ref: haut === 0 ? Math.max(...der.series.map((x) => x[1])) : null, repere, n });
   const halteres = nom.toLowerCase().includes("haltères") || HALTERES.has(nom);
-  return pile({ c: l.c, pas, ref: haut || null, repere, max: halteres ? PLAFONDS["haltères"] : Infinity, halteres });
+  return pile({ c: l.c, pas, ref: haut || null, repere, max: halteres ? PLAFONDS["haltères"] : Infinity, halteres, n });
 }
 // Un cran (charge) ou un barreau (répétitions) touché : la série à faire, comme au champ.
 function reglerCran({ cran, barreau }) {
@@ -4935,11 +4949,11 @@ function infosGrand(nom, s) {
   const { der, ci } = lignesDe(nom), rec = ctx?.records?.[nom], mm = memo(nom);
   const hp = horsProg(s, s.exos.find((e) => e.nom === nom));
   return [
-    `<div>${der ? `la dernière fois : ${esc(formatSeries(der.series))} · ${jj(der.jour)}` : "pas encore d'historique"}</div>`,
+    `<div class="g-der">${der ? `la dernière fois : ${esc(formatSeries(der.series))} · ${jj(der.jour)}` : "pas encore d'historique"}${
+      ordreChange(nom) ? "" : rec?.charge ? `<span class="g-sep"> · </span><span class="g-record">record ${kg(rec.charge)} kg</span>` : rec?.reps ? `<span class="g-sep"> · </span><span class="g-record">record ${rec.reps} reps</span>` : ""}</div>`,
     hp ? `<div class="g-info">→ pas compté aujourd'hui : l'objectif ne bougera pas</div>`
       : ci ? `<div class="g-info ${ci.decharge ? "decharge" : ""}">→ ${esc(consigne(ci, der, schemaDe(nom), nom))}</div>` : "",
-    ordreChange(nom) ? `<button class="g-ordre" data-hp>Après ${esc(ordreChange(nom))}, même muscle : ne pas compter dans mes progrès ?</button>`
-      : rec?.charge ? `<div class="g-record">record ${kg(rec.charge)} kg</div>` : rec?.reps ? `<div class="g-record">record ${rec.reps} reps</div>` : "",
+    ordreChange(nom) ? `<button class="g-ordre" data-hp>Après ${esc(ordreChange(nom))}, même muscle : ne pas compter dans mes progrès ?</button>` : "",
     mm ? `<div class="g-memo">Réglage : ${esc(mm)}</div>` : "",
   ].join("");
 }
@@ -5002,6 +5016,11 @@ function exoDuTitre() {
   return q ? minu[q].nom : exoAffiche() || minu?.nom || null;
 }
 
+// La coche dessinée : celle des polices du téléphone est calligraphiée.
+const COCHE = `<svg viewBox="0 0 24 24" role="img" aria-label="terminé"><path d="M4 12.5l5.5 5.5L20 6.5"/></svg>`;
+const de = (nom) => (/^[aeiouyhàâéèêëîïôöûü]/i.test(nom) ? `d'${nom}` : `de ${nom}`);
+// Le partenaire d'un superset en cours aujourd'hui : il lui reste des séries, l'enchaînement aura lieu. null sinon.
+const paireDe = (nom) => { const p = nom && ssActif(nom) ? partenaireSuperset(nom) : null; return p && resteSeries(p) ? p : null; };
 // « Liste » : les exercices de la séance ; « Plus » : les actions de l'exercice (au repos, de celui annoncé ensuite).
 const OUTILS = `<div class="g-outils"><button data-g="liste" aria-label="Liste des exercices">Liste</button><button data-g="menu" aria-label="Plus d'actions sur l'exercice">Plus</button></div>`;
 function corpsGrand(etat) {
@@ -5023,7 +5042,7 @@ function corpsGrand(etat) {
   }
   if (etat === "serie") {
     if (!nom) return `<div class="g-tete"><div class="g-titre"><b>Séance terminée</b></div></div>
-      <div class="g-milieu"><div class="g-bravo">✓</div></div>
+      <div class="g-milieu"><div class="g-bravo">${COCHE}</div></div>
       <div class="g-actions"><button class="g-principal" data-g="liste">Voir la séance</button></div>`;
     const { k0 } = lignesDe(nom), { ech } = aFaire(nom);
     const tous = exosAffiches(s), suite = tous.filter(resteSeries);
@@ -5033,7 +5052,7 @@ function corpsGrand(etat) {
     const fl = (g, c) => (autre && !ss && !s.fin ? `<button class="g-fleche" data-g="${g}" aria-label="${g === "prec" ? "Exercice précédent" : "Exercice suivant"}">${c}</button>` : "");
     const infos = infosGrand(nom, s);
     return `<div class="g-tete"><div class="g-titre"><b>${esc(nom)}</b>
-        <span>${ss ? "superset, sans repos · " : ""}${ech ? "échauffement" : fini ? "" : `série ${k0 + 1} sur ${lignesDe(nom).L.length}`}${!fini ? "" : lignesDe(nom).L.length ? "terminé ✓" : "pas prévu aujourd'hui"}</span></div>${outils}
+        <span>${ss ? "superset, sans repos · " : ""}${ech ? "échauffement" : fini ? "" : `série ${k0 + 1} sur ${lignesDe(nom).L.length}`}${!fini ? "" : lignesDe(nom).L.length ? "terminé ✓" : "pas prévu aujourd'hui"}${!ss && !fini && paireDe(nom) ? ` · superset avec ${esc(paireDe(nom))}` : ""}</span></div>${outils}
         <div class="g-nav">${fl("prec", "‹")}<div>exercice ${tous.indexOf(nom) + 1} sur ${tous.length}${suiviGrand(s, true)}</div>${fl("suiv", "›")}</div></div>
       <div class="g-infos">${infos}</div>
       ${pastillesGrand(nom)}
@@ -5049,14 +5068,14 @@ function corpsGrand(etat) {
   if (etat === "fin" && !nom) {
     return `<div class="g-tete"><div class="g-titre"><b>${esc(minu.nom)}</b><span>dernier exercice de la séance</span></div>${outils}</div>
       ${pastillesGrand(minu.nom, true)}
-      <div class="g-milieu"><div class="g-bravo">✓</div><button class="g-lien" data-g="plus">+ une série de ${esc(minu.nom)}</button></div>
+      <div class="g-milieu"><div class="g-bravo">${COCHE}</div><button class="g-lien" data-g="plus">+ une série ${esc(de(minu.nom))}</button></div>
       ${notees(minu.nom)}
       <div class="g-actions"><button class="g-principal" data-g="terminer">Terminer la séance</button></div>`;
   }
   if (etat === "fin") {
     return `<div class="g-tete"><div class="g-titre"><b>${esc(minu.nom)}</b><span>exercice terminé</span></div>${outils}</div>
       ${pastillesGrand(minu.nom, true)}
-      <div class="g-milieu"><div class="g-bravo">✓</div><div class="g-ensuite">Ensuite : <b>${esc(nom)}</b></div></div>
+      <div class="g-milieu"><div class="g-bravo">${COCHE}</div><div class="g-ensuite">Ensuite : <b>${esc(nom)}</b></div></div>
       ${notees(minu.nom)}
       <div class="g-actions g-trois"><button class="g-principal" data-min="repos2">Repos 2:00</button><button class="g-second" data-min="repos1">1:30</button>
         <button class="g-second" data-g="go">Passer</button></div>`;
@@ -5067,13 +5086,14 @@ function corpsGrand(etat) {
   const titre = nom || minu.nom, change = !!nom && nom !== minu.nom && !resteSeries(minu.nom);
   const sous = `${change ? "exercice suivant · " : ""}${etatRepos}`;
   const ci = change ? lignesDe(nom).ci : null, mm = change ? memo(nom) : "";
-  const infos = ci || mm ? `<div class="g-infos">${ci ? `<div class="g-info ${ci.decharge ? "decharge" : ""}">→ ${esc(consigne(ci, lignesDe(nom).der, schemaDe(nom), nom))}</div>` : ""}${mm ? `<div class="g-memo">Réglage : ${esc(mm)}</div>` : ""}</div>` : "";
+  const avec = paireDe(nom);   // le repos d'une paire : le second exercice est annoncé aussi
+  const infos = ci || mm || avec ? `<div class="g-infos">${avec ? `<div class="g-info g-paire">Superset : puis ${esc(avec)}, sans repos</div>` : ""}${ci ? `<div class="g-info ${ci.decharge ? "decharge" : ""}">→ ${esc(consigne(ci, lignesDe(nom).der, schemaDe(nom), nom))}</div>` : ""}${mm ? `<div class="g-memo">Réglage : ${esc(mm)}</div>` : ""}</div>` : "";
   const { l: suivante, ech: echSuit } = nom ? aFaire(nom) : {};
   const ensuite = nom ? `Ensuite, ${echSuit ? "échauffement" : `série ${suivante.k + 1}`} : <b>${esc(cibleTxt(nom))}</b>` : "Dernière série faite";
   const tete = `<div class="g-tete"><div class="g-titre"><b>${esc(titre)}</b><span>${esc(sous)}${suiviGrand(s)}</span></div>${outils}</div>
     ${infos}${pastillesGrand(titre, true)}
     <div class="g-milieu"><div class="g-chrono" id="g-chrono"></div><div class="g-ensuite">${ensuite}</div>
-      ${change ? `<button class="g-lien" data-g="plus">+ une série de ${esc(minu.nom)}</button>` : ""}</div>${musiqueRepos()}`;
+      ${change ? `<button class="g-lien" data-g="plus">+ une série ${esc(de(minu.nom))}</button>` : ""}</div>${musiqueRepos()}`;
   // Repos fini : « Go », je commence ; « Série N faite » vient sur l'écran suivant, comme à la montre (demande de Bruce du
   // 2026-12-27 : sans montre, « quand le temps est écoulé, je peux juste valider la série »). Retiré le 2026-12-08, il
   // manquait : rien ne disait qu'on était en train de faire la série, et un appui de trop la notait.
@@ -5203,8 +5223,7 @@ function feuilleSerie(nom, k, ech) {
     + pm("r", mode === "duree" ? "Durée" : "Répétitions", mode === "duree" ? "s" : "rép.", mode === "duree" ? "5 secondes" : "une répétition");
   // La réserve et le retrait n'ont de sens que pour une série déjà faite (l'échauffement n'a pas de réserve).
   const reserve = l.fait && !ech && mode === "charge"
-    ? `<div class="f-reglage"><span class="f-lib">Réserve</span><div class="f-reserve">${[0, 1, 2, 3, 4].map((i) =>
-      `<button data-f-reserve="${i}" class="${l.e === i ? "choisi" : ""}">${i === 4 ? "4+" : i}</button>`).join("")}</div></div>` : "";
+    ? `<div class="f-reglage"><span class="f-lib">Combien tu aurais pu en faire de plus ?</span><div class="choix">${boutonsReserve("data-f-reserve", l.e)}</div></div>` : "";
   // Une ligne prévue se retire aussi quand elle a été ajoutée à la main (« + échauffement », « + une série », ou la
   // montre) : sans cela, un ajout par erreur ne partait qu'en le validant d'abord.
   const st = saisie[nom], enPlus = !l.fait && (ech ? st?.ech > 0 : st?.extra > 0 && k === L.at(-1)?.k);
@@ -5238,20 +5257,20 @@ function menuExo(nom) {
   const e = seanceDuJour().exos.find((x) => x.nom === nom), part = partenaireSuperset(nom), { mode } = lignesDe(nom);
   // Séance terminée : on corrige, on n'ajoute rien (« Reprendre » d'abord). Un échauffement n'a de sens qu'avant une série.
   const enCours = !seanceDuJour().fin;
-  const ligne = (attr, texte, plus = "") => `<button class="f-ligne" ${attr}>${texte}${plus}</button>`;
-  const caseA = (on) => `<span class="f-case ${on ? "on" : ""}" aria-hidden="true">${on ? "✓" : ""}</span>`;
+  const ligne = (attr, texte, plus = "", on = null) => `<button class="f-ligne" ${attr}${on == null ? "" : ` aria-pressed="${on}"`}>${texte}${plus}</button>`;
+  const groupe = (titre, lignes) => (lignes ? `<div class="f-groupe">${titre}</div>${lignes}` : "");
+  const caseA = (on) => `<span class="f-case ${on ? "on" : ""}" aria-hidden="true">${on ? COCHE : ""}</span>`;
   return `<div data-exo="${esc(nom)}"><div class="f-tete"><b>${esc(nom)}</b><span>actions de l'exercice</span></div>
-    ${FICHES[nom] ? ligne(`data-fiche="${esc(nom)}"`, "Fiche de l'exercice") : ""}
-    ${ligne(`data-memo="${esc(nom)}"`, "Réglage de la machine")}
-    ${ligne("data-f-note", "Note pour aujourd'hui")}
-    ${enCours ? ligne("data-plus-serie", "+ une série") : ""}
-    ${arretExo(nom)}
-    ${enCours && echauffementPossible(nom) ? ligne("data-plus-ech", "+ échauffement") : ""}
-    ${enCours ? ligne("data-remplacer", "Remplacer l'exercice") : ""}
-    ${enCours && part ? ligne(`data-superset="${esc(nom)}"`, `Superset avec ${esc(part)}`, caseA(ssActif(nom))) : ""}
-    ${mode !== "charge" ? ligne(`data-mesure="${mode === "duree" ? "reps" : "duree"}"`, mode === "duree" ? "Compter en répétitions" : "Compter en secondes") : ""}
-    ${seanceDuJour().hp ? "" : ligne("data-hp", "Ne pas compter dans mes progrès", caseA(!!e?.hp))}
-    ${seanceDuJour().fin || rienNote(seanceDuJour()) ? "" : `<button class="f-ligne danger" data-f-fin>Terminer toute la séance</button>`}</div>`;
+    ${groupe("Ses séries", (enCours ? `<div class="f-deux">${ligne("data-plus-serie", "+ une série")}${echauffementPossible(nom) ? ligne("data-plus-ech", "+ échauffement") : ""}</div>` : "")
+      + (enCours && part ? ligne(`data-superset="${esc(nom)}"`, `Superset avec ${esc(part)}`, caseA(ssActif(nom)), ssActif(nom)) : "")
+      + (enCours ? ligne("data-remplacer", "Remplacer l'exercice") : "")
+      + arretExo(nom))}
+    ${groupe("À savoir, à noter", (FICHES[nom] ? ligne(`data-fiche="${esc(nom)}"`, "Fiche de l'exercice") : "")
+      + ligne(`data-memo="${esc(nom)}"`, "Réglage de la machine")
+      + ligne("data-f-note", "Note pour aujourd'hui")
+      + (mode !== "charge" ? ligne(`data-mesure="${mode === "duree" ? "reps" : "duree"}"`, mode === "duree" ? "Compter en répétitions" : "Compter en secondes") : "")
+      + (seanceDuJour().hp ? "" : ligne("data-hp", "Ne pas compter dans mes progrès", caseA(!!e?.hp), !!e?.hp)))}
+    ${seanceDuJour().fin || rienNote(seanceDuJour()) ? "" : groupe("La séance", `<button class="f-ligne" data-f-fin>Terminer toute la séance</button>`)}</div>`;
 }
 
 // Mémo et note : un champ dans la feuille, « OK » enregistre et revient au menu.
@@ -5265,9 +5284,20 @@ function feuilleChamp(quoi, nom) {
 
 const htmlFeuille = (f) => f.quoi === "bilan" ? feuilleBilan() : f.quoi === "serie" ? feuilleSerie(f.nom, f.k, f.ech) : f.quoi === "menu" ? menuExo(f.nom) : feuilleChamp(f.quoi, f.nom);
 
+// Le nom de la feuille (lecteur d'écran) et son bouton du pied. Il est hors du corps : un champ quitté réécrit le corps, et
+// un bouton réécrit sous le doigt perdrait son appui. Le bilan, le réglage et la note ont leurs propres boutons.
+const PIED_FEUILLE = { serie: "OK", menu: "Fermer" };
+const NOM_FEUILLE = { bilan: "Bilan de la séance", serie: "Série", menu: "Actions", memo: "Réglage de la machine", note: "Note pour aujourd'hui" };
+function habillerFeuille() {
+  const { quoi, nom } = feuilleOuverte || {}, pied = PIED_FEUILLE[quoi];
+  $("#feuille").setAttribute("aria-label", `${NOM_FEUILLE[quoi] || "Feuille"}${nom ? `, ${nom}` : ""}`);
+  $("#feuille-pied").hidden = !pied;
+  if (pied) { $("#feuille-ok").textContent = pied; $("#feuille-ok").classList.toggle("secondaire", quoi === "menu"); }
+}
 function ouvrirFeuille(html, sujet = feuilleOuverte) {
   feuilleOuverte = sujet;
   $("#feuille-corps").innerHTML = feuilleHtml = html;
+  habillerFeuille();
   const dlg = $("#feuille");
   if (!dlg.open) dlg.showModal();
 }
@@ -5282,6 +5312,7 @@ function majFeuille() {
   if (!feuilleOuverte) return;
   const html = htmlFeuille(feuilleOuverte);
   if (!html) return fermerFeuille();
+  habillerFeuille();
   if (html !== feuilleHtml && !saisieDans($("#feuille-corps"))) $("#feuille-corps").innerHTML = feuilleHtml = html;
 }
 $("#feuille").addEventListener("click", (ev) => { if (ev.target.id === "feuille") fermerFeuille(); });
@@ -5298,6 +5329,18 @@ window.carnetRetour = () => {
   if (onglet === "seance" && grandVu) { quitterExercice(); return true; }
   return false;
 };
+
+// Clavier ouvert dans une feuille : elle se pose dessus (Chrome ne rétrécit pas la fenêtre, le bas passait dessous).
+function placerFeuilles() {
+  const vv = window.visualViewport;
+  if (!vv) return;
+  const champ = /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName || "") && document.activeElement.closest?.("dialog");
+  const dessous = champ && vv.scale < 1.05 ? Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)) : 0;
+  document.documentElement.style.setProperty("--clavier", `${dessous > 100 ? dessous : 0}px`);
+}
+window.visualViewport?.addEventListener("resize", placerFeuilles);
+window.visualViewport?.addEventListener("scroll", placerFeuilles);
+document.addEventListener("focusout", () => setTimeout(placerFeuilles, 0));
 
 // Les gestes propres aux feuilles. Rend true quand le geste est fini (la feuille est redessinée), false pour laisser
 // le gestionnaire des cartes le traiter (− / +, + une série, hors progression…).
@@ -5583,7 +5626,22 @@ function majMini() {
     + `<button data-mus="play" class="play" aria-label="${joue ? "Pause" : "Lecture"}">${joue ? ICO_MUS.pause : ICO_MUS.lecture}</button>`
     + `<button data-mus="suiv" aria-label="Suivant">${ICO_MUS.suiv}</button>`
     + `<div class="titre">${nom ? esc(sansExt(nom)) : "Choisis une musique"}</div>`
+    + (onglet === "musique" && pisteChargee ? `<div class="mus-temps"><span id="mus-pos"></span><input type="range" id="mus-avance" min="0" max="100" step="1" value="0" aria-label="Position dans la musique"><span id="mus-duree"></span></div>` : "")
     + `<button data-onglet="musique" class="liste" aria-label="Playlist">${ICO_MUS.liste}</button>`;
+  majTemps();
+}
+// Où en est la piste (onglet Musique) ; le curseur n'est pas repris sous le doigt qui le tient.
+const minSec = (t) => (Number.isFinite(t) ? `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}` : "–:–");
+let avanceTenue = false;
+function majTemps() {
+  const a = audioEl(), c = document.getElementById("mus-avance");
+  if (!c || onglet !== "musique" || !pisteChargee) return;
+  const d = Number.isFinite(a.duration) ? a.duration : 0;
+  c.disabled = !d; c.max = String(Math.max(1, Math.floor(d)));
+  if (!avanceTenue) c.value = String(Math.floor(a.currentTime || 0));
+  c.setAttribute("aria-valuetext", `${minSec(Number(c.value))} sur ${minSec(a.duration)}`);
+  document.getElementById("mus-pos").textContent = minSec(Number(c.value));
+  document.getElementById("mus-duree").textContent = minSec(a.duration);
 }
 // Glissée d'un côté ou de l'autre, la barre de son s'en va ; la musique en cours continue. L'onglet Musique montre toujours le
 // lecteur, et y lancer une musique ramène la barre partout.
@@ -5636,8 +5694,8 @@ function musique() {
   if (!l.length)
     return h + `<p class="mus-vide">Aucune musique pour l'instant. « Ajouter des musiques » puis choisis tes mp3 depuis le téléphone : ils restent dans l'appli, se lisent hors-ligne et ne sont envoyés nulle part.</p>`;
   const vue = LISTES_MUS[reglMus.vue] ? reglMus.vue : "", t = listesMus(), vues = pistesDe(vue);
-  // L'icône seule ; celle qu'on regarde porte aussi son nom.
-  const filtre = (id, nom, n) => `<button class="${vue === id ? "choisi" : ""}" data-mus="vue" data-liste="${id}" aria-pressed="${vue === id}" aria-label="${nom}, ${n}">${ICO_MUS[id] || ""}${!id || vue === id ? nom : ""} <span>${n}</span></button>`;
+  // L'icône et son nom : c'est aussi la légende des icônes de chaque ligne.
+  const filtre = (id, nom, n) => `<button class="${vue === id ? "choisi" : ""}" data-mus="vue" data-liste="${id}" aria-pressed="${vue === id}" aria-label="${nom}, ${n}">${ICO_MUS[id || "liste"]}<b>${nom}</b><span>${n}</span></button>`;
   h += `<div class="mus-listes">${filtre("", "Toutes", l.length)}${Object.entries(LISTES_MUS).map(([id, nom]) => filtre(id, nom, pistesDe(id).length)).join("")}</div>`;
   if (!vues.length)
     return h + `<p class="mus-vide">Aucune musique dans « ${LISTES_MUS[vue]} ». Dans « Toutes », touche ${ICO_MUS[vue]} à droite d'une musique pour la ranger ici.</p>`;
@@ -5677,6 +5735,9 @@ function musiqueClic(ev) {
   else if (a === "ranger") { rangerPiste(b.dataset.nom, b.dataset.liste); dessiner(); }
   else if (a === "jouer") { reglMus.file = reglMus.vue || ""; jouerPiste(b.dataset.nom); }
 }
+for (const ev of ["timeupdate", "durationchange", "seeked"]) audioEl().addEventListener(ev, majTemps);
+document.addEventListener("input", (ev) => { if (ev.target.id === "mus-avance") { avanceTenue = true; majTemps(); } });
+document.addEventListener("change", (ev) => { if (ev.target.id === "mus-avance") { avanceTenue = false; audioEl().currentTime = Number(ev.target.value); majTemps(); } });
 audioEl().addEventListener("ended", () => pisteVoisine(1));
 audioEl().addEventListener("play", () => { pistesRatees = 0; majLecteurs(); });
 audioEl().addEventListener("pause", majLecteurs);
@@ -5810,7 +5871,7 @@ function majTony(enBas = false) {
   if ($("#t-visage").dataset.image !== v.image) { $("#t-visage").dataset.image = v.image; $("#t-visage").src = v.image; $("#t-visage").alt = `Tony, ${v.libelle}`; }
   el.classList.toggle("ecrit", ecrit);
   $("#t-etat").textContent = ecrit ? "lit tes données et te répond…" : tonyPanne ? `hors ligne : ${tonyPanne}` : v.raison || "ton coach";
-  $("#t-nouvelle").textContent = tonyConfirme ? "Tout effacer ?" : "Nouvelle";
+  $("#t-nouvelle").textContent = tonyConfirme ? "Tout effacer ?" : "Nouvelle discussion";
   $("#t-nouvelle").hidden = !messagesTony(tonyEtat, tonyEnvois).length;
   const fil = $("#t-fil"), h = filTony(), bas = enBas || fil.scrollHeight - fil.scrollTop - fil.clientHeight < 80;
   if (h !== tonyHtml) { tonyHtml = h; fil.innerHTML = h; }

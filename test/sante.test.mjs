@@ -122,7 +122,7 @@ test("santé : le résumé en tête (nuit, forme, coucher, routine), la routine 
   const h = b.json("sante()");
   const tete = h.slice(0, h.indexOf("data-replie"));
   for (const t of ["Nuit</div>\\s*<div class=\"t-val\">6h40", "hier · score 70 · cible 8h00<", "Body Battery</div>\\s*<div class=\"t-val\">62", "min 12 · hier",
-    "pastille rouge\"></i>Au lit ce soir</div>\\s*<div class=\"t-val\">22:45", "dette 5h00 sur 5 nuits", "Routine du jour</div>\\s*<div class=\"t-val\">1<small> / 2", "3[\\s\\u202f]200 / 8[\\s\\u202f]000 pas"])
+    "Au lit ce soir</div>\\s*<div class=\"t-val\">22:45", "dette 5h00 sur 5 nuits</div><div class=\"t-alerte rouge\"><i class=\"pastille rouge\"></i>à surveiller de près", "Routine du jour</div>\\s*<div class=\"t-val\">1<small> / 2", "3[\\s\\u202f]200 / 8[\\s\\u202f]000 pas"])
     assert.match(tete, new RegExp(t));
   assert.ok(h.indexOf("<b>Routine du jour</b>") < h.indexOf("<b>Ressenti du jour</b>"));
   assert.match(h, /FC au repos/);

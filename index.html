@@ -12,13 +12,14 @@
   :root {
     /* « Fonte et planche » (2026-12-27) : gris acier, une pile de plaques, le corps en planche anatomique. Un rôle par
        couleur : --accent (jaune) = l'action et ce qui monte ; --plaque (gris clair) = fait, ou la dernière fois ;
-       --muscle (rouge) = les muscles, et les vrais problèmes (--rouge) ; --jaune (orangé) = à surveiller. Aucun dégradé,
+       --muscle (rouge) = les muscles, et les vrais problèmes (--rouge) ; --jaune (orangé) = à surveiller ; --danger (rose) =
+       retirer, effacer. Ce qu'on choisit est toujours en --accent, ce qui est fait en --plaque. Aucun dégradé,
        aucune lueur, aucune ombre : les plans se séparent par le ton. --r : le seul rayon. */
     --bg: #1e2120; --carte: #262a28; --carte2: #343937; --ligne: #3b413e;
     --texte: #eceee8; --doux: #a9afa8; --accent: #ffc91f; --plaque: #d5d9d2; --encre: #1e2120;
     --muscle: #ff5a40; --chair: #434a47;
     --vert: #d5d9d2; --jaune: #f3a35c; --rouge: #ff7a63; --ciel: #8fb3bd; --repos: #59615c;
-    --plein: var(--accent); --danger: #ff7a63; --r: 3px;
+    --plein: var(--accent); --danger: #f0a0b4; --r: 3px; --clavier: 0px;
     --texte-police: "Sofia Sans", system-ui, -apple-system, Roboto, sans-serif;
     --titre: "Sofia Sans Extra Condensed", "Sofia Sans", system-ui, sans-serif;
   }
@@ -62,14 +63,16 @@
   .conseil.intense b, .conseil.modere b { color: var(--vert); }
   .types { display: flex; justify-content: space-between; gap: 4px; margin: 0 -8px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
   .types .type { display: flex; flex-direction: column; }
-  .types button { min-height: 48px; padding: 0 8px; border: 0; background: none; color: var(--doux); font-size: 16px; text-transform: capitalize; }
+  .types button { min-height: 48px; min-width: 44px; padding: 0 8px; border: 0; background: none; color: var(--doux); font-size: 16px; text-transform: capitalize; }
   /* Le type que la rotation propose aujourd'hui : un petit libellé sous son bouton. */
-  .type-du-jour { text-align: center; font-size: 12px; color: var(--accent); line-height: 1; margin-top: -8px; padding-bottom: 6px; }
+  .type-du-jour { text-align: center; font-size: 12px; color: var(--doux); line-height: 1; margin-top: -5px; padding-bottom: 6px; }
   .types button.choisi { color: var(--texte); font-weight: 700; }
+  /* Ce qui est choisi dans une rangée de mots : souligné de jaune, partout pareil. */
+  .types button.choisi, .periode button.choisi, .mus-listes button.choisi { background: linear-gradient(var(--accent) 0 0) center calc(100% - 7px) / calc(100% - 16px) 3px no-repeat; }
   .exo h3 { margin: 0; font-size: 16px; line-height: 1.15; font-weight: 600; }
   /* La carte entière ouvre la vue Exercice : le nom, la charge en grand, une plaque par série. */
   .carte.exo { display: grid; grid-template-columns: minmax(0, 1fr) auto 129px; gap: 0 10px; align-items: center; min-height: 80px; margin: 0 -16px; padding: 10px 16px; cursor: pointer; }
-  .carte.exo.en-cours { background: var(--carte); }
+  .carte.exo.en-cours { background: var(--carte); box-shadow: inset 4px 0 var(--accent); }
   .carte.exo:active { background: var(--carte2); }
   .exo.fait .nom, .exo.fait .e-charge { color: var(--doux); }
   .l-tete { display: grid; grid-template-columns: minmax(0, 1fr) auto 129px; gap: 0 10px; margin-top: 16px; padding-bottom: 8px; font-size: 13px; color: var(--doux); }
@@ -99,15 +102,15 @@
   .gros { width: 100%; height: 56px; border: 0; border-radius: var(--r); background: var(--plein); color: var(--encre);
     font-size: 18px; font-weight: 700; margin-top: 6px; }
   .gros.danger { background: var(--danger); }
-  .lien { background: none; border: 0; color: var(--accent); font-size: 16px; padding: 10px 0; }
+  .lien { background: none; border: 0; color: var(--accent); font-size: 16px; padding: 10px 0; min-height: 44px; }
   textarea { width: 100%; min-height: 70px; border-radius: var(--r); border: 1px solid var(--ligne);
     background: var(--carte); color: var(--texte); font: inherit; padding: 10px; }
   /* Une note longue se lit en entier : la zone grandit avec son texte (jusqu'à 45 % de l'écran). */
-  textarea { field-sizing: content; max-height: 45vh; }
+  textarea { field-sizing: content; max-height: 45vh; resize: none; }
   /* « details » : la vue Exercice et la barre du repos portent aussi la classe « pause ». Sa marge les décalait, et la
      Liste dépassait sous l'écran d'un repos en pause (audit du 2026-12-10). */
   details.pause { color: var(--doux); font-size: 14px; margin: 14px 4px; }
-  .pause summary { min-height: 40px; display: flex; align-items: center; cursor: pointer; list-style: none; }
+  .pause summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; list-style: none; }
   .pause summary::-webkit-details-marker { display: none; }
   .pause summary::after { content: "▸"; margin-left: auto; padding-left: 8px; } .pause[open] summary::after { content: "▾"; }
   .pause p { margin: 6px 0; }
@@ -166,20 +169,23 @@
   dialog input { width: 100%; height: 44px; border-radius: var(--r); border: 1px solid var(--ligne);
     background: var(--bg); color: var(--texte); font-size: 16px; padding: 0 10px; }
   .choix { max-height: 50vh; overflow-y: auto; margin-top: 8px; }
-  /* Le dialogue d'ajout : une colonne, intertitres par muscle, défilement interne (la grille .choix plus bas ne le concerne pas). */
-  #ajout { max-height: 85vh; }
-  #cherche { margin-top: 10px; }
-  #choix { display: block; max-height: calc(85vh - 140px); overflow-x: hidden; overflow-y: auto; }
+  /* L'ajout : le champ en tête, la liste qui défile, « Annuler » au pied. Hauteur fixe : filtrer ne fait pas sauter la feuille. */
+  dialog#ajout[open] { display: flex; flex-direction: column; height: calc(85vh - var(--clavier)); overflow: hidden; }
+  #ajout > * { flex: none; margin-inline: 16px; } #ajout input { width: auto; }
+  #ajout #choix { flex: 1; min-height: 0; max-height: none; display: block; margin-top: 8px; overflow-x: hidden; overflow-y: auto; }
+  #ajout .f-pied { margin-inline: 0; }
   #choix button { display: block; width: 100%; min-height: 48px; text-align: left; background: none; border: 0; border-radius: 0;
     border-bottom: 1px solid var(--ligne); color: var(--texte); padding: 12px 4px; font-size: 16px; }
   .choix-groupe { position: sticky; top: 0; background: var(--carte); color: var(--doux); font-size: 13px;  padding: 10px 4px 4px; }
   .choix button { display: block; width: 100%; text-align: left; background: none; border: 0;
     border-bottom: 1px solid var(--ligne); color: var(--texte); padding: 12px 4px; font-size: 16px; }
   .choix button span { color: var(--doux); font-size: 13px; }
-  .accueil { text-align: center; margin-top: 30vh; color: var(--doux); }
+  .accueil { border-top: 1px solid var(--ligne); padding-top: 18px; color: var(--doux); font-size: 17px; }
+  .accueil h2 { margin: 0 0 6px; font: 800 34px/1.05 var(--titre); color: var(--texte); } .accueil p { margin: 14px 0 8px; }
+  .accueil code { display: block; padding: 14px 16px; border-radius: var(--r); background: var(--carte2); color: var(--texte); font-size: 17px; user-select: all; }
   .accueil input { display: block; width: 100%; box-sizing: border-box; margin: 12px 0 8px; padding: 12px; font-size: 16px;
     background: var(--carte); color: var(--texte); border: 1px solid var(--ligne); border-radius: var(--r); }
-  .accueil button { padding: 12px 22px; font-size: 16px; font-weight: 700; border-radius: var(--r); border: 0; background: var(--plein); color: var(--encre); }
+  .accueil button { width: 100%; min-height: 56px; padding: 12px 22px; font-size: 16px; font-weight: 700; border-radius: var(--r); border: 0; background: var(--plein); color: var(--encre); }
   .accueil .erreur { color: var(--rouge); }
   /* Le glissement horizontal change d'onglet (app.js) : le navigateur garde le défilement vertical et le zoom. Les rangées
      qui défilent en largeur (.types, .md-tab) ne sont pas concernées. */
@@ -189,9 +195,11 @@
   .onglets { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: flex; background: #161918;
     padding-bottom: env(safe-area-inset-bottom); }
   .onglets button { flex: 1; height: 56px; border: 0; background: none; color: var(--doux); font-size: 15px; touch-action: manipulation; }
-  .onglets button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 3px 0 0; }
-  .onglets span { font-size: 14px; line-height: 18px; }
-  .onglets button.choisi { color: var(--texte); font-weight: 700; }
+  .onglets button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 3px 0 0; }
+  .onglets span { font-size: 13px; line-height: 16px; }
+  .onglets svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .onglets button.choisi { color: var(--texte); font-weight: 700; box-shadow: inset 0 3px var(--accent); }
+  .onglets button:disabled { opacity: .45; }
   /* Intertitre de section repliable (Santé) : une ligne à toucher, chevron à droite. */
   .section-tete { display: flex; justify-content: space-between; align-items: center; width: 100%; min-height: 54px;
     padding: 0; border: 0; border-top: 1px solid var(--ligne); background: none; color: var(--texte); font-size: 18px; font-weight: 700; text-align: left; }
@@ -228,7 +236,8 @@
   .t-val small { font: 400 15px/1 var(--texte-police); color: var(--doux); }
   .t-val.grand { font-size: 40px; }
   .t-sous { font-size: 13px; color: var(--doux); }
-  /* Un point seulement quand quelque chose demande l'attention. */
+  /* Un point, avec ses mots, seulement quand quelque chose demande l'attention. */
+  .t-alerte { display: flex; align-items: center; gap: 6px; margin-top: 2px; font-size: 13px; }
   .pastille { display: none; width: 9px; height: 9px; border-radius: 50%; }
  .pastille.jaune { display: block; background: var(--jaune); } .pastille.rouge { display: block; background: var(--rouge); }
   .colonne { display: flex; gap: 3px; height: 16px; margin: 4px 0 7px; } .colonne i { flex: 1; border-radius: 2px; background: var(--carte2); } .colonne i.on { background: var(--plaque); }
@@ -254,13 +263,13 @@
   .notes { display: grid; grid-template-columns: auto 1fr; gap: 8px 12px; align-items: center; margin: 10px 0; }
   .cinq { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
   .cinq button { height: 46px; border: 0; border-radius: var(--r); background: var(--carte2); color: var(--texte); font: 600 23px/1 var(--titre); padding: 0; }
-  .cinq button.choisi { background: var(--plaque); color: var(--encre); }
+  .cinq button.choisi { background: var(--accent); color: var(--encre); }
   /* 3 sur 5 se lit comme une pile : les crans d'avant sont pleins aussi. */
   .cinq button:has(~ .choisi) { background: var(--plaque); color: var(--encre); }
   .case { display: flex; gap: 14px; align-items: flex-start; width: 100%; text-align: left; background: none; border: 0;
     border-bottom: 1px solid var(--ligne); color: var(--texte); padding: 13px 0; font-size: 17px; }
   .case:last-child { border-bottom: 0; }
-  .case > i { flex: none; width: 26px; height: 26px; border-radius: var(--r); background: var(--carte2); font-style: normal;
+  .case > i { flex: none; width: 26px; height: 26px; border: 2px solid var(--doux); border-radius: var(--r); background: none; font-style: normal;
     display: grid; place-items: center; font-size: 17px; font-weight: 700; color: var(--encre); margin-top: -1px; }
   .case.faite > i { background: var(--vert); border-color: var(--vert); }
   .case.faite b { color: var(--doux); font-weight: 400; }
@@ -271,25 +280,27 @@
   .case-ligne { display: flex; align-items: flex-start; gap: 10px; border-bottom: 1px solid var(--ligne); }
   .case-ligne:last-child { border-bottom: 0; }
   .case-ligne > .case { flex: 1; min-width: 0; border-bottom: 0; }
-  .case-ligne > .info { margin-top: 11px; }
+  .case-ligne > .info { margin: 3px -8px 0 0; }
   #fiche ol.f-etapes li { margin-bottom: 8px; }
   #fiche ol.f-etapes b { display: block; }
   /* Fiche d'exercice : le « i » à côté du nom, la bulle qui s'ouvre */
   .exo h3 .nom { display: flex; align-items: center; gap: 8px; min-width: 0; }
-  /* Le rond visible reste à 22 px ; la zone tactile fait 44 px (le pseudo-élément déborde sans bouger la mise en page). */
-  .info { flex: none; position: relative; width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--doux); background: none;
-    color: var(--doux); font: italic 600 13px/1 Georgia, serif; padding: 0; }
-  .info::after { content: ""; position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; transform: translate(-50%, -50%); }
-  #fiche { padding: 12px; }
-  /* « Fermer » reste en vue au bas d'une fiche longue. */
-  #fermer-fiche { position: sticky; bottom: -12px; display: block; width: 100%; text-align: left; background: var(--carte); padding: 12px 0; }
+  /* Un rond de 24 px dans une cible de 44. */
+  .info { flex: none; position: relative; width: 44px; height: 44px; border: 0; background: none;
+    color: var(--doux); font: italic 600 14px/1 Georgia, serif; padding: 0; }
+  .info::after { content: ""; position: absolute; left: 50%; top: 50%; width: 24px; height: 24px; box-sizing: border-box; border: 1px solid var(--doux); border-radius: 50%; transform: translate(-50%, -50%); }
+  #fiche-contenu { padding: 0 16px 4px; } #fiche-contenu > :first-child { margin-top: 0; }
   /* Séance : avancement, récupération, étiquettes, séries prévues, réserve */
   .hero { position: relative; height: 262px; margin: -142px -16px 0; overflow: hidden; border-bottom: 1px solid var(--ligne); }
   .buste { position: absolute; right: -44px; top: 0; height: 262px; width: auto; }
   .buste path, .corps path { stroke: var(--bg); stroke-width: 2; }
   .hero-texte { position: absolute; left: 16px; top: 142px; display: flex; flex-direction: column; font-size: 16px; line-height: 1.45; }
   .hero-texte b { font-weight: 700; }
-  .hero-muscle { color: var(--rouge); }
+  .hero-muscle { color: var(--muscle); }
+  /* Séance commencée : une bande. La place va aux exercices. */
+  body[data-entamee] header { padding: 10px 0 6px; } body[data-entamee] h1 { font-size: 40px; margin-bottom: 4px; } body[data-entamee] .h-sous { flex-direction: row; gap: 10px; }
+  body[data-entamee] .hero { height: 112px; margin-top: -76px; } body[data-entamee] .buste { height: 190px; top: -42px; right: -30px; }
+  body[data-entamee] .hero-texte { top: 80px; flex-direction: row; gap: 14px; }
   .planche { padding-bottom: 6px; } .planche .corps { width: min(100%, 330px); margin: 0 auto; gap: 14px; }
   .planche .legende { justify-content: space-between; } .planche-dit { font-size: 15px; margin-top: 8px; }
   .recup { margin: 8px 0 0; }
@@ -335,16 +346,16 @@
   .filtre-finis.actif { color: var(--texte); }
   /* Fin de séance (Liste) : un bouton à part, la confirmation et la séance terminée dans une carte */
   .fin-seance-bouton { display: block; width: 100%; margin: 6px 0 16px; height: 56px; border: 0; border-radius: var(--r);
-    background: var(--carte2); color: var(--texte); font-size: 18px; font-weight: 600; }
+    background: var(--carte2); color: var(--texte); font-size: 18px; font-weight: 600; border: 1px solid var(--repos); }
+  .fin-seance-bouton.prete { background: var(--plein); color: var(--encre); font-weight: 700; }
   .fin-seance .actions { display: flex; gap: 10px; margin-top: 10px; }
   .fin-seance .actions button { flex: 1; height: 44px; border: 0; border-radius: var(--r); font-size: 16px; font-weight: 700; }
-  .fin-seance [data-fin-oui] { background: var(--danger); color: var(--encre); }
-  .fin-seance [data-voir-bilan], .fin-seance [data-bulle="oui"] { background: var(--plein); color: var(--encre); }
+  .fin-seance [data-fin-oui], .fin-seance [data-voir-bilan], .fin-seance [data-bulle="oui"] { background: var(--plein); color: var(--encre); }
   .fin-seance [data-fin-non], .fin-seance [data-reprendre], .fin-seance [data-bulle="non"] { background: var(--carte2); color: var(--texte); }
   .motifs { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 4px; }
-  .motifs button { border: 0; border-radius: var(--r); background: var(--carte2); color: var(--texte); min-height: 40px; padding: 7px 14px; font-size: 14px; }
+  .motifs button { border: 0; border-radius: var(--r); background: var(--carte2); color: var(--texte); min-height: 44px; padding: 7px 14px; font-size: 14px; }
   .motifs button.choisi { background: var(--plein); color: var(--encre); font-weight: 700; }
-  #excuse-texte { width: 100%; margin-top: 8px; height: 40px; border-radius: var(--r); border: 1px solid var(--ligne); background: var(--bg);
+  #excuse-texte { width: 100%; margin-top: 8px; height: 44px; border-radius: var(--r); border: 1px solid var(--ligne); background: var(--bg);
     color: var(--texte); padding: 0 10px; font-size: 15px; }
   /* L'écran de fin de séance (feuilleBilan). */
   #feuille .fb:focus-visible { outline: none; }
@@ -361,7 +372,7 @@
   .mus-modif { display: block; margin: 0 auto; min-height: 44px; }
   .fb-carte { margin: 10px 2px; }
   .fb textarea { min-height: 64px; }
-  .fb-actions { display: flex; gap: 10px; margin-top: 12px; position: sticky; bottom: 0; padding: 8px 0; background: var(--carte); }
+  .fb-actions { display: flex; gap: 10px; margin-top: 12px; position: sticky; bottom: 0; padding: 8px 0 calc(12px + env(safe-area-inset-bottom)); background: var(--carte); }
   .fb-actions button { flex: 1; height: 50px; border: 0; border-radius: var(--r); background: var(--carte2); color: var(--texte); font-size: 16px; font-weight: 700; }
   .fb-actions .fb-ok { background: var(--plein); color: var(--encre); }
   .bilan .b-exo { padding: 9px 0; border-top: 1px solid var(--ligne); font-size: 15px; }
@@ -397,7 +408,7 @@
   .choix button.choisi small { color: var(--encre); }
   .choix button:active { transform: scale(.96); }
   .version { text-align: center; font-size: 12px; color: var(--doux); padding: 16px 0 4px; }
-  .version button { font: inherit; color: var(--doux); background: none; border: none; padding: 8px 4px; text-decoration: underline; cursor: pointer; }
+  .version button { min-height: 44px; font: inherit; color: var(--doux); background: none; border: none; padding: 8px 6px; text-decoration: underline; cursor: pointer; }
   /* Fiche : schémas dessinés (pictos.js), astuces et erreurs à éviter. */
   .f-pictos { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .f-pictos.n3 { grid-template-columns: 1fr 1fr 1fr; }
@@ -441,21 +452,31 @@
   #flash { position: fixed; inset: 0; background: var(--accent); opacity: 0; pointer-events: none; z-index: 50; }
   #flash.on { animation: flash .45s ease-in-out 3; }
   @keyframes flash { 50% { opacity: .5; } }
-  /* Feuilles du bas (pastilles, menu ⋯) : collées en bas, pleine largeur ; le fond touché les ferme. */
-  dialog.feuille { margin: auto 0 0 0; width: 100%; max-width: none; max-height: 85vh; padding: 0; overflow-y: auto;
+  /* Mouvement réduit : une teinte, une seule fois, sans clignoter. */
+  @media (prefers-reduced-motion: reduce) { #flash.on { animation: teinte .9s steps(1) 1; } } @keyframes teinte { 0%, 99% { opacity: .3; } }
+  /* Feuilles du bas, toutes pareilles (série, « Plus », bilan, fiche, ajout) : collées en bas, pleine largeur, le titre en
+     tête et un bouton plein au pied, qui restent en vue quand le contenu défile ; le fond touché les ferme. */
+  dialog.feuille { margin: auto 0 var(--clavier) 0; width: 100%; max-width: none; max-height: calc(85vh - var(--clavier)); padding: 0; overflow-y: auto; overscroll-behavior: contain; scroll-padding: 90px 0 84px;
     border-radius: var(--r); background: var(--carte); border-width: 1px 0 0; }
   dialog.feuille::backdrop { background: rgba(0,0,0,.6); }
-  #feuille-corps { padding: 18px 16px calc(12px + env(safe-area-inset-bottom)); }
-  #feuille-corps::before { content: ""; display: block; width: 40px; height: 4px; border-radius: 2px; background: var(--repos);
-    margin: -10px auto 12px; }
+  dialog.feuille::before { content: ""; display: block; position: sticky; top: 0; z-index: 3; flex: none; height: 22px;
+    background: linear-gradient(var(--repos) 0 0) center 8px / 40px 4px no-repeat var(--carte); }
+  #feuille-corps { padding: 0 16px; }
+  .f-pied { position: sticky; bottom: 0; z-index: 2; padding: 8px 16px calc(12px + env(safe-area-inset-bottom)); background: var(--carte); }
+  .f-pied[hidden] { display: none; } .f-pied .gros { height: 50px; margin: 0; }
+  #feuille:has(#feuille-pied[hidden]) #feuille-corps:not(:has(.fb)) { padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+  #feuille .f-tete { position: sticky; top: 22px; z-index: 2; background: var(--carte); }
   .f-tete { display: flex; flex-direction: column; gap: 2px; padding-bottom: 8px; }
   .f-tete b { font-size: 20px; line-height: 1.25; } .f-tete span { color: var(--doux); font-size: 14px; }
   .f-ligne { display: flex; align-items: center; justify-content: space-between; width: 100%; height: 52px; padding: 0 4px;
     background: none; border: 0; border-top: 1px solid var(--ligne); color: var(--texte); font-size: 17px; text-align: left; }
-  .f-ligne.danger { color: var(--rouge); }
-  .f-case { width: 26px; height: 26px; border-radius: var(--r); background: var(--carte2); display: grid; place-items: center;
-    font-size: 17px; font-weight: 700; color: var(--encre); }
-  .f-case.on { background: var(--plaque); }
+  .f-ligne.danger { color: var(--danger); }
+  .f-groupe { padding: 14px 0 6px; font-size: 13px; color: var(--doux); } .f-groupe + .f-ligne { border-top: 0; }
+  .f-deux { display: flex; gap: 8px; } .f-deux + .f-ligne { border-top: 0; margin-top: 4px; }
+  .f-deux .f-ligne { flex: 1; justify-content: center; height: 48px; border: 0; border-radius: var(--r); background: var(--carte2); font-size: 16px; }
+  .f-case { width: 26px; height: 26px; border: 2px solid var(--doux); border-radius: var(--r); display: grid; place-items: center; color: var(--encre); }
+  .f-case.on { background: var(--accent); border-color: var(--accent); }
+  .f-case svg, .g-bravo svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 3.5; stroke-linecap: square; stroke-linejoin: miter; }
   #feuille-corps .f-ls { display: block; padding: 0; background: none; border: 0; min-height: 0; }
   .f-reglage { padding: 6px 0 10px; } .f-lib { display: block; color: var(--doux); font-size: 13px; margin-bottom: 6px; }
   .f-pm { display: grid; grid-template-columns: 64px minmax(0, 1fr) 64px; gap: 10px; align-items: center; }
@@ -464,14 +485,11 @@
   /* La valeur se tape : un champ qui a l'air du chiffre (« pdc » en clair quand la charge est vide). */
   #feuille .f-val input { width: 3.4ch; height: auto; padding: 2px 0; border: 0; border-radius: var(--r); background: none; color: var(--texte);
     font: inherit; font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; text-align: center; }
-  @supports (field-sizing: content) { #feuille .f-val input { field-sizing: content; width: auto; min-width: 1.2ch; max-width: 6ch; } }
+  @supports (field-sizing: content) { #feuille .f-val input { field-sizing: content; width: auto; min-width: 48px; max-width: 6ch; } }
   .f-val input::placeholder, .g-val input::placeholder { color: inherit; opacity: .6; }
   .f-val input:focus, .g-val input:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .f-reserve { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
-  .f-reserve button { height: 48px; border: 0; border-radius: var(--r); background: var(--carte2); color: var(--texte); font-size: 18px; }
-  .f-reserve button.choisi { background: var(--plein); color: var(--encre); font-weight: 700; }
-  .f-champ { display: flex; gap: 8px; padding-top: 6px; } .f-champ input { flex: 1; min-width: 0; }
-  .f-ok { height: 44px; padding: 0 18px; border: 0; border-radius: var(--r); background: var(--plein); color: var(--encre); font-size: 16px; font-weight: 600; }
+  .f-champ { display: flex; flex-direction: column; gap: 12px; padding-top: 6px; } .f-champ input { min-width: 0; height: 52px; }
+  .f-ok { height: 50px; padding: 0 18px; border: 0; border-radius: var(--r); background: var(--plein); color: var(--encre); font-size: 16px; font-weight: 600; }
   #toast { position: fixed; left: 12px; right: 12px; bottom: calc(206px + env(safe-area-inset-bottom)); background: var(--carte2); color: var(--texte);
     border: 1px solid var(--accent);  border-radius: var(--r); padding: 10px 14px; display: none; align-items: center; justify-content: space-between; gap: 10px; z-index: 40; font-size: 15px; }
   #toast.vu { display: flex; }
@@ -496,17 +514,16 @@
   .palier { font-weight: 600; }
   .niveau { margin-top: 10px; }
   .echelle { position: relative; display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; height: 8px; }
-  .echelle i { border-radius: 3px; opacity: .8; }
+  .echelle i { border-radius: 2px; }
   .echelle b { position: absolute; top: -4px; width: 4px; height: 16px; margin-left: -2px; border-radius: 2px; background: var(--texte); }
   .echelle-noms { display: grid; grid-template-columns: repeat(5, 1fr); font-size: 10px; color: var(--doux); margin-top: 4px; text-align: center; }
-  .tag.palier-monte { font-weight: 600; margin-right: 4px; white-space: nowrap; }
+  .tag.palier-monte { color: var(--accent); font-weight: 600; margin-right: 4px; white-space: nowrap; }
   /* Trophées */
   .trophees { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
   .trophee { background: var(--carte2); border: 1px solid var(--ligne); border-radius: var(--r); padding: 8px; text-align: center; font: inherit; font-size: 12px; color: var(--doux); width: 100%; min-height: 0; }
   .trophee svg { width: 34px; height: 34px; display: block; margin: 0 auto 4px; }
   .trophee b { display: block; color: var(--texte); font-size: 12px; font-weight: 600; }
-  .trophee:not(.non) { border-color: color-mix(in srgb, var(--t) 55%, transparent);
-    }
+  .trophee:not(.non) { border-color: color-mix(in srgb, var(--t) 55%, transparent); }
   .trophee.non svg { opacity: .4; }   /* le dessin seul : à demi effacé, le compte (« 39/50 ») ne se lisait plus */
   .trophee.non b { color: var(--doux); }
   .t-famille { margin: 14px 0 6px; font-size: 15px; font-weight: 700; }
@@ -525,10 +542,10 @@
   .f-scene { position: relative; border-radius: var(--r); overflow: hidden; background: #d5d9d2; }
   .f-scene canvas { display: block; width: 100%; height: min(100vw, 46vh); cursor: grab; }
   .f-lecture { position: absolute; right: 8px; bottom: 8px; display: flex; gap: 6px; }
-  .f-lecture button { min-height: 40px; padding: 0 14px; border: 0; border-radius: var(--r); background: rgba(30, 33, 32, .88); color: var(--texte); font-size: 14px; }
+  .f-lecture button { min-height: 44px; padding: 0 14px; border: 0; border-radius: var(--r); background: rgba(30, 33, 32, .88); color: var(--texte); font-size: 14px; }
   .f-lecture button[aria-pressed="true"] { background: var(--plein); color: var(--encre); }
   .f-puces { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
-  .f-puces button { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 0 13px; border: 1px solid var(--ligne); border-radius: var(--r); background: var(--carte2); color: var(--texte); font-size: 14px; }
+  .f-puces button { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 13px; border: 1px solid var(--ligne); border-radius: var(--r); background: var(--carte2); color: var(--texte); font-size: 14px; }
   .f-puces button[aria-pressed="true"] { border-color: var(--accent); background: var(--repos); }
   .f-puces i { width: 10px; height: 10px; border-radius: 50%; background: #f0443a; }
   .f-compare[hidden] { display: none; }
@@ -540,7 +557,7 @@
   /* Démo vidéo dans la fiche : le lecteur Instagram (en-tête, vidéo 4:5 à 9:16, pied) tient dans ~640 px. */
   .f-video { margin: 12px 0 4px; display: flex; flex-direction: column; gap: 8px; }
   .f-onglets { display: flex; gap: 6px; }
-  .f-onglets button { flex: 1; height: 40px; border: 0; border-radius: var(--r); background: var(--carte2); color: var(--texte); font-size: 15px; }
+  .f-onglets button { flex: 1; height: 44px; border: 0; border-radius: var(--r); background: var(--carte2); color: var(--texte); font-size: 15px; }
   .f-onglets button.choisi { background: var(--plein); color: var(--encre); font-weight: 700; }
   .f-cadre { border-radius: var(--r); overflow: hidden; background: #fff; }
   .f-cadre iframe { display: block; width: 100%; height: min(640px, 75vh); border: 0; }
@@ -574,15 +591,22 @@
   body[data-onglet=musique] .miniplayer button { width: auto; height: 68px; border-radius: var(--r); background: var(--repos); }
   body[data-onglet=musique] .miniplayer .play { background: var(--accent); }
   body[data-onglet=musique] .miniplayer svg { width: 30px; height: 30px; }
-  body[data-onglet=musique]:has(.miniplayer.actif):not(:has(.minuteur.actif)) { padding-bottom: calc(220px + env(safe-area-inset-bottom)); }
+  body[data-onglet=musique]:has(.miniplayer.actif):not(:has(.minuteur.actif)) { padding-bottom: calc(274px + env(safe-area-inset-bottom)); }
+  body[data-onglet=musique]:has(.miniplayer.actif) #toast { bottom: calc(266px + env(safe-area-inset-bottom)); }   /* au-dessus du lecteur */
+  @media (max-height: 560px) {
+    body[data-onglet=musique] .miniplayer.actif { gap: 2px 6px; padding: 8px 16px 10px; } body[data-onglet=musique] .miniplayer .titre { font-size: 22px; }
+    body[data-onglet=musique] .miniplayer button { height: 44px; } body[data-onglet=musique] h1 { font-size: 36px; }
+  }
   .mus-haut { display: flex; gap: 8px; margin-bottom: 10px; }
   .mus-haut button { flex: 1; border: 0; border-radius: var(--r); height: 50px; font-size: 16px; background: var(--carte2); color: var(--texte); }
   .mus-haut .mus-ajouter.vide { background: var(--accent); color: var(--encre); font-weight: 700; }
-  .mus-haut .mus-alea.on { background: var(--plaque); color: var(--encre); font-weight: 700; }
-  .mus-listes { display: flex; gap: 6px; margin-bottom: 8px; }
-  .mus-listes button { flex: 0 1 auto; min-width: 48px; min-height: 48px; display: flex; align-items: center; gap: 6px; padding: 0 12px 0 0; white-space: nowrap; border: 0; background: none; color: var(--doux); font-size: 16px; }
-  .mus-listes button.choisi { color: var(--texte); font-weight: 700; }
-  .mus-listes svg { flex: none; }
+  .mus-haut .mus-alea.on { background: var(--accent); color: var(--encre); font-weight: 700; }
+  .mus-listes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 8px; }
+  .mus-listes button { min-height: 68px; display: grid; grid-template-columns: auto auto; justify-content: center; align-content: center; gap: 3px 5px; padding: 0 0 8px; border: 0; background: none; color: var(--doux); font-size: 14px; }
+  .mus-listes button.choisi { color: var(--texte); } .mus-listes svg { grid-column: 1 / -1; justify-self: center; }
+  .mus-listes b { font-weight: inherit; }
+  .mus-temps { grid-column: 1 / -1; order: -1; display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--doux); font-variant-numeric: tabular-nums; }
+  .mus-temps input { flex: 1; min-width: 0; height: 44px; margin: 0; accent-color: var(--accent); }
   .mus-vide svg { width: 20px; height: 20px; vertical-align: -4px; fill: none; stroke: var(--texte); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .mus-listes span { color: var(--doux); font-weight: 400; font-variant-numeric: tabular-nums; }
   .mus-vide { color: var(--doux); font-size: 15px; line-height: 1.45; }
@@ -592,7 +616,7 @@
   .mus-piste .mus-i { flex: none; width: 26px; margin-right: 6px; color: var(--doux); font: 600 25px/1 var(--titre); font-variant-numeric: tabular-nums; }
   .mus-nom { flex: 1; min-width: 0; line-height: 1.2; overflow-wrap: anywhere; }
   .mus-piste .mus-i svg { width: 16px; height: 16px; vertical-align: middle; }
-  .mus-ranger, .mus-suppr { flex: none; min-width: 40px; height: 40px; display: grid; place-items: center; border: 0; border-radius: var(--r); background: none; color: var(--doux); padding: 0; }
+  .mus-ranger, .mus-suppr { flex: none; min-width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: var(--r); background: none; color: var(--doux); padding: 0; }
   .mus-ranger.on { background: var(--plaque); color: var(--encre); }
   .mus-suppr { font-size: 16px; }
   .mus-suppr.confirm { color: var(--encre); background: var(--danger); border-radius: var(--r); padding: 0 10px; font-size: 13px; font-weight: 600; }
@@ -651,7 +675,7 @@
   .g-outils { flex: none; display: flex; gap: 6px; margin-left: 4px; }
   #grand .g-outils button { width: auto; padding: 0 12px; font-size: 15px; }
   /* Sous l'en-tête : la dernière fois, la cible (information, pas un lien : pas de bleu), le record, le mémo. */
-  .g-infos { display: flex; flex-direction: column; gap: 2px; font-size: clamp(13px, 3.8vw, 15px); line-height: 1.35; opacity: .8;
+  .g-infos { display: flex; flex-direction: column; gap: 2px; font-size: clamp(13px, 3.8vw, 15px); line-height: 1.35; color: var(--doux);
     flex: 0 1 auto; min-height: 0; overflow: hidden; flex-wrap: wrap; align-content: flex-start; }
   /* Faute de place, une ligne est entière ou absente, jamais tranchée à mi-hauteur : celle qui ne tient pas passe à une
      colonne suivante, hors de vue (::before, sans hauteur, tient la première colonne). */
@@ -662,10 +686,11 @@
   .g-milieu:has(> .g-ligne) { flex-shrink: 0; min-height: auto; }
   .g-pastilles { flex-shrink: 0; }
   .g-infos > div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .g-info { color: var(--texte); opacity: 1; }
+  .g-info { color: var(--texte); font-weight: 600; font-size: 1.07em; order: -2; } .g-infos::before { order: -3; }   /* la consigne d'abord, en blanc */
+  .g-record { white-space: nowrap; }
   .g-info.decharge { color: var(--jaune); }
   /* La cible est la consigne de l'exercice : deux lignes avant de couper (« décharge : 45 kg, 4×6 sans forcer » tenait à moitié). */
-  .g-infos > div.g-info:not(.deplie) { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .g-infos > div:is(.g-info, .g-der, .g-memo):not(.deplie) { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   /* Une pastille par série : faite (vert), prochaine (entourée), prévue (pointillés). */
   .g-pastilles { display: flex; flex-wrap: wrap; gap: 6px; }
   #grand .g-pastilles button { min-height: 44px; min-width: 56px; padding: 0 10px; border-radius: var(--r); font-size: clamp(14px, 4vw, 16px);
@@ -674,8 +699,8 @@
   #grand .g-pastilles button.prochaine { background: var(--accent); color: var(--encre); font-weight: 700; }
   #grand .g-pastilles button.prevue { color: var(--plaque); }
   /* Pendant le repos : une seule ligne qui défile, pour que le chrono reste le plus grand. */
-  .g-pastilles.compact { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
-  #grand .g-pastilles.compact button { flex: none; min-height: 44px; min-width: 52px; font-size: 14px; }
+  .g-pastilles.compact { flex-wrap: nowrap; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+  #grand .g-pastilles.compact button { flex: none; min-height: 44px; min-width: 52px; padding: 0 6px; font-size: 14px; }
   #grand .g-pastilles small { margin-left: 3px; font-size: 12px; opacity: .8; color: inherit; }
   .g-milieu { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: clamp(4px, 1.4vh, 12px); text-align: center; }
   /* Le chrono (ou le ✓) ne dépasse jamais la place qui lui reste : --c est sa taille voulue selon la fenêtre, --reste la
@@ -698,9 +723,10 @@
   #grand.bientot .g-chrono { color: var(--accent); }
   .g-ensuite { font-size: clamp(14px, 4.6vw, 20px); opacity: .85; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .g-coche { color: var(--vert); font-weight: 800; }
-  #grand .g-lien { border: 0; background: none; padding: 6px 10px; min-height: 40px; max-width: 100%; font-size: clamp(13px, 3.8vw, 15px); opacity: .8;
+  #grand .g-lien { border: 0; background: none; padding: 6px 10px; min-height: 44px; max-width: 100%; font-size: clamp(13px, 3.8vw, 15px); opacity: .8;
     text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .g-bravo { font-family: var(--titre); font-size: max(0px, min(30vw, 26vh, 100cqh - var(--reste))); font-weight: 700; line-height: 1; color: var(--vert); }
+  .g-bravo { font-family: var(--titre); font-size: max(0px, min(30vw, 26vh, 100cqh - var(--reste))); font-weight: 700; line-height: 1; color: var(--accent); }
+  .g-bravo svg { display: block; width: 1em; height: 1em; stroke-width: 3; } .g-bravo ~ .g-lien.g-lien.g-lien { min-height: 44px; }
   .g-zone { display: flex; flex-direction: column; gap: clamp(6px, 1.6vh, 14px); }
   .g-reserve span { display: block; font-size: clamp(13px, 4vw, 16px); margin-bottom: 6px; text-align: center; opacity: .85; }
   .g-reserve .choix { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: clamp(3px, 1.5vw, 6px); margin: 0; }
@@ -708,14 +734,14 @@
   .g-reserve b { font-size: clamp(20px, 6.5vw, 30px); line-height: 1; }
   #grand .g-reserve small { font-size: 13px; opacity: 1; color: var(--doux); }
   #grand .g-reserve .choisi small { color: inherit; }
-  #grand .g-reserve button.choisi { background: var(--plaque); color: var(--encre); }
+  #grand .g-reserve button.choisi { background: var(--accent); color: var(--encre); }
   /* La ligne de réglage : mêmes gestes que dans la carte, mais à l'échelle du pouce. */
   #grand .g-ligne { display: flex; flex-wrap: wrap; justify-content: center; gap: clamp(6px, 1.6vh, 12px); width: 100%; min-height: 0; padding: 0; background: none; border: 0; }
   .g-pm { flex: 1 1 200px; display: grid; grid-template-columns: minmax(44px, 1fr) minmax(0, 1.2fr) minmax(44px, 1fr); align-items: center; gap: 6px; }
   #grand .g-pm button { height: clamp(56px, 12vh, 92px); padding: 0; font-size: clamp(26px, 8vw, 40px); line-height: 1; }
   .g-val { text-align: center; line-height: 1; }
   .g-val input { display: block; box-sizing: border-box; width: 100%; min-width: 0; height: auto; margin: 0; padding: 0; border: 0; border-radius: var(--r);
-    background: none; color: inherit; font: inherit; font-family: var(--titre); font-size: clamp(26px, 10vw, 52px); font-weight: 800; line-height: 1.05;
+    background: none; color: inherit; min-height: 44px; font: inherit; font-family: var(--titre); font-size: clamp(26px, 10vw, 52px); font-weight: 800; line-height: 1.05;
     font-variant-numeric: tabular-nums; text-align: center; }
   .g-val small { font-size: clamp(11px, 3.4vw, 14px); opacity: .9; }
   #grand .g-milieu .g-ligne { flex-direction: column; flex-wrap: nowrap; }
@@ -729,7 +755,7 @@
     .g-milieu:has(> .g-pile) { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 40%) minmax(0, 1fr); gap: 0 30px; align-items: stretch; justify-items: stretch; }
     .g-milieu:has(> .ratelier) { grid-template-columns: minmax(0, 48%) minmax(0, 1fr); gap: 0 18px; }
     .g-milieu:has(> .g-pile) .g-lien { grid-column: 1 / -1; }
-    .g-pile { display: flex; flex-direction: column; gap: 3px; min-height: 0; max-height: 520px; }
+    .g-pile { display: flex; flex-direction: column; gap: 2px; min-height: 0; max-height: 520px; }
     #grand .g-pile button { flex: 1 1 0; min-height: 0; position: relative; display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 0 12px;
       background: var(--carte2); color: var(--doux); text-align: left; }
     #grand .g-pile button:active { transform: none; }
@@ -788,10 +814,10 @@
   .d-reps > div { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; }
   #grand .d-reps button { height: clamp(44px, 7.4vh, 60px); padding: 0; font: 600 calc(clamp(22px, 4vh, 30px) / var(--zoom, 1))/1 var(--titre); }
   #grand .d-reps .d-page { font-family: inherit; font-size: calc(15px / var(--zoom, 1)); color: var(--doux); }
-  #grand .d-reps button.choisi { background: var(--plaque); color: var(--encre); }
+  #grand .d-reps button.choisi { background: var(--accent); color: var(--encre); }
   #grand .g-dire .g-reserve button { height: clamp(48px, 8.4vh, 68px); } .g-dire .choix { gap: 4px; }
   #grand .g-dire ~ .g-actions .g-go { min-height: 76px; font-size: 34px; }
-  .g-dire ~ .g-actions .g-second { height: 56px; font-size: 18px; font-weight: 600; }
+  #grand .g-dire ~ .g-actions .g-second { height: 48px; background: none; border: 1px solid var(--repos); font-size: 17px; }
   /* Police agrandie : « Ta série N » se resserre, pour que la réserve se touche sans faire défiler. */
   .grande-police .g-dire { gap: 4px; }
   .grande-police .d-reps > span, #grand:is(.grande-police *) .g-dire .g-reserve > span { margin-bottom: 4px; font-size: calc(clamp(15px, 4.8vw, 19px) / var(--zoom, 1)); }
@@ -822,6 +848,7 @@
   .g-actions { display: flex; gap: 6px; }
   .g-actions > * { flex: 1; min-width: 0; }
   .g-quatre .g-second, .g-trois .g-second { height: clamp(48px, 9vh, 68px); font-size: clamp(14px, 4.2vw, 18px); padding: 0 4px; white-space: nowrap; }
+  @media (max-width: 339px) { #grand .g-quatre .g-second { font-size: 14px; padding: 0; } }
   .g-quatre > [data-min=pause] { flex: 1.4; }   /* « Reprendre » touchait les bords de son bouton */
   #grand .g-principal { flex: 2; min-height: clamp(60px, 9.5vh, 80px); padding: 0 8px; background: var(--accent); border-color: transparent; color: var(--encre);
      font-size: clamp(20px, 6.2vw, 26px); font-weight: 700; }
@@ -852,7 +879,7 @@
     #grand.fini .g-chrono { --c: min(27vw, 13vh); }
     #grand .g-reserve button { height: 50px; }
     #grand .g-pm button { height: 58px; }
-    #grand .g-lien { min-height: 32px; padding: 2px 10px; }
+    #grand .g-lien { padding: 2px 10px; }
   }
   @media (min-height: 621px) and (max-height: 680px) {
     .g-chrono, #grand.fini .g-chrono { --c: min(27vw, 11vh); }
@@ -892,7 +919,7 @@
     #g-corps:has(.g-zone.question):has([data-cocher], [data-cocher-ech]) .g-pm button { height: 56px; }
   }
   @media (max-height: 430px) {
-    .g-reserve span, .g-reserve small, .g-val small, #grand .g-lien, .g-record, .g-memo, .g-suivi, .g-ensuite { display: none; }   /* « Ensuite » : coupé à mi-ligne par la réserve à cette hauteur */
+    .g-reserve span, .g-reserve small, .g-val small, #grand .g-lien, .g-record, .g-sep, .g-memo, .g-suivi, .g-ensuite { display: none; }   /* « Ensuite » : coupé à mi-ligne par la réserve à cette hauteur */
     .g-titre span { font-size: 12px; }
     .g-milieu > .g-chrono.g-chrono, .g-milieu > .g-bravo.g-bravo { --reste: 0px; }   /* rien ne suit le chrono à cette hauteur */
     /* Deux réserves à donner : l'une après l'autre, son exercice nommé ; les deux rangées ne laissaient rien au chrono. */
@@ -961,17 +988,16 @@
     .g-actions:only-of-type { grid-row: 2 / 4; align-self: center; }
   }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  /* Fenêtres : la feuille monte du bas, les autres se posent, et repartent de même (@starting-style ; sans lui, d'un coup
+  /* Fenêtres : la feuille monte du bas et repart de même (@starting-style ; sans lui, d'un coup
      comme avant). En repartant, elles ne prennent plus aucun toucher : un double appui ne refait pas le geste. */
-  dialog { opacity: 0; transform: translateY(14px) scale(.98); transition: opacity .18s, transform .24s cubic-bezier(.2, .8, .2, 1), overlay .24s allow-discrete, display .24s allow-discrete; }
-  dialog.feuille { opacity: 1; transform: translateY(100%); }
-  dialog[open], dialog.feuille[open] { opacity: 1; transform: none; }
+  dialog { transition: opacity .18s, transform .24s cubic-bezier(.2, .8, .2, 1), overlay .24s allow-discrete, display .24s allow-discrete; }
+  dialog.feuille { transform: translateY(100%); }
+  dialog.feuille[open] { transform: none; }
   dialog::backdrop { opacity: 0; transition: opacity .2s, overlay .24s allow-discrete, display .24s allow-discrete; }
   dialog[open]::backdrop { opacity: 1; }
   dialog:not([open]), dialog:not([open])::backdrop { pointer-events: none; }
   @starting-style {
-    dialog[open] { opacity: 0; transform: translateY(14px) scale(.98); }
-    dialog.feuille[open] { opacity: 1; transform: translateY(100%); }
+    dialog.feuille[open] { transform: translateY(100%); }
     dialog[open]::backdrop { opacity: 0; }
   }
   @media (prefers-reduced-motion: reduce) { dialog, dialog::backdrop { transition: none; } }
@@ -991,14 +1017,15 @@
   body:has(.minuteur.compact.actif) #tony { bottom: calc(142px + env(safe-area-inset-bottom)); }
   body.t-clavier #tony { bottom: auto; }
   body.t-clavier .onglets, body.t-clavier .minuteur { display: none; }
-  .t-tete { display: flex; align-items: flex-end; gap: 16px; padding-right: 16px; border-bottom: 1px solid var(--ligne); }
+  .t-tete { position: relative; display: flex; align-items: flex-end; gap: 16px; padding-right: 16px; border-bottom: 1px solid var(--ligne); }
   .t-tete img { width: 88px; height: 88px; object-fit: cover; flex: none; }
   .t-tete div { flex: 1; min-width: 0; padding-bottom: 10px; }
   .t-tete b { display: block; font: 800 46px/.95 var(--titre); }
-  .t-tete span { display: block; color: var(--doux); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .t-tete span { display: block; color: var(--doux); font-size: 14px; line-height: 1.25; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   .t-tete button, .t-idees button, .t-renvoi button { min-height: 44px; padding: 0 16px; border-radius: var(--r); border: 0;
     background: var(--carte2); color: var(--texte); font-size: 15px; }
-  .t-tete button { padding: 0; background: none; color: var(--doux); }
+  .t-tete button { position: absolute; top: 8px; right: 16px; padding: 0 12px; }
+  body.t-clavier .t-tete button { top: 4px; }
   body.t-clavier .t-tete b { font-size: 26px; } body.t-clavier .t-tete img { width: 52px; height: 52px; }
   #t-fil { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 14px 16px; }
   .t-msg { display: flex; gap: 8px; margin-bottom: 14px; align-items: flex-start; }
@@ -1026,7 +1053,7 @@
   .t-saisie textarea { flex: 1; min-width: 0; min-height: 52px; max-height: 30vh; border: 0; border-radius: var(--r); background: var(--carte2); padding: 14px 16px; font-size: 16px; line-height: 1.4; resize: none; }
   .t-saisie button { flex: none; padding: 0 18px; height: 52px; border: 0; border-radius: var(--r); background: var(--plein); color: var(--encre); font-size: 16px; font-weight: 700; }
   /* Une réponse pas encore lue : un point sur l'onglet. */
-  #o-tony.neuf::after { content: ""; position: absolute; top: 12px; right: calc(50% - 24px); width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+  #o-tony.neuf::after { content: ""; position: absolute; top: 8px; right: calc(50% - 20px); width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
 </style>
 </head>
 <body>
@@ -1037,7 +1064,7 @@
 </header>
 <div class="miniplayer" id="miniplayer"></div>
 <main id="app"></main>
-<div class="version"><span id="version"></span> · <button type="button" id="maj">Mettre à jour</button> <button type="button" id="bulle" hidden>Bulle</button></div>
+<div class="version"><span id="version"></span> <button type="button" id="maj">Mettre à jour</button> <button type="button" id="bulle" hidden>Bulle</button></div>
 <input type="file" id="fichier-photo" accept="image/*" capture="environment" hidden>
 <input type="file" id="fichier-musique" accept="audio/*,.mp3" multiple hidden>
 <audio id="audio" preload="none"></audio>
@@ -1048,28 +1075,28 @@
   <div class="effort" id="min-effort"></div>
   <div class="boutons" id="min-boutons"></div>
 </div>
-<dialog id="ajout">
-  <div class="sous" id="ajout-titre">Ajouter un exercice</div>
-  <input id="cherche" placeholder="Exercice…" autocomplete="off">
+<dialog id="ajout" class="feuille" aria-labelledby="ajout-titre">
+  <div class="f-tete"><b id="ajout-titre">Ajouter un exercice</b></div>
+  <input id="cherche" placeholder="Nom ou muscle…" aria-label="Chercher un exercice" autocomplete="off">
   <div class="choix" id="choix"></div>
-  <button class="lien" id="fermer-ajout">Annuler</button>
+  <div class="f-pied"><button class="gros secondaire" id="fermer-ajout">Annuler</button></div>
 </dialog>
 <div id="grand"><div id="g-jauge"><i id="g-niveau"></i></div><div id="g-corps"></div></div>
-<dialog id="feuille" class="feuille"><div id="feuille-corps"></div></dialog>
+<dialog id="feuille" class="feuille"><div id="feuille-corps"></div><div class="f-pied" id="feuille-pied" hidden><button class="gros" id="feuille-ok" data-fb-ok>OK</button></div></dialog>
 <div id="flash"></div>
 <div id="toast" role="status"></div>
-<dialog id="fiche">
+<dialog id="fiche" class="feuille" aria-label="Fiche">
   <div id="fiche-contenu"></div>
-  <button class="lien" id="fermer-fiche">Fermer</button>
+  <div class="f-pied"><button class="gros secondaire" id="fermer-fiche">Fermer</button></div>
 </dialog>
 <section id="tony" aria-label="Discussion avec Coach Tony">
   <div class="t-tete"><img id="t-visage" src="tony/neutre.jpg" alt="Tony" width="88" height="88"><div><b>Tony</b><span id="t-etat" role="status"></span></div>
-    <button type="button" id="t-nouvelle" data-tony-nouvelle hidden>Nouvelle</button></div>
+    <button type="button" id="t-nouvelle" data-tony-nouvelle hidden>Nouvelle discussion</button></div>
   <div id="t-fil" role="log"></div>
   <div class="t-saisie"><textarea id="t-texte" rows="1" maxlength="4000" placeholder="Écris à Tony…" aria-label="Message à Tony"></textarea>
     <button type="button" id="t-envoyer" data-tony-envoyer>Envoyer</button></div>
 </section>
-<div class="onglets"><button data-onglet="seance" class="choisi"><span>Séance</span></button><button data-onglet="sante"><span>Santé</span></button><button data-onglet="progres"><span>Progrès</span></button><button data-onglet="tony" id="o-tony"><span>Tony</span></button><button data-onglet="musique"><span>Musique</span></button></div>
+<nav class="onglets" aria-label="Onglets"><button data-onglet="seance" class="choisi" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4M6 7v10M18 7v10M21 10v4M6 12h12"/></svg><span>Séance</span></button><button data-onglet="sante"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2.5-6 5 12 2.500-6h4"/></svg><span>Santé</span></button><button data-onglet="progres"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-6M12 20V9M19 20V4"/></svg><span>Progrès</span></button><button data-onglet="tony" id="o-tony"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11h-9l-4 4v-4H4z"/></svg><span>Tony</span></button><button data-onglet="musique"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V6l10-2v12"/><circle cx="6.500" cy="18" r="2.500"/><circle cx="16.500" cy="16" r="2.500"/></svg><span>Musique</span></button></nav>
 <script type="module" src="app.js"></script>
 </body>
 </html>

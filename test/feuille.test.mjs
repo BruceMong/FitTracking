@@ -25,7 +25,7 @@ test("feuille d'une série prévue : pas de réserve ni de retrait", async () =>
 test("menu ⋯ : actions dans l'ordre, superset seulement avec un partenaire", async () => {
   const b = await chargerCarnet({ stockage: avecCtx() });
   const m = b.json(`menuExo(${q(TRI)})`);
-  const ordre = ["data-memo", "data-f-note", "data-plus-serie", "data-plus-ech", "data-remplacer", "data-superset", "data-hp"];
+  const ordre = ["data-plus-serie", "data-plus-ech", "data-superset", "data-remplacer", "data-memo", "data-f-note", "data-hp"];
   const pos = ordre.map((a) => m.indexOf(a));
   assert.ok(pos.every((p, i) => p > 0 && (i === 0 || p > pos[i - 1])));
   assert.doesNotMatch(b.json(`menuExo(${q(DC)})`), /data-superset/);

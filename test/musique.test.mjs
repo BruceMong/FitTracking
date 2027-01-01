@@ -82,7 +82,8 @@ test("playlists en icônes, « Running » comprise, avec leur nom pour les lecte
   b.evaluer(`rangerPiste("b.mp3", "running")`);
   assert.deepEqual(b.json(`pistesDe("running")`), ["b.mp3"]);
   const h = b.evaluer("musique()");
-  assert.doesNotMatch(h, /Motiv\.|>Sport/);
+  // Les onglets de playlist portent l'icône et son nom : la légende des icônes des lignes, qui restent sans mot.
+  assert.match(h, /data-liste="sport" aria-pressed="false" aria-label="Sport, 0"><svg.*?<b>Sport<\/b>/);
   assert.match(h, /data-liste="running" data-nom="b.mp3" aria-pressed="true" aria-label="Running"><svg/);
 });
 
