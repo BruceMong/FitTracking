@@ -39,11 +39,12 @@ test("écran allumé : deux demandes rapprochées ne prennent qu'un verrou", asy
   await b.attendre();
   assert.equal(b.json("pris"), 1);
 });
-test("même règle des charges qu'au serveur (200 cas calculés par herdr-sante, reprises comprises)", async () => {
+test("même règle des charges qu'au serveur (360 cas calculés par herdr-sante, reprises comprises)", async () => {
   const cas = JSON.parse(readFileSync(new URL("cas-charges.json", import.meta.url)));
   const b = await chargerCarnet({ stockage: { "carnet:cle": "x", "carnet:ctx": { historique: {}, exercices: [] } } });
   const r = b.json(`${q(cas)}.map((x) => { ctx.exercices = [{ nom: x.nom, schema: { series: x.S, reps: x.R } }]; ctx.historique = { [x.nom]: { jour: x.jour, series: x.series } };
-    const p = cible({ jour: x.jour, series: x.series, rir: x.rir }, x.nom); return p && { sens: p.sens, c: p.c, rs: p.rs }; })`);
+    ctx.progres = x.avant ? { [x.nom]: [[x.avant.jour, 0, 0, x.avant.series]] } : {};
+    const p = cible({ jour: x.jour, series: x.series, rir: x.rir, nc: x.nc, vu: x.vu }, x.nom); return p && { sens: p.sens, c: p.c, rs: p.rs }; })`);
   cas.forEach((c, i) => assert.deepEqual(r[i], c.attendu, q(c)));
 });
 test("reprise après une longue pause : une série de moins, et la raison en clair", async () => {

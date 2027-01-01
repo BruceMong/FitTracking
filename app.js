@@ -204,6 +204,11 @@ function toutesSeances() {
 // récupération, pas pour la cible ni les courbes. Toute la séance (s.hp) ou un exercice (e.hp).
 const horsProg = (s, e) => !!(s?.hp || e?.hp);
 
+// Les séries notées sans aucune réponse à « Ta série N » (champ nc : ni répétitions, ni réserve, ni « Continuer ») : elles valent
+// l'objectif, pas une mesure. nc d'une séance = leurs rangs. Ni « schéma tenu », ni capacité, ni record ; les séries d'avant le
+// 2027-01-01 n'ont pas cette marque et gardent leur sens.
+const rangsNc = (series) => series.flatMap((x, i) => (x.nc ? [i] : []));
+
 function derniereFois(nom) {
   // La dernière fois avant aujourd'hui : séances du téléphone, ou historique calculé par le PC
   // (qui connaît aussi les séances racontées à Claude) — la plus récente des deux.
@@ -211,15 +216,28 @@ function derniereFois(nom) {
   for (const s of toutesSeances()) {
     if (s.jour >= jour) continue;
     const e = s.exos?.find((x) => x.nom === nom && x.series?.length && !horsProg(s, x));
-    if (e) { mieux = { jour: s.jour, series: e.series.map((x) => [x.c, x.r]), rir: e.series.map((x) => x.e ?? null), cran: e.cran }; break; }
+    if (e) { mieux = { jour: s.jour, series: e.series.map((x) => [x.c, x.r]), rir: e.series.map((x) => x.e ?? null), cran: e.cran, nc: rangsNc(e.series) }; break; }
   }
   const h = histDe(nom);
-  if (h && (!mieux || h.jour > mieux.jour)) mieux = { jour: h.jour, series: h.series, rir: h.rir || null, cran: null };
+  if (h && (!mieux || h.jour > mieux.jour)) mieux = { jour: h.jour, series: h.series, rir: h.rir || null, cran: null, nc: h.nc || [] };
   // Le PC est passé pendant la séance : son « historique » est celui d'aujourd'hui. La séance d'avant, s'il est seul
   // à la connaître (racontée, ou vieille de plus de 90 jours), reste dans ses courbes (ctx.progres).
   { const p = (ctx?.progres?.[nom] || []).filter((x) => x[0] < jour && x[3]?.length).sort((a, b) => a[0].localeCompare(b[0])).at(-1);
     if (p && (!mieux || p[0] > mieux.jour)) mieux = { jour: p[0], series: p[3], rir: null, cran: null }; }
+  // vu : la dernière fois qu'il a vraiment été fait, « pas comptée » comprise (la pause se compte depuis ce jour-là).
+  if (mieux) {
+    const faite = toutesSeances().find((s) => s.jour < jour && s.exos?.some((x) => x.nom === nom && x.series?.length))?.jour;
+    mieux.vu = [mieux.jour, faite, h?.vu].filter((j) => j && j < jour).sort().at(-1);
+  }
   return mieux;
+}
+// La séance comptée d'avant celle du jour j, pour savoir si celle-ci était déjà une reprise : { jour, haut }, ou null.
+function seanceAvant(nom, j) {
+  let m = null;
+  const voir = (k, series) => { if (k < j && series?.length && (!m || k > m.jour)) m = { jour: k, haut: Math.max(0, ...series.map((x) => x[0] ?? 0)) }; };
+  for (const s of toutesSeances()) for (const e of s.exos || []) if (e.nom === nom && !horsProg(s, e)) voir(s.jour, (e.series || []).map((x) => [x.c, x.r]));
+  for (const p of ctx?.progres?.[nom] || []) voir(p[0], p[3]);
+  return m;
 }
 
 // Le mémo d'un exercice : son réglage permanent (cran, siège, prise…), pas une donnée de séance.
@@ -330,6 +348,11 @@ const reprise = (reps) => Math.max(1, Math.trunc(reps * 0.75 + 0.5));
 // Plus de 14 jours sans cet exercice : on reprend 10 % plus bas (un cran au moins) et une série de moins. Même règle au PC
 // (herdr-sante, PAUSE_JOURS) ; au-delà de 14 jours, une prescription de Tony ne vaut plus non plus.
 const PAUSE_JOURS = 14;
+// Un cran est « gros » au-delà de 15 % de la charge (5 → 7,5 kg) : schéma tenu, on ne monte que si la force estimée permet au moins
+// le bas de la fourchette à la nouvelle charge ; sinon des répétitions de plus, jusqu'à 1,5 fois le schéma, puis le cran. Même
+// règle au PC (herdr-sante, GROS_CRAN).
+const GROS_CRAN = 0.15;
+const repsMax = (reps) => Math.ceil(reps * 1.5);
 const joursDepuis = (j) => Math.round((Date.parse(jour) - Date.parse(j)) / 864e5);
 function plafondDe(nom) {
   const n = nom.toLowerCase() + (HALTERES.has(nom) ? " haltères" : "");   // même règle que le PC (herdr-sante, plafond)
@@ -340,8 +363,8 @@ function plafondDe(nom) {
 // sur répétitions + réserve, la meilleure série comptant (la première en cas d'égalité). Une série sans réserve
 // notée compte avec 0, un minimum (12, 12, 9@0 ne se lit pas sur la seule série ratée). « Trop facile » : toutes
 // les réserves notées à 4. Aucune réserve notée : { cap: null, facile: false, meilleure: null }.
-function capacite(series, rir, haut) {
-  const aHaut = series.map(([c, n], i) => [c, n, rir?.[i] ?? null]).filter(([c, n]) => c === haut && n);
+function capacite(series, rir, haut, nc = []) {
+  const aHaut = series.map(([c, n], i) => [c, n, rir?.[i] ?? null]).filter(([c, n], i) => c === haut && n && !nc.includes(i));
   const notes = aHaut.map(([, , x]) => x).filter((x) => x != null);
   if (!notes.length) return { cap: null, facile: false, meilleure: null };
   let m = aHaut[0];
@@ -364,7 +387,7 @@ function cible(der, nom) {
   // La prescription du PC ne vaut que pour les séries qu'il a jugées : passé en cours de séance, il n'en a vu qu'une
   // partie (« vise 4 séries (2 la dernière fois) » après une séance finie à 4).
   const duPC = h?.jour === der.jour && JSON.stringify(h.series) === JSON.stringify(der.series);
-  const arret = joursDepuis(der.jour), pause = arret > PAUSE_JOURS;
+  const arret = joursDepuis(der.vu && der.vu > der.jour ? der.vu : der.jour), pause = arret > PAUSE_JOURS;
   // Celle de Tony vaut 14 jours à partir du jour où il l'a écrite (`le`), même pour un exercice arrêté depuis plus longtemps : il
   // connaissait la pause. Celle qui est calculée avant que la pause soit longue ne vaut plus.
   const vaut = h?.source === "tony" ? !h.prescription?.le || joursDepuis(h.prescription.le) <= PAUSE_JOURS : !pause || h?.prescription?.sens === "reprise";
@@ -373,11 +396,25 @@ function cible(der, nom) {
   const haut = Math.max(...charges);
   const aHaut = series.filter((s) => s[0] === haut).map((s) => s[1]);
   const fois = (r) => Array(S).fill(r);
+  // Le schéma n'est tenu que sur S séries dites ; sansRep : celles sans réponse, quand elles seules en empêchent.
+  const nc = der.nc || [], dites = series.filter((x, i) => x[0] === haut && !nc.includes(i)).map((x) => x[1]);
+  const complet = aHaut.length >= S && Math.min(...aHaut) >= R, tenu = complet && dites.length >= S;
+  const sansRep = complet && !tenu ? aHaut.length - dites.length : 0;
+  const relance = `reste à ${kg(haut)} : ${sansRep} série${sansRep > 1 ? "s" : ""} sans réponse, dis tes répétitions après chacune : vise `;
+  const meilleures = [...aHaut].sort((a, b) => b - a).slice(0, S), bas = meilleures.at(-1);
   if (haut === 0) {
     // Au poids du corps, le schéma vaut pour toutes les séries : s'arrêter à R garde des forces pour les
     // suivantes (11, 6, 4, 2 → 6, 6, 6, 6) ; tenu partout, une répétition de plus par série.
-    if (aHaut.length >= S && Math.min(...aHaut) >= R)
-      return rendu("pdc", 0, fois(R + 1), `${S}×${R} tenu au poids du corps : vise ${S}×${R + 1}, ou du lest`);
+    // Une de plus que ce qui a été tenu (4×8 après un schéma 4×6 : 4×9), pas que le schéma.
+    if (tenu) return rendu("pdc", 0, fois(bas + 1), `${S}×${bas} tenu au poids du corps : vise ${S}×${bas + 1}, ou du lest`);
+    if (sansRep) return rendu("pdc", 0, fois(bas), `${relance}${S}×${bas}`);
+    // Une seule série sous le schéma : ce qui est acquis reste (7, 7, 6, 5 → 7, 7, 6, 6, et non 4×6), le surplus de la première
+    // va à la plus faible, qui gagne une répétition.
+    if (S > 2 && aHaut.length >= S && Math.max(...aHaut) > R && meilleures.at(-2) >= R) {
+      const n = Math.max(R, meilleures[1]), t = meilleures.map((x) => Math.min(n, x));
+      t[S - 1] = Math.min(t[S - 2], t[S - 1] + Math.max(0, meilleures[0] - n) + 1);
+      return rendu("pdc", 0, t, `vise ${t.join(", ")}, chaque série arrêtée à ${n}`);
+    }
     if (Math.max(...aHaut) > R) return rendu("pdc", 0, fois(R), `vise ${S}×${R}, chaque série arrêtée à ${R}`);
     const t = aHaut.map((x) => Math.min(R, x)).sort((a, b) => b - a).slice(0, S);
     while (t.length < S) t.push(t[t.length - 1]);
@@ -390,15 +427,29 @@ function cible(der, nom) {
   if (h?.stagne && h.decharge && duPC && !pause)
     return rendu("decharge", h.decharge, fois(R), `rien de gagné en 3 séances → décharge : ${kg(h.decharge)} kg, ${S}×${R} sans forcer, puis on remonte`);
   const T = reserveVisee(R), pas = pasDe(nom, der.jour >= jour), maxi = plafondDe(nom);
-  const { cap, facile, meilleure } = capacite(series, der.rir, haut);
+  const { cap, facile, meilleure } = capacite(series, der.rir, haut, nc);
   const ideal = cap ? cap / (1 + (R + T) / 30) : null;
   let k = cap ? Math.trunc((ideal - haut) / pas + (ideal >= haut ? 0.5 : -0.5)) : 0;   // crans, au plus proche
   if (pause) {
+    // Pas de nouvelle baisse si la dernière séance était facile (tout à 4+), ou déjà une reprise tenue (revenue de plus de
+    // PAUSE_JOURS jours à une charge plus basse) : un exercice fait tous les quinze jours descendait sans fin.
+    const avant = seanceAvant(nom, der.jour);
+    const repriseTenue = avant && joursDepuis(avant.jour) - joursDepuis(der.jour) > PAUSE_JOURS && haut < avant.haut
+      && dites.length >= Math.max(1, S - 1) && Math.min(...aHaut) >= reprise(R);
+    if (facile || repriseTenue) {
+      const n = Math.max(1, S - 1);
+      return rendu("garde", haut, Array(n).fill(R), `${arret} jours sans cet exercice, mais ${facile ? "la dernière séance était facile" : "la reprise a tenu"} : reste à ${kg(haut)}, ${n}×${R}`);
+    }
     const c = Math.max(pas, haut - Math.max(1, Math.round(haut * 0.1 / pas), -k) * pas), series = Math.max(1, S - 1);
     const n = cap ? Math.max(reprise(R), Math.min(R, Math.trunc(30 * (cap / c - 1) - T))) : R;
     if (c < haut) return rendu("reprise", c, Array(series).fill(n), `${arret} jours sans cet exercice → reprise en douceur : ${kg(c)} kg, ${series}×${n}`);
   }
-  const tenu = aHaut.length >= S && Math.min(...aHaut) >= R;
+  const gros = pas / haut > GROS_CRAN + 1e-9;
+  if (tenu && gros && !facile) {
+    const c = haut + pas, force = cap || haut * (1 + Math.max(...dites) / 30);   // sans réserve notée : au moins ce qui a été fait
+    if ((maxi == null || c <= maxi) && bas < repsMax(R) && Math.trunc(30 * (force / c - 1) + 1e-9) < reprise(R))
+      return rendu("garde", haut, fois(bas + 1), `${S}×${bas} tenu, mais ${kg(c)} kg ferait trop d'un coup : reste à ${kg(haut)}, vise ${S}×${bas + 1}`);
+  }
   const allegee = series.slice(series.findIndex((x) => x[0] === haut)).some((x) => x[0] != null && x[0] < haut);
   let pourquoi = "";
   if (tenu || facile) {
@@ -414,9 +465,13 @@ function cible(der, nom) {
   // schéma faites à la charge haute, une série légère de plus à la fin n'y change rien. Une charge montée en cours
   // d'exercice (l'autorégulation après une première série facile) ou une séance écourtée gardent la garde.
   else if (k <= -1 && (aHaut.length >= S || !allegee) && Math.min(...aHaut) >= reprise(R)) k = 0;
-  else if (k <= -1) { const bas = Math.min(...aHaut);
-    pourquoi = bas >= meilleure[0] ? `${meilleure[0]} faites à ${meilleure[1]} en réserve pour ${R} visées`
-      : `${meilleure[0]} faites à ${meilleure[1]} en réserve puis ${bas} : ${S}×${R} hors de portée`; }
+  else if (k <= -1) { const mini = Math.min(...aHaut);
+    pourquoi = mini >= meilleure[0] ? `${meilleure[0]} faites à ${meilleure[1]} en réserve pour ${R} visées`
+      : `${meilleure[0]} faites à ${meilleure[1]} en réserve puis ${mini} : ${S}×${R} hors de portée`; }
+  // Gros cran monté trop tôt (7,5 kg × 6 pour 12 visées) : l'arrondi au demi-cran gardait la charge sans fin.
+  if (k === 0 && gros && haut > pas && meilleure && meilleure[1] != null && meilleure[0] + meilleure[1] < reprise(R)) {
+    k = -1; pourquoi = `${meilleure[0]} faites à ${meilleure[1]} en réserve pour ${R} visées`;
+  }
   if (k >= 1) {
     k = Math.min(k, 2);
     let c = haut + k * pas;
@@ -432,6 +487,7 @@ function cible(der, nom) {
     const n = Math.max(reprise(R), Math.min(R, Math.trunc(30 * (cap / c - 1) - T)));
     return rendu("baisse", c, fois(n), `${pourquoi} → trop lourd : ${kg(c)} kg, vise ${S}×${n}`);
   }
+  if (sansRep) return rendu("garde", haut, fois(R), `${relance}${S}×${R}`);
   if (aHaut.length < S) return rendu("garde", haut, fois(R), `reste à ${kg(haut)} : vise ${S} séries (${aHaut.length} la dernière fois)`);
   const vise = [...aHaut].sort((a, b) => b - a).slice(0, S);
   vise[vise.length - 1] = Math.min(R, vise[vise.length - 1] + 1);   // la série la plus faible gagne une répétition
@@ -1262,31 +1318,36 @@ function donneesBilan(s) {
   const nvAvant = exos.some((e) => BAREMES[e.nom]) ? niveauxExos(progresExos(), jour) : {}, pc = poidsCorps();
   return exos.map((e) => {
     const auj = e.series.map((x) => [x.c, x.r]), hp = horsProg(s, e), der = derniereFois(e.nom);
+    const nc = rangsNc(e.series), sures = auj.filter((_, i) => !nc.includes(i));   // un record, un palier : sur les séries dites
     let top = 0, b1 = 0, connu = false;
     for (const p of ctx?.progres?.[e.nom] || []) if (p[0] < jour) { top = Math.max(top, p[1]); b1 = Math.max(b1, p[2]); connu = true; }
     for (const x of toutesSeances()) if (x.jour < jour) for (const y of x.exos || []) if (y.nom === e.nom && y.series?.length && !horsProg(x, y)) {
       connu = true;
-      for (const z of y.series) { top = Math.max(top, z.c ?? 0); b1 = Math.max(b1, e1rm(z.c, z.r)); }
+      for (const z of y.series) if (!z.nc) { top = Math.max(top, z.c ?? 0); b1 = Math.max(b1, e1rm(z.c, z.r)); }
     }
-    const tAuj = Math.max(0, ...auj.map((x) => x[0] ?? 0)), bAuj = Math.max(0, ...auj.map((x) => e1rm(x[0], x[1])));
+    const tAuj = Math.max(0, ...sures.map((x) => x[0] ?? 0)), bAuj = Math.max(0, ...sures.map((x) => e1rm(x[0], x[1])));
     const rec = !hp && connu && (tAuj > top + 1e-9 || bAuj > b1 + 0.05);
     // Le plafond du schéma ne vaut que pour un exercice à charge ou qui a un schéma à lui (le sien, ou le dosage de
     // sa fiche) : une tenue sans dosage lisible retomberait sur le 4×8 du programme, et 3×20 s « battrait » 2×45 s.
     const sc = schemaDe(e.nom), borne = mesureDe(e.nom) === "charge" || !!ctx?.exercices?.find((x) => x.nom === e.nom)?.schema || !!schemaFiche(e.nom);
     // Un record n'est jamais « moins que la dernière fois » (schéma passé de 4 à 3 séries, par exemple).
     const tdc = der ? Math.max(rec ? 0 : -1, (borne ? tendance(auj, der.series, sc.series, sc.reps) : tendance(auj, der.series))) : null;
+    // Plus léger parce que c'était demandé (reprise, décharge, charge baissée), et fait comme demandé : ni flèche, ni « moins ».
+    const dem = !hp && tdc < 0 && mesureDe(e.nom) === "charge" ? cible(der, e.nom) : null;
+    const suivi = dem?.decharge && auj.length >= dem.rs.length && auj.every((x) => x[0] >= dem.c - 1e-9)
+      && dem.rs.every((n, i) => auj[i][1] >= n) ? { reprise: "reprise faite", decharge: "séance légère faite" }[dem.sens] || "charge baissée, séries faites" : null;
     // La cible de la prochaine fois : pour un exercice à charge seulement (un étirement n'a ni cran ni lest).
-    const ci = hp || mesureDe(e.nom) !== "charge" ? null : cible({ jour, series: auj, rir: e.series.map((x) => x.e ?? null) }, e.nom);
+    const ci = hp || mesureDe(e.nom) !== "charge" ? null : cible({ jour, series: auj, rir: e.series.map((x) => x.e ?? null), nc }, e.nom);
     // Tant qu'il reste des séries prévues, ni tendance ni cible : une série sur quatre n'est pas « moins que » la
     // séance entière d'avant. Séance terminée : ce qui est fait est comparé tel quel.
     const enCoursExo = !s.fin && exosAffiches(s).includes(e.nom) && resteSeries(e.nom);
     // Le palier : seulement une fois l'exercice fini, hors « hors progression », et s'il y avait un niveau avant (la première
     // fois n'est pas une montée).
-    const nvA = !hp && !enCoursExo && nvAvant[e.nom] ? niveauExo(e.nom, auj, pc) : null;
+    const nvA = !hp && !enCoursExo && sures.length && nvAvant[e.nom] ? niveauExo(e.nom, sures, pc) : null;
     const monte = nvA && nvA.palier > nvAvant[e.nom].palier;
     // Ce que le record a battu : la charge si elle monte, sinon le 1RM estimé.
     const gain = !rec ? "" : tAuj > top + 1e-9 ? (top ? `${kg(top)} → ${kg(tAuj)} kg` : `${kg(tAuj)} kg`) : `force estimée ${virgule(b1)} → ${virgule(bAuj)} kg`;
-    return { e, auj, hp, der, rec, gain, tdc, ci, enCoursExo, palier: monte ? [nvAvant[e.nom].palier, nvA.palier] : null };
+    return { e, auj, hp, der, rec, gain, tdc, suivi, ci, enCoursExo, palier: monte ? [nvAvant[e.nom].palier, nvA.palier] : null };
   });
 }
 const tagPalier = (p) => (p ? `<span class="tag palier-monte" style="color:${COUL_PALIER[p[1]]}">${esc(PALIERS[p[0]])} → ${esc(PALIERS[p[1]])}</span>` : "");
@@ -1295,8 +1356,8 @@ function bilan(s, duree) {
   if (!faits.length) return "";
   const nRec = faits.filter((x) => x.rec).length, nPal = faits.filter((x) => x.palier).length;
   let lignes = "";
-  for (const { e, auj, hp, der, rec, tdc, ci, enCoursExo, palier } of faits) {
-    const fl = tdc == null ? `<span class="sous">première fois</span>` : tdc > 0 ? `<span class="vert">↑ mieux que le ${jj(der.jour)}</span>`
+  for (const { e, auj, hp, der, rec, tdc, suivi, ci, enCoursExo, palier } of faits) {
+    const fl = suivi ? `<span class="sous">${suivi}</span>` : tdc == null ? `<span class="sous">première fois</span>` : tdc > 0 ? `<span class="vert">↑ mieux que le ${jj(der.jour)}</span>`
       : tdc < 0 ? `<span class="jaune">↓ moins que le ${jj(der.jour)}</span>` : `<span class="sous">= comme le ${jj(der.jour)}</span>`;
     lignes += `<div class="b-exo"><div class="j-haut"><b>${esc(e.nom)}</b><span>${tagPalier(palier)}${rec ? `<span class="tag vert">record</span>` : ""}</span></div>
       <div>${esc(mesureDe(e.nom) === "charge" ? formatSeries(auj) : e.series.map((x) => serieTxt(e.nom, x.c, x.r)).join(", "))} · ${enCoursExo ? `<span class="sous">en cours</span>` : fl}</div>
@@ -1313,11 +1374,11 @@ function bilan(s, duree) {
 function feuilleBilan() {
   const s = seanceDuJour(), faits = s.fin ? donneesBilan(s) : [];
   if (!faits.length) return "";
-  const { faites, prevues, duree } = avancement(s), compares = faits.filter((x) => !x.hp && x.tdc != null);
+  const { faites, prevues, duree } = avancement(s), compares = faits.filter((x) => !x.hp && !x.suivi && x.tdc != null);
   const mieux = compares.filter((x) => x.tdc > 0).length, battus = faits.filter((x) => x.rec || x.palier);
   const neufs = lire("carnet:trophees-jour", null), tr = neufs?.jour === jour ? neufs.titres : [];
   const chiffre = (v, plus, lib) => `<div><b>${v}${plus ? `<small>${plus}</small>` : ""}</b><span>${lib}</span></div>`;
-  const etat = ({ hp, tdc }) => hp ? `<span class="sous">pas compté</span>` : tdc == null ? `<span class="sous">première fois</span>`
+  const etat = ({ hp, tdc, suivi }) => hp ? `<span class="sous">pas compté</span>` : suivi ? `<span class="sous">${suivi}</span>` : tdc == null ? `<span class="sous">première fois</span>`
     : tdc > 0 ? `<span class="vert">↑ mieux</span>` : tdc < 0 ? `<span class="jaune">↓ moins</span>` : `<span class="sous">= pareil</span>`;
   // autofocus sur le bloc : sans lui, le dialogue donne le focus à la note, ouvre le clavier et défile jusqu'à elle.
   return `<div class="fb" tabindex="-1" autofocus><div class="f-tete"><b>Séance ${esc(s.type)} terminée</b><span>à ${new Date(s.fin).toTimeString().slice(0, 5)}</span></div>
@@ -2448,7 +2509,9 @@ function validerSerie(nom) {
   const enAttente = minu?.mode === "superset" ? minu.effort : null;
   const note = noterSerie(nom);
   if (!note) return;
-  Object.assign(note.e.series.at(-1), heureDeGo());
+  // nc : pas encore dite (« Ta série N ») ; une réponse, une correction ou « Continuer » l'enlève. La montre et la bulle règlent les
+  // répétitions avant de valider : leurs séries n'ont pas cette marque.
+  Object.assign(note.e.series.at(-1), heureDeGo(), note.mode === "charge" ? { nc: 1 } : {});
   exoChoisi = null;
   pontFait = `${jour}|${nom}|${note.k0}`;
   const { e, L, k0, n, mode, ci } = note;
@@ -2668,7 +2731,7 @@ function regler(nom, k, ech, champ, v) {
   if (!l) return;
   const nv = { c: l.c, r: l.r };
   nv[champ === "c" ? "c" : "r"] = valeurReglee(nom, champ, v);
-  if (l.fait) { Object.assign((ech ? e.ech : e.series)[k], nv); sauver(); }
+  if (l.fait) { const x = (ech ? e.ech : e.series)[k]; Object.assign(x, nv); delete x.nc; sauver(); }
   else (ech ? st.echEdits : st.edits)[k] = nv;
 }
 
@@ -4276,7 +4339,7 @@ function noterReserve(nom, i, e, { signaler = true } = {}) {
   // et l'autorégulation ne s'y applique pas (le toast annonçait alors une hausse qui n'avait pas lieu).
   const suite = () => (i === 0 ? lignesDe(nom).L.find((l) => !l.fait)?.c ?? null : null);
   const avant = suite();
-  x.e = e; sauver();
+  x.e = e; delete x.nc; sauver();
   if (minu) garder();
   // La réserve de la première série recale les suivantes (autoregulation) : dit discrètement.
   const apres = suite();
@@ -4632,15 +4695,28 @@ function pastillesGrand(nom, compact = false) {
 // Les infos d'un exercice sous son titre : la dernière fois, la cible (ou « ne compte pas »), le record, le mémo.
 // La consigne de l'exercice en une phrase. Les chiffres sont juste dessous (Mets, Vise) : « 4×6 tenu → un cran : 32,5 kg,
 // vise 4×5-6 » les répétait dans un langage à apprendre. Les cas qui demandent plus qu'un chiffre gardent leur texte.
-function consigne(ci, der, sc) {
+// nom : pour dire la charge recalée après la première série (autorégulation), qui contredisait « même charge que la dernière fois ».
+function consigne(ci, der, sc, nom = null) {
   const haut = der ? Math.max(0, ...der.series.map((x) => x[0] ?? 0)) : 0;
+  const a = nom && chargeRecalee(nom);
+  if (a) return a.c > a.de ? `${kg(a.c)} kg pour la suite, un cran de plus : la première série était facile` : `${kg(a.c)} kg pour la suite, un cran de moins : la première série était trop lourde`;
+  if (/trop d'un coup/.test(ci.texte)) return `même charge, ${ci.rs[0]} répétitions par série : le cran suivant serait trop gros d'un coup`;
+  const nr = der?.nc?.length;
+  if (nr && /sans réponse/.test(ci.texte)) return `même charge : ${nr} série${nr > 1 ? "s" : ""} sans réponse la dernière fois, dis tes répétitions après chacune`;
   if (ci.sens === "monte") return `${kg(ci.c)} kg au lieu de ${kg(haut)} : tu as réussi la dernière fois`;
   if (ci.sens === "baisse") return `${kg(ci.c)} kg au lieu de ${kg(haut)} : c'était trop lourd la dernière fois`;
   if (ci.sens === "decharge") return `séance légère à ${kg(ci.c)} kg, sans forcer : pas de progrès sur les 3 dernières`;
-  if (ci.sens === "reprise") return `${kg(ci.c)} kg au lieu de ${kg(haut)}, ${ci.rs.length} séries : ${joursDepuis(der.jour)} jours sans cet exercice, on reprend en douceur`;
+  if (ci.sens === "reprise") return `${kg(ci.c)} kg au lieu de ${kg(haut)}, ${ci.rs.length} séries : ${joursDepuis(der.vu ?? der.jour)} jours sans cet exercice, on reprend en douceur`;
   if (ci.sens === "premiere") return `première fois : choisis une charge que tu pourrais soulever ${sc.reps + 2} ou ${sc.reps + 3} fois, et arrête-toi à ${sc.reps}`;
   if (ci.sens === "garde" && !/haltères les plus lourds/.test(ci.texte)) return der.series.length < (ci.rs?.length ?? sc.series) ? `même charge que la dernière fois, en faisant les ${ci.rs?.length ?? sc.series} séries` : "même charge que la dernière fois";
   return ci.texte;
+}
+// La charge que l'autorégulation propose encore pour la série à faire : { de, c }, ou null (rien de recalé, ou réglée à la main).
+function chargeRecalee(nom) {
+  const { L, ci, pas, mode } = lignesDe(nom), f = L[0], l = L.find((x) => !x.fait);
+  if (mode !== "charge" || !f?.fait || !l) return null;
+  const c = autoregulation(nom, f, ci?.rs?.[0] ?? schemaDe(nom).reps, pas, ["decharge", "reprise"].includes(ci?.sens));
+  return c != null && c === l.c ? { de: f.c, c } : null;
 }
 function infosGrand(nom, s) {
   const { der, ci } = lignesDe(nom), rec = ctx?.records?.[nom], mm = memo(nom);
@@ -4648,7 +4724,7 @@ function infosGrand(nom, s) {
   return [
     `<div>${der ? `la dernière fois : ${esc(formatSeries(der.series))} · ${jj(der.jour)}` : "pas encore d'historique"}</div>`,
     hp ? `<div class="g-info">→ pas compté aujourd'hui : l'objectif ne bougera pas</div>`
-      : ci ? `<div class="g-info ${ci.decharge ? "decharge" : ""}">→ ${esc(consigne(ci, der, schemaDe(nom)))}</div>` : "",
+      : ci ? `<div class="g-info ${ci.decharge ? "decharge" : ""}">→ ${esc(consigne(ci, der, schemaDe(nom), nom))}</div>` : "",
     rec?.charge ? `<div class="g-record">record ${kg(rec.charge)} kg</div>` : rec?.reps ? `<div class="g-record">record ${rec.reps} reps</div>` : "",
     mm ? `<div class="g-memo">Réglage : ${esc(mm)}</div>` : "",
   ].join("");
@@ -4671,7 +4747,7 @@ function aDire() {
   if (minu.corrige && serieDEffort(minu[minu.corrige])) return minu.corrige;
   return ["effortAvant", "effort"].find((cle) => { const x = serieDEffort(minu[cle]); return x && x.e == null && !minu[cle].dit; }) || null;
 }
-function dite() { const cle = aDire(); if (!cle) return; minu[cle].dit = true; delete minu.corrige; garder(); }
+function dite() { const cle = aDire(); if (!cle) return; const x = serieDEffort(minu[cle]); if (x?.nc) { delete x.nc; sauver(); } minu[cle].dit = true; delete minu.corrige; garder(); }
 // Les répétitions proposées : douze, l'objectif vers le milieu (on en fait plus souvent moins que plus).
 function choixReps(r, vise) {
   const de = Math.max(1, Math.min(r, (vise ?? r) - 6));
@@ -4768,7 +4844,7 @@ function corpsGrand(etat) {
   const titre = nom || minu.nom, change = !!nom && nom !== minu.nom && !resteSeries(minu.nom);
   const sous = `${change ? "exercice suivant · " : ""}${etatRepos}`;
   const ci = change ? lignesDe(nom).ci : null, mm = change ? memo(nom) : "";
-  const infos = ci || mm ? `<div class="g-infos">${ci ? `<div class="g-info ${ci.decharge ? "decharge" : ""}">→ ${esc(consigne(ci, lignesDe(nom).der, schemaDe(nom)))}</div>` : ""}${mm ? `<div class="g-memo">Réglage : ${esc(mm)}</div>` : ""}</div>` : "";
+  const infos = ci || mm ? `<div class="g-infos">${ci ? `<div class="g-info ${ci.decharge ? "decharge" : ""}">→ ${esc(consigne(ci, lignesDe(nom).der, schemaDe(nom), nom))}</div>` : ""}${mm ? `<div class="g-memo">Réglage : ${esc(mm)}</div>` : ""}</div>` : "";
   const { l: suivante, ech: echSuit } = nom ? aFaire(nom) : {};
   const ensuite = nom ? `Ensuite, ${echSuit ? "échauffement" : `série ${suivante.k + 1}`} : <b>${esc(cibleTxt(nom))}</b>` : "Dernière série faite";
   const tete = `<div class="g-tete"><div class="g-titre"><b>${esc(titre)}</b><span>${esc(sous)}${suiviGrand(s)}</span></div>${outils}</div>
